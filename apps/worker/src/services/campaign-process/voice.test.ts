@@ -196,6 +196,7 @@ function harness(
     client: {
       getJobForProcessing: async () => theJob,
       markItem: async (_jobId, itemId, status, errorReason) => {
+        if (status === 'failed') callOrder.push(`failed:${itemId}`);
         itemMarks.push({ itemId, status, ...(errorReason ? { err: errorReason } : {}) });
         const cur = itemStatus.get(itemId);
         if (cur && !TERMINAL_STATUSES.includes(cur.status)) {
@@ -1103,5 +1104,22 @@ describe('runVoiceForJob: Raya contact rules', () => {
     await runCampaignJob('job-1', h.deps);
 
     expect(h.providerResponses).toEqual([{ names_defaulted: 1 }]);
+  });
+
+  it('marks rejected items failed before stamping accepted ones', async () => {
+    const h = harness(job());
+    h.provider.setReject('item-2', 'contact_phone: must be a valid 10-digit number');
+
+    await runCampaignJob('job-1', h.deps);
+
+    expect(h.callOrder).toEqual(['failed:item-2', 'markSubmitted:item-1', 'setProviderResponse']);
+  });
+
+  it('adds a job id suffix to a caller-supplied batch name', async () => {
+    const h = harness(job({ content: { ...job().content, batch_name: 'Diwali' } }));
+
+    await runCampaignJob('job-1', h.deps);
+
+    expect(h.provider.dispatches[0]!.batchName).toBe('Diwali-job-1');
   });
 });

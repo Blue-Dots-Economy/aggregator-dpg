@@ -347,7 +347,7 @@ export class RayaVoiceProvider extends VoiceProviderBase {
    * A failed lookup is treated as "not found".
    *
    * @param agentRef - The agent this batch belongs to.
-   * @param batchName - The batch name (`campaign-{job.id}`) to match.
+   * @param batchName - The batch name to match; it always carries the job id.
    * @returns The batch id and contact count, or `undefined` if not found.
    */
   private async findExistingBatch(

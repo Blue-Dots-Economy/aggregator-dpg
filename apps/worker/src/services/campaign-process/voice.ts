@@ -142,6 +142,14 @@ const DEFAULT_CONTACT_NAME = 'User';
 
 const RAYA_PHONE_DIGITS = 10;
 
+const BATCH_NAME_JOB_ID_CHARS = 8;
+
+/** The Raya batch name; a caller's name gets a job id suffix so a retry never matches another job's batch. */
+function batchNameFor(job: ProcessingJob, callerName: string | undefined): string {
+  if (!callerName) return `campaign-${job.id}`;
+  return `${callerName}-${job.id.slice(0, BATCH_NAME_JOB_ID_CHARS)}`;
+}
+
 const INVALID_NAME_CHARS_REGEX = /[^A-Za-z. ]+/g;
 
 /** The name Raya accepts, or `undefined` when nothing usable is left. */
@@ -492,7 +500,7 @@ export async function runVoiceForJob(job: ProcessingJob, deps: CampaignJobDeps):
   const dispatch = (batch: VoiceContact[]) =>
     voice.provider.dispatch({
       agentRef: content.agent_id,
-      batchName: content.batch_name ?? `campaign-${job.id}`,
+      batchName: batchNameFor(job, content.batch_name),
       contacts: batch,
       startOptions: voiceStartOptions(content),
       // Look up an existing batch only on a retry. An unknown attempt counts as the first.
@@ -513,15 +521,16 @@ export async function runVoiceForJob(job: ProcessingJob, deps: CampaignJobDeps):
     return;
   }
 
-  // Mark accepted items before `setProviderResponse`: only `markSubmitted`
-  // stores the batch ref that the retry guard checks.
+  // Mark rejected items first: a retry marks every item still `resolved` as
+  // sent. Then accepted items, before `setProviderResponse`: only
+  // `markSubmitted` stores the batch ref that the retry guard checks.
+  for (const rejection of result.value.rejected) {
+    await deps.client.markItem(job.id, rejection.ref, 'failed', rejection.error);
+  }
   for (const ref of result.value.accepted) {
     await deps.client.markSubmitted(job.id, ref, {
       providerBatchRef: result.value.providerBatchRef,
     });
-  }
-  for (const rejection of result.value.rejected) {
-    await deps.client.markItem(job.id, rejection.ref, 'failed', rejection.error);
   }
   await deps.client.setProviderResponse(job.id, {
     ...result.value.providerResponse,
