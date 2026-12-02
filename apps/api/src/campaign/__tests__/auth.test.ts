@@ -1,6 +1,6 @@
 /**
- * Tests for the campaign auth helpers — the org-scoped coordinator gate
- * (`requireCampaignAuth`) and the whole-network system gate
+ * Tests for the campaign auth helpers — the org-scoped gate
+ * (`requireCampaignCaller`) and the whole-network system gate
  * (`requireCampaignSystemAuth`).
  *
  * The matrix here is the specification for #692: the dump route has no org
@@ -15,8 +15,30 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { FastifyRequest } from 'fastify';
-import { requireCampaignAuth, requireCampaignSystemAuth } from '../auth.js';
+import {
+  assertNetworkCampaignConfig,
+  requireCampaignCaller,
+  requireCampaignSystemAuth,
+} from '../auth.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../../services/auth/access-token.js';
+import {
+  _setActorResolver,
+  ActorResolverFake,
+  buildAdminActor,
+  buildCoordinatorActor,
+  buildNetworkAdminActor,
+  NETWORK_ROOT_ORG_ID,
+} from '../../services/auth/actor/index.js';
+import { config } from '../../config.js';
+import type { RouteAccess } from '../../services/authz/route-access.js';
+
+/** Builds a request on a route declaring `rbac`. */
+function routeReq(token: string, rbac?: RouteAccess): FastifyRequest {
+  return {
+    headers: { authorization: `Bearer ${token}` },
+    routeOptions: { config: rbac ? { rbac } : {} },
+  } as unknown as FastifyRequest;
+}
 
 /** Builds a minimal request carrying the given bearer token value. */
 function req(token?: string): FastifyRequest {
@@ -59,6 +81,25 @@ const MISPROVISIONED_SYSTEM_CLAIMS = {
   signalstack_org_id: 'org_5d3b7fa4',
 };
 
+/** A network admin token (no `user_id`). */
+const NETWORK_ADMIN_CLAIMS = {
+  sub: 'network-admin-sub',
+  azp: 'campaign-manager',
+  preferred_username: 'admin@network.example',
+  email: 'admin@network.example',
+};
+
+const NETWORK_ADMIN_NO_EMAIL_CLAIMS = {
+  sub: 'network-admin-sub',
+  azp: 'campaign-manager',
+  preferred_username: 'admin@network.example',
+};
+
+const NETWORK_SIGNALS_ORG = 'org_network_service';
+
+/** The root organisation's owner: the network admin. */
+const NETWORK_ADMIN = buildNetworkAdminActor();
+
 const PORTAL_SERVICE_CLAIMS = {
   sub: 'bff-uuid',
   azp: 'aggregator-bff',
@@ -78,6 +119,7 @@ const NO_USERNAME_CLAIMS = {
 describe('campaign auth', () => {
   beforeEach(() => {
     _resetJwks();
+    _setActorResolver(new ActorResolverFake());
     process.env.KEYCLOAK_URL = 'http://kc.local';
     process.env.KEYCLOAK_REALM = 'aggregator';
     _setAccessTokenVerifier(async (token) => {
@@ -94,6 +136,10 @@ describe('campaign auth', () => {
           return PORTAL_SERVICE_CLAIMS;
         case 'no-username':
           return NO_USERNAME_CLAIMS;
+        case 'network-admin':
+          return NETWORK_ADMIN_CLAIMS;
+        case 'network-admin-no-email':
+          return NETWORK_ADMIN_NO_EMAIL_CLAIMS;
         default:
           throw new Error('invalid token');
       }
@@ -102,6 +148,7 @@ describe('campaign auth', () => {
 
   afterEach(() => {
     _setAccessTokenVerifier(null);
+    _setActorResolver(null);
     delete process.env.CAMPAIGN_DUMP_SERVICE_ACCOUNT;
   });
 
@@ -180,29 +227,183 @@ describe('campaign auth', () => {
     });
   });
 
-  describe('requireCampaignAuth — reverse direction', () => {
-    it('accepts a coordinator token', async () => {
-      const ctx = await requireCampaignAuth(req('coordinator'));
-      expect(ctx.userId).toBe('agg-1');
-      expect(ctx.signalstackOrgId).toBe('org_5d3b7fa4');
-    });
-
-    it('rejects a token without user_id with 403', async () => {
-      await expect(requireCampaignAuth(req('no-aggregator'))).rejects.toMatchObject({
-        status: 403,
-        fields: { reason: 'MISSING_USER_ID' },
+  describe('requireCampaignCaller — coordinator and reverse direction', () => {
+    it('accepts a coordinator token, scoped to its own Signals organisation', async () => {
+      const caller = await requireCampaignCaller(req('coordinator'));
+      expect(caller).toEqual({
+        scope: 'aggregator',
+        userId: 'agg-1',
+        signalstackOrgId: 'org_5d3b7fa4',
+        email: 'coordinator@org.example',
+        subject: 'human-uuid',
+        azp: 'campaign-manager',
       });
     });
 
+    it('rejects a token without user_id that has no linked account with 403', async () => {
+      await expect(
+        requireCampaignCaller(routeReq('no-aggregator', { capability: 'campaigns.run' })),
+      ).rejects.toMatchObject({ status: 403, fields: { reason: 'ACCOUNT_NOT_LINKED' } });
+    });
+
     it('rejects the system token with 403 (no user_id)', async () => {
-      await expect(requireCampaignAuth(req('system'))).rejects.toMatchObject({ status: 403 });
+      await expect(requireCampaignCaller(req('system'))).rejects.toMatchObject({ status: 403 });
     });
 
     it('rejects a system token given an org id by mistake with 403 SYSTEM_TOKEN_NOT_PERMITTED', async () => {
-      await expect(requireCampaignAuth(req('misprovisioned'))).rejects.toMatchObject({
+      await expect(requireCampaignCaller(req('misprovisioned'))).rejects.toMatchObject({
         status: 403,
         fields: { reason: 'SYSTEM_TOKEN_NOT_PERMITTED' },
       });
     });
+
+    it('rejects a missing token with 401', async () => {
+      await expect(requireCampaignCaller(req())).rejects.toMatchObject({ status: 401 });
+    });
+  });
+
+  describe('requireCampaignCaller — network admin', () => {
+    let resolver: ActorResolverFake;
+    const previousActingOrg = config.SIGNALSTACK_ACTING_ORG_ID;
+
+    beforeEach(() => {
+      resolver = new ActorResolverFake();
+      resolver.seed('network-admin-sub', NETWORK_ADMIN);
+      _setActorResolver(resolver);
+      config.SIGNALSTACK_ACTING_ORG_ID = NETWORK_SIGNALS_ORG;
+    });
+
+    afterEach(() => {
+      _setActorResolver(null);
+      config.SIGNALSTACK_ACTING_ORG_ID = previousActingOrg;
+    });
+
+    it('accepts the root owner, scoped to the network Signals organisation', async () => {
+      const caller = await requireCampaignCaller(
+        routeReq('network-admin', { capability: 'campaigns.run' }),
+      );
+      expect(caller).toEqual({
+        scope: 'network',
+        userId: NETWORK_ADMIN.userId,
+        orgId: NETWORK_ROOT_ORG_ID,
+        signalstackOrgId: NETWORK_SIGNALS_ORG,
+        email: 'admin@network.example',
+        subject: 'network-admin-sub',
+        azp: 'campaign-manager',
+      });
+    });
+
+    it('accepts the root owner on the read routes', async () => {
+      const caller = await requireCampaignCaller(
+        routeReq('network-admin', { capability: 'profiles.view' }),
+      );
+      expect(caller.signalstackOrgId).toBe(NETWORK_SIGNALS_ORG);
+    });
+
+    it('refuses a route that releases personal data (export) with 403 NOT_THROUGH_ROOT', async () => {
+      await expect(
+        requireCampaignCaller(routeReq('network-admin', { capability: 'profiles.view_pii' })),
+      ).rejects.toMatchObject({ status: 403, fields: { reason: 'NOT_THROUGH_ROOT' } });
+    });
+
+    it('fails closed on a route that declares no permission', async () => {
+      await expect(requireCampaignCaller(routeReq('network-admin'))).rejects.toMatchObject({
+        status: 403,
+        fields: { reason: 'NOT_THROUGH_ROOT' },
+      });
+    });
+
+    it('fails closed on a route that declares only an access level', async () => {
+      await expect(
+        requireCampaignCaller(routeReq('network-admin', { access: 'signed_in' })),
+      ).rejects.toMatchObject({ status: 403, fields: { reason: 'NOT_THROUGH_ROOT' } });
+    });
+
+    it('refuses a route that accepts personal data among other permissions', async () => {
+      await expect(
+        requireCampaignCaller(
+          routeReq('network-admin', { anyCapability: ['campaigns.run', 'profiles.view_pii'] }),
+        ),
+      ).rejects.toMatchObject({ status: 403, fields: { reason: 'NOT_THROUGH_ROOT' } });
+    });
+
+    it('accepts a route whose permissions are all allowed through the root', async () => {
+      const caller = await requireCampaignCaller(
+        routeReq('network-admin', { anyCapability: ['campaigns.run', 'profiles.view'] }),
+      );
+      expect(caller.scope).toBe('network');
+    });
+
+    it('refuses an admin that owns only an aggregator organisation', async () => {
+      resolver.seed('network-admin-sub', buildAdminActor());
+      await expect(
+        requireCampaignCaller(routeReq('network-admin', { capability: 'campaigns.run' })),
+      ).rejects.toMatchObject({ status: 403, fields: { reason: 'NOT_NETWORK_ADMIN' } });
+    });
+
+    it('refuses a login that resolves to a coordinator', async () => {
+      resolver.seed('network-admin-sub', buildCoordinatorActor());
+      await expect(
+        requireCampaignCaller(routeReq('network-admin', { capability: 'campaigns.run' })),
+      ).rejects.toMatchObject({ status: 403, fields: { reason: 'NOT_NETWORK_ADMIN' } });
+    });
+
+    it('refuses an inactive network admin', async () => {
+      resolver.seed('network-admin-sub', { ...NETWORK_ADMIN, active: false });
+      await expect(
+        requireCampaignCaller(routeReq('network-admin', { capability: 'campaigns.run' })),
+      ).rejects.toMatchObject({ status: 403, fields: { reason: 'ACCOUNT_INACTIVE' } });
+    });
+
+    it('answers 503 when the network Signals organisation is not configured', async () => {
+      config.SIGNALSTACK_ACTING_ORG_ID = undefined;
+      await expect(
+        requireCampaignCaller(routeReq('network-admin', { capability: 'campaigns.run' })),
+      ).rejects.toMatchObject({ status: 503, code: 'CAMPAIGN_NOT_CONFIGURED' });
+    });
+
+    it('refuses a network admin token with no email claim', async () => {
+      await expect(
+        requireCampaignCaller(routeReq('network-admin-no-email', { capability: 'campaigns.run' })),
+      ).rejects.toMatchObject({ status: 403, fields: { reason: 'RECIPIENT_UNRESOLVED' } });
+    });
+
+    it('fails closed with 503 when the account lookup fails', async () => {
+      resolver.failWith = 'db down';
+      await expect(
+        requireCampaignCaller(routeReq('network-admin', { capability: 'campaigns.run' })),
+      ).rejects.toMatchObject({ status: 503 });
+    });
+
+    it('refuses a personal-data route before any account lookup', async () => {
+      resolver.failWith = 'must not be called';
+      await expect(
+        requireCampaignCaller(routeReq('network-admin', { capability: 'profiles.view_pii' })),
+      ).rejects.toMatchObject({ status: 403, fields: { reason: 'NOT_THROUGH_ROOT' } });
+    });
+
+    it('still refuses the system token before any account lookup', async () => {
+      resolver.failWith = 'must not be called';
+      await expect(
+        requireCampaignCaller(routeReq('system', { capability: 'campaigns.run' })),
+      ).rejects.toMatchObject({ status: 403, fields: { reason: 'SYSTEM_TOKEN_NOT_PERMITTED' } });
+    });
+  });
+});
+
+describe('assertNetworkCampaignConfig', () => {
+  const previousActingOrg = config.SIGNALSTACK_ACTING_ORG_ID;
+  afterEach(() => {
+    config.SIGNALSTACK_ACTING_ORG_ID = previousActingOrg;
+  });
+
+  it('throws when SIGNALSTACK_ACTING_ORG_ID is unset', () => {
+    config.SIGNALSTACK_ACTING_ORG_ID = undefined;
+    expect(() => assertNetworkCampaignConfig()).toThrow(/SIGNALSTACK_ACTING_ORG_ID/);
+  });
+
+  it('passes when it is set', () => {
+    config.SIGNALSTACK_ACTING_ORG_ID = 'org_network';
+    expect(() => assertNetworkCampaignConfig()).not.toThrow();
   });
 });

@@ -6,7 +6,7 @@ Guidance specific to working inside `apps/api`. Read the root `CLAUDE.md` first 
 
 There is no global Fastify `preHandler` hook wired at `app.ts` level. All verification logic lives in one shared module, `services/auth/access-token.ts` (`authenticate`, `requireApproved`, `authenticateAny`), but **each route file calls a thin wrapper** around it, either its own local one (e.g. `requireApprovedAuth()` + `requireAuth()` in `dashboard.ts`) or the shared coordinator check `requireCoordinatorAuth()` in `routes/coordinator-auth-shared.ts`, used by the bulk upload, registration link and onboarding routes. Every handler in a file calls its wrapper as its first statement (verified across all route files — no handler currently skips it), so today's code is consistent. But **nothing prevents a new route from omitting the call** — the build succeeds either way. If you add a coordinator route, use `requireCoordinatorAuth()` rather than a new copy, and call it first in every handler.
 
-Service-account-only endpoints additionally gate on `subject.startsWith('service-account-')` (`aggregator-maintenance.ts:145`) — `authenticateAny` alone accepts both end-user and service-account tokens and doesn't distinguish privilege level. **That check is known-broken and tracked separately** (`sub` is a UUID for service accounts too, on every client, so the `startsWith` can never match) — do not copy it into a new route. The correct discriminator, used by `requireCampaignAuth` (`campaign/auth.ts`), is a positive match on `preferred_username` (`service-account-<client>` for a service account vs. the human username for a password-grant token on the same client).
+Service-account-only endpoints additionally gate on `subject.startsWith('service-account-')` (`aggregator-maintenance.ts:145`) — `authenticateAny` alone accepts both end-user and service-account tokens and doesn't distinguish privilege level. **That check is known-broken and tracked separately** (`sub` is a UUID for service accounts too, on every client, so the `startsWith` can never match) — do not copy it into a new route. The correct discriminator, used by `requireCampaignCaller` (`campaign/auth.ts`), is a positive match on `preferred_username` (`service-account-<client>` for a service account vs. the human username for a password-grant token on the same client).
 
 **Acting account (`x-acting-account`).** An org owner whose login also holds its own coordinator account may send `x-acting-account: <coordinator users.id>` with its owner token. Only `requireApproved`, `authenticateAllowingActing` (used by `GET /v1/aggregators/profile/me` alone, which must also show a pending account) and the actor resolver accept it; `authenticate` alone does not, so the profile PATCH, which writes the login's Keycloak attributes, refuses it. `services/auth/acting.ts` checks that the account is the coordinator linked to this login, that the login also holds an owner account, and that the coordinator and its org are active, else `403 ACTING_ACCOUNT_INVALID` (`503 ACTING_UNAVAILABLE` on a store failure). The route permission is still the edge's: the token's `roles` claim carries the coordinator account's roles as `acting:<id>:<roleKey>` entries (`ACTING_ROLE_PREFIX`, `@aggregator-dpg/rbac`), which the edge applies only with a matching header and then instead of the owner's roles (`docs/rbac/rbac-edge-enforcement.md` §3.2). Any other reader of the `roles` claim must ignore `acting:` entries.
 
@@ -224,16 +224,17 @@ limit)` once the count cap is reached — three distinct markers, never
   from `rollUpStatus`/`countItems`'s item-status tally
   (`services/campaign-job-client.ts`), never re-queried separately.
   `toAuditCounts()` (same file) does the mapping:
-  - **`resolved_count` ← `resolved + submitted`.** Voice items terminate at
-    `submitted`, never `resolved` or `sent` — handing a contact to Raya IS
-    the release, so it must be counted. Without this, a fully successful
+  - **`resolved_count` ← `resolved + submitted`.** Voice items created before
+    #1225 terminate at `submitted`; newer ones end at `sent` once Raya has them
+    in a batch, so the duplicate guard releases them — handing a contact to
+    Raya IS the release, so it must be counted. Without this, a fully successful
     voice campaign would audit as `outcome: 'succeeded'` with every count at
     zero, which reads as "measured, and nothing happened" rather than "not
     measured" — worse than leaving the columns null. This mirrors
     `deriveJobStatus`'s own `succeeded = resolved + submitted + sent`
     grouping, so the counts and the derived status agree about what counts
-    as a release. `sent_count` stays strictly confirmed-delivered (export/
-    email's own success write).
+    as a release. `sent_count` counts items handed to the
+    channel's provider (export/email's own success write, and voice since #1225).
   - **`skipped_count` aggregates three item statuses that are deliberate
     no-ops rather than a release** — `skipped_not_owned`,
     `skipped_no_contact`, and `duplicate_active` — never split across the
