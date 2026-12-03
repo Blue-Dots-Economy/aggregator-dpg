@@ -97,6 +97,8 @@ export interface CreateJobItemInput {
 
 export interface CreateJobInput {
   userId: string;
+  /** Set for the network admin; a coordinator's comes from the insert trigger. */
+  orgId?: string;
   signalstackOrgId: string;
   channel: CampaignChannel;
   metadata: CampaignMetadataPair[];

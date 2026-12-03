@@ -80,3 +80,21 @@ export function buildCoordinatorActor(overrides: Partial<Actor> = {}): Actor {
     ...overrides,
   });
 }
+
+/** The root organisation id {@link buildNetworkAdminActor} owns. */
+export const NETWORK_ROOT_ORG_ID = '00000000-0000-4000-8000-0000000000e1';
+
+/** Builds an active admin owning the root organisation. */
+export function buildNetworkAdminActor(overrides: Partial<Actor> = {}): Actor {
+  return buildAdminActor({
+    orgs: [
+      {
+        id: NETWORK_ROOT_ORG_ID,
+        orgType: 'network_facilitator',
+        relation: 'owner',
+        isDefault: false,
+      },
+    ],
+    ...overrides,
+  });
+}

@@ -101,8 +101,30 @@ const RayaListBatchesResponseSchema = z.object({
   batches: z.array(z.unknown()).catch([]),
 });
 
-/** The top-level `message` of a Raya error body. Kept in error details instead of the raw body. */
-const RayaErrorBodySchema = z.object({ message: z.string().min(1) });
+/** The parts of a Raya error body kept in error details. `/start` uses `error`. */
+const RayaErrorBodySchema = z.object({
+  message: z.string().min(1).optional(),
+  error: z.string().min(1).optional(),
+  errors: z.array(z.unknown()).optional(),
+});
+
+const PHONE_DIGITS_REGEX = /\d{7,}/g;
+
+const PHONE_MASK = '***';
+
+/** Masks phone-like digit runs in a Raya message. */
+function maskPhoneNumbers(text: string): string {
+  return text.replace(PHONE_DIGITS_REGEX, PHONE_MASK);
+}
+
+/** One contact row Raya refused (1-based `row`), without the PII `value`. */
+const RayaRowIssueSchema = z.object({
+  row: z.number(),
+  field: z.string().optional(),
+  message: z.string(),
+});
+
+type RayaRowIssue = z.infer<typeof RayaRowIssueSchema>;
 
 /** The `retry_after` field of a Raya `429` body, in seconds. */
 const RayaRateLimitBodySchema = z.object({ retry_after: z.unknown().optional() });
@@ -268,7 +290,7 @@ export class RayaVoiceProvider extends VoiceProviderBase {
           ...c.variables,
         })),
       });
-      if (!createResult.success) return err(createResult.error);
+      if (!createResult.success) return err(attachRejectedContacts(createResult.error, input));
       const createPayload = createResult.value;
 
       if (typeof createPayload.batchId !== 'number') {
@@ -325,7 +347,7 @@ export class RayaVoiceProvider extends VoiceProviderBase {
    * A failed lookup is treated as "not found".
    *
    * @param agentRef - The agent this batch belongs to.
-   * @param batchName - The batch name (`campaign-{job.id}`) to match.
+   * @param batchName - The batch name to match; it always carries the job id.
    * @returns The batch id and contact count, or `undefined` if not found.
    */
   private async findExistingBatch(
@@ -626,7 +648,9 @@ async function exhaustedRetryError(path: string, res: Response): Promise<Upstrea
  * @param res - The failed response.
  * @returns `{ status }`, plus `message` when the body has one.
  */
-async function errorDetails(res: Response): Promise<{ status: number; message?: string }> {
+async function errorDetails(
+  res: Response,
+): Promise<{ status: number; message?: string; rowErrors?: RayaRowIssue[] }> {
   const bodyText = await safeReadText(res);
   let body: unknown;
   try {
@@ -635,22 +659,61 @@ async function errorDetails(res: Response): Promise<{ status: number; message?: 
     return { status: res.status };
   }
   const parsed = RayaErrorBodySchema.safeParse(body);
-  return parsed.success
-    ? { status: res.status, message: parsed.data.message }
-    : { status: res.status };
+  if (!parsed.success) return { status: res.status };
+  const message = parsed.data.message ?? parsed.data.error;
+  const rowErrors = (parsed.data.errors ?? [])
+    .map(parseRowIssue)
+    .filter((issue): issue is RayaRowIssue => issue !== undefined);
+  return {
+    status: res.status,
+    ...(message ? { message: maskPhoneNumbers(message) } : {}),
+    ...(rowErrors.length > 0 ? { rowErrors } : {}),
+  };
+}
+
+/** Reads one `errors[]` entry as a {@link RayaRowIssue}, dropping `value`. */
+function parseRowIssue(entry: unknown): RayaRowIssue | undefined {
+  const parsed = RayaRowErrorSchema.safeParse(entry);
+  if (!parsed.success || typeof parsed.data.row !== 'number') return undefined;
+  const { row, field, message } = parsed.data;
+  return {
+    row,
+    ...(typeof field === 'string' ? { field } : {}),
+    message: typeof message === 'string' ? maskPhoneNumbers(message) : 'rejected',
+  };
+}
+
+/** Adds `details.rejected: [{ ref, error }]` by mapping Raya's row errors to contacts. */
+function attachRejectedContacts(error: BaseError, input: VoiceDispatchInput): BaseError {
+  const rowErrors = z.array(RayaRowIssueSchema).safeParse(error.details?.['rowErrors']);
+  if (!(error instanceof ValidationError) || !rowErrors.success) return error;
+  const byRef = new Map<string, string[]>();
+  for (const issue of rowErrors.data) {
+    const contact = input.contacts[issue.row - 1];
+    if (!contact) continue;
+    byRef.set(contact.ref, [...(byRef.get(contact.ref) ?? []), resolveRejectionReason(issue)]);
+  }
+  if (byRef.size === 0) return error;
+  const rejected = [...byRef].map(([ref, reasons]) => ({ ref, error: reasons.join('; ') }));
+  return new ValidationError(error.message, {
+    code: error.code,
+    cause: error.cause,
+    details: { ...error.details, rejected },
+  });
 }
 
 /**
- * Returns the rejection reason for one `errors[]` entry: `message`, then
- * `field`, then `'rejected'`.
+ * Returns the rejection reason for one `errors[]` entry: `field: message`,
+ * then `message`, then `field`, then `'rejected'`.
  *
  * @param e - One entry from Raya's create-response `errors` array.
  * @returns The reason string to store for the rejected contact.
  */
 function resolveRejectionReason(e: { field?: unknown; message?: unknown }): string {
-  if (typeof e.message === 'string') return e.message;
-  if (typeof e.field === 'string') return e.field;
-  return 'rejected';
+  const field = typeof e.field === 'string' ? e.field : undefined;
+  if (typeof e.message !== 'string') return field ?? 'rejected';
+  const message = maskPhoneNumbers(e.message);
+  return field ? `${field}: ${message}` : message;
 }
 
 /**

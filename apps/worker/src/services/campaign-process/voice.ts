@@ -6,15 +6,18 @@
  * dispatch it (create + start), and store each contact's accept or reject.
  * There is no polling; Raya owns the call outcome after dispatch.
  *
- * Retry safety: `markSubmitted` writes `submitted` and `providerBatchRef` in one
+ * Retry safety: `markSubmitted` writes `sent` and `providerBatchRef` in one
  * statement, so any item with a `providerBatchRef` means a batch already exists.
  * On retry the handler does not dispatch again; it marks items still `resolved`
- * as `submitted` under that batch. Accepted items are marked before
+ * as `sent` under that batch. Accepted items are marked before
  * `setProviderResponse` so the guard is set as early as possible.
  *
  * Known gap: if the worker dies after `dispatch()` succeeds but before the first
  * `markSubmitted` commits, a retry dispatches again. Raya has no idempotency key;
  * `reuseExisting` narrows this window on retries.
+ *
+ * When Raya refuses some rows, those items are marked `failed` and the rest are
+ * sent once more without them.
  *
  * `AuthError` and `ValidationError` from `dispatch()` are terminal: the items
  * are marked `failed` with Raya's reason and the job is not retried, since a
@@ -38,6 +41,8 @@ import type { VoiceContact, VoiceProviderBase } from '@aggregator-dpg/voice-prov
 import { TERMINAL_ITEM_STATUSES, type ProcessingJob } from '../campaign-job-client.js';
 import type { CampaignJobDeps } from './index.js';
 import { chunkArray, truncateReason } from './util.js';
+import { splitStoredPhone } from '@aggregator-dpg/shared-primitives/phone';
+import { parseKnownPhone } from '../phone.js';
 
 /** Voice collaborators (decrypt + provider). */
 export interface VoiceCollaborators {
@@ -127,6 +132,51 @@ function flattenVariables(itemState: Record<string, unknown>): Record<string, st
   return out;
 }
 
+const RejectedContactsSchema = z.array(z.object({ ref: z.string(), error: z.string() }));
+
+const RowErrorsSchema = z
+  .array(z.object({ row: z.number(), field: z.string().optional(), message: z.string() }))
+  .min(1);
+
+const DEFAULT_CONTACT_NAME = 'User';
+
+const RAYA_PHONE_DIGITS = 10;
+
+const BATCH_NAME_JOB_ID_CHARS = 8;
+
+/** The Raya batch name; a caller's name gets a job id suffix so a retry never matches another job's batch. */
+function batchNameFor(job: ProcessingJob, callerName: string | undefined): string {
+  if (!callerName) return `campaign-${job.id}`;
+  return `${callerName}-${job.id.slice(0, BATCH_NAME_JOB_ID_CHARS)}`;
+}
+
+const INVALID_NAME_CHARS_REGEX = /[^A-Za-z. ]+/g;
+
+/** The name Raya accepts, or `undefined` when nothing usable is left. */
+function toRayaName(raw: string | null | undefined): string | undefined {
+  const cleaned = (raw ?? '').replace(INVALID_NAME_CHARS_REGEX, ' ').replace(/\s+/g, ' ').trim();
+  return /[A-Za-z]/.test(cleaned) ? cleaned : undefined;
+}
+
+function toRayaPhone(raw: string): { phone: string; countryCode: string } | null {
+  const parsed = parseKnownPhone(raw);
+  const splitPhone = parsed.ok ? splitStoredPhone(parsed.value) : null;
+  if (splitPhone?.nationalNumber.length !== RAYA_PHONE_DIGITS) return null;
+  return { phone: splitPhone.nationalNumber, countryCode: splitPhone.countryCallingCode };
+}
+
+function getRejectedReasons(error: BaseError): Map<string, string> {
+  const parsed = RejectedContactsSchema.safeParse(error.details?.['rejected']);
+  return new Map(
+    parsed.success ? parsed.data.map((rejection) => [rejection.ref, rejection.error]) : [],
+  );
+}
+
+function getRowErrors(error: BaseError): z.infer<typeof RowErrorsSchema> | undefined {
+  const parsed = RowErrorsSchema.safeParse(error.details?.['rowErrors']);
+  return parsed.success ? parsed.data : undefined;
+}
+
 /**
  * Builds the item failure reason for a rejected dispatch.
  *
@@ -149,6 +199,49 @@ interface VoiceLogBase {
   operation: 'campaign.voice';
   job_id: string;
   org_id: string;
+}
+
+/**
+ * Marks the rows Raya refused as `failed` so the rest can be sent again.
+ *
+ * Raya creates no batch when any row is invalid, so without this the valid
+ * contacts would never be called.
+ *
+ * @param job - The job being processed.
+ * @param deps - Injected job-client + logger.
+ * @param contacts - The contacts in the refused dispatch.
+ * @param error - The typed error from `VoiceProviderBase.dispatch`.
+ * @param base - Shared log fields for this job.
+ * @returns The contacts to send again, or `undefined` when there is nothing to resend.
+ */
+async function dropRejectedContacts(
+  job: ProcessingJob,
+  deps: CampaignJobDeps,
+  contacts: VoiceContact[],
+  error: BaseError,
+  base: VoiceLogBase,
+): Promise<VoiceContact[] | undefined> {
+  if (!(error instanceof ValidationError)) return undefined;
+  const reasonsByRef = getRejectedReasons(error);
+  const remaining = contacts.filter((contact) => !reasonsByRef.has(contact.ref));
+  if (reasonsByRef.size === 0 || remaining.length === 0) return undefined;
+
+  const sentRefs = new Set(contacts.map((contact) => contact.ref));
+  await Promise.all(
+    [...reasonsByRef]
+      .filter(([ref]) => sentRefs.has(ref))
+      .map(([ref, reason]) => deps.client.markItem(job.id, ref, 'failed', truncateReason(reason))),
+  );
+  const rowErrors = getRowErrors(error);
+  deps.log.warn({
+    ...base,
+    status: 'failed',
+    reason: 'rows_rejected_resending',
+    rejected: contacts.length - remaining.length,
+    resending: remaining.length,
+    ...(rowErrors ? { provider_row_errors: rowErrors } : {}),
+  });
+  return remaining;
 }
 
 /**
@@ -177,16 +270,37 @@ async function handleDispatchFailure(
   }
   // Rejected request: terminal, since a retry would create another batch.
   const reason = describeDispatchFailure(error);
-  for (const contact of contacts) {
-    await deps.client.markItem(job.id, contact.ref, 'failed', reason);
-  }
+  const reasonsByRef = getRejectedReasons(error);
+  const heldBackReason =
+    reasonsByRef.size > 0
+      ? truncateReason(
+          `not sent: the provider refused the batch because of other participants (${reason})`,
+        )
+      : reason;
+  await Promise.all(
+    contacts.map((contact) => {
+      const ownReason = reasonsByRef.get(contact.ref);
+      return deps.client.markItem(
+        job.id,
+        contact.ref,
+        'failed',
+        ownReason ? truncateReason(ownReason) : heldBackReason,
+      );
+    }),
+  );
+  const providerMessage = error.details?.['message'];
+  const rowErrors = getRowErrors(error);
   deps.log.warn({
     ...base,
     status: 'failed',
     reason: 'dispatch_rejected',
     error_code: error.code,
     error_type: error.constructor.name,
+    error: error.message,
+    ...(typeof providerMessage === 'string' ? { provider_message: providerMessage } : {}),
+    ...(rowErrors ? { provider_row_errors: rowErrors } : {}),
     dispatched: contacts.length,
+    rejected: reasonsByRef.size,
   });
 }
 
@@ -241,6 +355,110 @@ async function decryptVoiceItems(
 }
 
 /**
+ * Builds Raya contacts from the decrypted rows and marks rows without a usable phone skipped.
+ *
+ * @param job - The job being processed.
+ * @param deps - Injected job-client + logger.
+ * @param rows - The decrypted rows of owned items.
+ * @param base - Shared log fields for this job.
+ * @returns The contacts to dispatch and how many were sent with the default name.
+ */
+async function buildContacts(
+  job: ProcessingJob,
+  deps: CampaignJobDeps,
+  rows: SignalStackDecryptedProfileRow[],
+  base: VoiceLogBase,
+): Promise<{ contacts: VoiceContact[]; namesDefaulted: number }> {
+  const contacts: VoiceContact[] = [];
+  let namesDefaulted = 0;
+  const skippedItems: { itemId: string; reason: 'no_phone' | 'invalid_phone' }[] = [];
+  for (const row of rows) {
+    const rawPhone = row.contact?.phone?.value;
+    if (!rawPhone || rawPhone.trim().length === 0) {
+      skippedItems.push({ itemId: row.item_id, reason: 'no_phone' });
+      continue;
+    }
+    const phone = toRayaPhone(rawPhone);
+    if (!phone) {
+      skippedItems.push({ itemId: row.item_id, reason: 'invalid_phone' });
+      continue;
+    }
+    const name = toRayaName(row.contact?.name?.value);
+    if (!name) namesDefaulted += 1;
+    contacts.push({
+      ref: row.item_id,
+      name: name ?? DEFAULT_CONTACT_NAME,
+      phone: phone.phone,
+      countryCode: phone.countryCode,
+      variables: flattenVariables(row.item_state),
+    });
+  }
+  await Promise.all(
+    skippedItems.map((item) =>
+      deps.client.markItem(job.id, item.itemId, 'skipped_no_contact', item.reason),
+    ),
+  );
+  const invalidPhones = skippedItems.filter((item) => item.reason === 'invalid_phone').length;
+  if (invalidPhones > 0) {
+    deps.log.warn({ ...base, status: 'skipped', reason: 'invalid_phone', count: invalidPhones });
+  }
+  if (namesDefaulted > 0) {
+    deps.log.warn({
+      ...base,
+      status: 'success',
+      reason: 'name_defaulted',
+      default_name: DEFAULT_CONTACT_NAME,
+      count: namesDefaulted,
+    });
+  }
+  return { contacts, namesDefaulted };
+}
+
+/**
+ * Marks items still `resolved` as sent under the batch a previous attempt created.
+ *
+ * @param job - The job being processed.
+ * @param deps - Injected job-client + logger.
+ * @param batchId - The provider batch id already stored on the job's items.
+ * @param base - Shared log fields for this job.
+ */
+async function resumeExistingBatch(
+  job: ProcessingJob,
+  deps: CampaignJobDeps,
+  batchId: string,
+  base: VoiceLogBase,
+): Promise<void> {
+  const unresolved = job.items.filter((i) => i.status === 'resolved');
+  await Promise.all(
+    unresolved.map((item) =>
+      deps.client.markSubmitted(job.id, item.itemId, { providerBatchRef: batchId }),
+    ),
+  );
+  deps.log.info({
+    ...base,
+    status: 'skipped',
+    reason: 'batch_already_created',
+    resumed: unresolved.length,
+  });
+}
+
+/**
+ * Stores how many names were sent as the default when no provider response will be saved.
+ *
+ * @param job - The job being processed.
+ * @param deps - Injected job-client.
+ * @param namesDefaulted - Contacts sent with the default name.
+ */
+async function recordNamesDefaulted(
+  job: ProcessingJob,
+  deps: CampaignJobDeps,
+  namesDefaulted: number,
+): Promise<void> {
+  if (namesDefaulted === 0) return;
+  await deps.client.setProviderResponse(job.id, { names_defaulted: namesDefaulted });
+}
+
+/**
  * Runs the voice channel for one job.
  *
  * The caller rolls the job status up from the item statuses this leaves.
@@ -261,39 +479,17 @@ export async function runVoiceForJob(job: ProcessingJob, deps: CampaignJobDeps):
   };
 
   // A stored batch ref means a batch already exists. Do not dispatch again;
-  // mark items still `resolved` as submitted under that batch.
+  // mark items still `resolved` as sent under that batch.
   const existingBatchId = job.items.find((i) => i.providerBatchRef)?.providerBatchRef;
   if (existingBatchId) {
-    const unresolved = job.items.filter((i) => i.status === 'resolved');
-    for (const item of unresolved) {
-      await deps.client.markSubmitted(job.id, item.itemId, { providerBatchRef: existingBatchId });
-    }
-    deps.log.info({
-      ...base,
-      status: 'skipped',
-      reason: 'batch_already_created',
-      resumed: unresolved.length,
-    });
+    await resumeExistingBatch(job, deps, existingBatchId, base);
     return;
   }
 
   const content = parseVoiceContent(job.content);
   const resolvedRows = await decryptVoiceItems(job, deps, voice, content.variables);
 
-  const contacts: VoiceContact[] = [];
-  for (const row of resolvedRows) {
-    const phone = row.contact?.phone?.value;
-    if (!phone || phone.trim().length === 0) {
-      await deps.client.markItem(job.id, row.item_id, 'skipped_no_contact', 'no_phone');
-      continue;
-    }
-    contacts.push({
-      ref: row.item_id,
-      name: row.contact?.name?.value ?? '',
-      phone,
-      variables: flattenVariables(row.item_state),
-    });
-  }
+  const { contacts, namesDefaulted } = await buildContacts(job, deps, resolvedRows, base);
 
   if (contacts.length === 0) {
     // No item has a phone number; all are already marked.
@@ -301,35 +497,50 @@ export async function runVoiceForJob(job: ProcessingJob, deps: CampaignJobDeps):
     return;
   }
 
-  const result = await voice.provider.dispatch({
-    agentRef: content.agent_id,
-    batchName: content.batch_name ?? `campaign-${job.id}`,
-    contacts,
-    startOptions: voiceStartOptions(content),
-    // Look up an existing batch only on a retry. An unknown attempt counts as the first.
-    reuseExisting: (deps.attempt?.attempt ?? 1) > 1,
-  });
+  const dispatch = (batch: VoiceContact[]) =>
+    voice.provider.dispatch({
+      agentRef: content.agent_id,
+      batchName: batchNameFor(job, content.batch_name),
+      contacts: batch,
+      startOptions: voiceStartOptions(content),
+      // Look up an existing batch only on a retry. An unknown attempt counts as the first.
+      reuseExisting: (deps.attempt?.attempt ?? 1) > 1,
+    });
+  let sentContacts = contacts;
+  let result = await dispatch(sentContacts);
   if (!result.success) {
-    await handleDispatchFailure(job, deps, contacts, result.error, base);
+    const remaining = await dropRejectedContacts(job, deps, sentContacts, result.error, base);
+    if (remaining) {
+      sentContacts = remaining;
+      result = await dispatch(sentContacts);
+    }
+  }
+  if (!result.success) {
+    await recordNamesDefaulted(job, deps, namesDefaulted);
+    await handleDispatchFailure(job, deps, sentContacts, result.error, base);
     return;
   }
 
-  // Mark accepted items before `setProviderResponse`: only `markSubmitted`
-  // stores the batch ref that the retry guard checks.
+  // Mark rejected items first: a retry marks every item still `resolved` as
+  // sent. Then accepted items, before `setProviderResponse`: only
+  // `markSubmitted` stores the batch ref that the retry guard checks.
+  for (const rejection of result.value.rejected) {
+    await deps.client.markItem(job.id, rejection.ref, 'failed', rejection.error);
+  }
   for (const ref of result.value.accepted) {
     await deps.client.markSubmitted(job.id, ref, {
       providerBatchRef: result.value.providerBatchRef,
     });
   }
-  for (const rejection of result.value.rejected) {
-    await deps.client.markItem(job.id, rejection.ref, 'failed', rejection.error);
-  }
-  await deps.client.setProviderResponse(job.id, result.value.providerResponse);
+  await deps.client.setProviderResponse(job.id, {
+    ...result.value.providerResponse,
+    ...(namesDefaulted > 0 ? { names_defaulted: namesDefaulted } : {}),
+  });
 
   deps.log.info({
     ...base,
     status: 'success',
-    dispatched: contacts.length,
+    dispatched: sentContacts.length,
     accepted: result.value.accepted.length,
     rejected: result.value.rejected.length,
   });
