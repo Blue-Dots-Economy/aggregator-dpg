@@ -57,7 +57,7 @@ function row(over: Partial<SignalStackDecryptedProfileRow> = {}): SignalStackDec
     contact: {
       name: { value: 'Asha', source: 'item' },
       email: { value: 'asha@example.com', source: 'user' },
-      phone: { value: '+910000000000', source: 'item' },
+      phone: { value: '+919876543210', source: 'item' },
     },
     created_at: '2026-08-01T00:00:00.000Z',
     updated_at: '2026-08-01T00:00:00.000Z',
@@ -349,7 +349,7 @@ describe('runCampaignJob (export channel)', () => {
     const serialized = JSON.stringify([...h.logs.info, ...h.logs.warn, ...h.logs.error]);
     expect(serialized).not.toContain('Asha');
     expect(serialized).not.toContain('asha@example.com');
-    expect(serialized).not.toContain('+910000000000');
+    expect(serialized).not.toContain('+919876543210');
   });
 });
 
@@ -438,7 +438,7 @@ describe('runCampaignJob completed audit (#617)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.correlationId).toBe('job-1');
     expect(rows[0]!.outcome).toBe('succeeded');
-    expect(rows[0]!.actorOrgId).toBe('org-1');
+    expect(rows[0]!.actorSignalstackOrgId).toBe('org-1');
   });
 
   it('populates the outcome counts, recipientRef and destination on the export success row (#617 follow-up)', async () => {

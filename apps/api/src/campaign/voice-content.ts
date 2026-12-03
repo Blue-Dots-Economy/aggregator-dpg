@@ -1,19 +1,49 @@
 /**
- * Voice campaign content schema and utilities.
- *
- * Defines the shape of voice request content, including agent configuration,
- * provider settings, and Raya start options for async execution.
+ * Voice campaign content schema for the api app: agent, provider and Raya start options.
  *
  * @module @aggregator-dpg/api
  */
 import { z } from 'zod';
 
+const HH_MM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Whether `tz` is a known IANA time zone. */
+function isValidTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether both window ends are `HH:mm`. */
+function hasValidTimes(schedule: { start_time: string; end_time: string }): boolean {
+  return HH_MM_REGEX.test(schedule.start_time) && HH_MM_REGEX.test(schedule.end_time);
+}
+
+/** Raya's daily calling window. */
+export const voiceScheduleSchema = z
+  .object({
+    timezone: z.string().refine(isValidTimeZone, 'must be an IANA time zone, e.g. Asia/Kolkata'),
+    start_time: z.string().regex(HH_MM_REGEX, 'must be HH:mm'),
+    end_time: z.string().regex(HH_MM_REGEX, 'must be HH:mm'),
+    days: z
+      .array(z.number().int().min(1).max(7))
+      .min(1)
+      .refine((days) => new Set(days).size === days.length, 'days must not repeat'),
+  })
+  .strict()
+  .refine((schedule) => !hasValidTimes(schedule) || schedule.start_time < schedule.end_time, {
+    message: 'end_time must be after start_time',
+    path: ['end_time'],
+  });
+
 /**
  * Schema for the voice campaign request content.
  *
- * Accepts an agent ID, action type (dispatch only in v1), optional Raya provider,
- * batch name, variables, and Raya start-options passthrough fields.
- * Rejects unknown top-level keys via `.strict()`.
+ * Accepts an agent id, action (`dispatch` only), optional provider, batch name,
+ * variables, and Raya start options. Rejects unknown keys.
  */
 export const voiceContentSchema = z
   .object({
@@ -23,9 +53,9 @@ export const voiceContentSchema = z
     batch_name: z.string().min(1).max(200).optional(),
     variables: z.array(z.string().min(1)).optional(),
     // Raya start passthrough — forwarded verbatim, never defaulted:
-    schedule: z.record(z.unknown()).optional(),
-    max_retries: z.number().int().nonnegative().optional(),
-    retry_after_hrs: z.number().nonnegative().optional(),
+    schedule: voiceScheduleSchema,
+    max_retries: z.number().int().nonnegative(),
+    retry_after_hrs: z.number().nonnegative(),
     max_concurrent_calls: z.number().int().positive().optional(),
     selected_statuses: z.array(z.string()).optional(),
   })
@@ -43,10 +73,7 @@ const START_KEYS = [
 ] as const;
 
 /**
- * Extracts Raya start options from voice content, returning only supplied keys.
- *
- * The returned object contains only the passthrough keys that are present in
- * the input, with their values unchanged. No defaults are injected.
+ * Extracts the Raya start options that were supplied, unchanged and without defaults.
  *
  * @param c - The parsed voice content.
  * @returns Record with only the supplied passthrough keys.

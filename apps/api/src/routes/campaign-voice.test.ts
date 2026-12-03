@@ -7,17 +7,20 @@ process.env.SIGNALSTACK_ACTING_ORG_ID = 'svc';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
+import { config } from '../config.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
-import {
-  AggregatorStoreFake,
-  buildAggregator,
-  _setAggregatorStore,
-} from '../services/aggregator-store/index.js';
+import { UserStoreFake, buildCoordinator, _setUserStore } from '../services/user-store/index.js';
 import {
   InMemoryCampaignJobStore,
   _setCampaignJobStore,
   type CreateJobInput,
 } from '../services/campaign-job-store/index.js';
+import {
+  _setActorResolver,
+  ActorResolverFake,
+  buildNetworkAdminActor,
+  NETWORK_ROOT_ORG_ID,
+} from '../services/auth/actor/index.js';
 
 /**
  * A campaign job store that can be told to fail specific operations, so tests
@@ -76,6 +79,19 @@ vi.mock('../services/rate-limiter/index.js', () => ({
 
 const VALID_UUID = '11111111-1111-1111-1111-111111111111';
 
+/** The smallest voice content the API accepts. */
+const CONTENT = {
+  agent_id: 'agent-123',
+  schedule: {
+    timezone: 'Asia/Kolkata',
+    start_time: '09:00',
+    end_time: '18:00',
+    days: [1, 2, 3, 4, 5],
+  },
+  max_retries: 0,
+  retry_after_hrs: 1,
+};
+
 describe('POST /v1/campaign/voice', () => {
   let app: FastifyInstance;
   let store: FailingCampaignJobStore;
@@ -87,11 +103,11 @@ describe('POST /v1/campaign/voice', () => {
     store = new FailingCampaignJobStore();
     _setCampaignJobStore(store);
 
-    const aggStore = new AggregatorStoreFake();
+    const aggStore = new UserStoreFake();
     aggStore.seed([
-      buildAggregator({ id: 'agg-1', contactEmail: 'aggregator@org.example', status: 'active' }),
+      buildCoordinator({ id: 'agg-1', contactEmail: 'aggregator@org.example', status: 'active' }),
     ]);
-    _setAggregatorStore(aggStore);
+    _setUserStore(aggStore);
 
     _resetJwks();
     process.env.KEYCLOAK_URL = 'http://kc.local';
@@ -100,7 +116,7 @@ describe('POST /v1/campaign/voice', () => {
       if (token === 'good') {
         return {
           sub: 'u1',
-          aggregator_id: 'agg-1',
+          user_id: 'agg-1',
           signalstack_org_id: 'org_5d3b7fa4-x',
           azp: 'campaign-manager',
         };
@@ -114,8 +130,66 @@ describe('POST /v1/campaign/voice', () => {
   afterEach(async () => {
     await app?.close();
     _setAccessTokenVerifier(null);
-    _setAggregatorStore(null);
+    _setUserStore(null);
     _setCampaignJobStore(null);
+    _setActorResolver(null);
+  });
+
+  describe('network admin', () => {
+    const admin = buildNetworkAdminActor();
+
+    const previousActingOrg = config.SIGNALSTACK_ACTING_ORG_ID;
+
+    beforeEach(() => {
+      config.SIGNALSTACK_ACTING_ORG_ID = 'svc';
+      const resolver = new ActorResolverFake();
+      resolver.seed('admin-sub', admin);
+      _setActorResolver(resolver);
+      _setAccessTokenVerifier(async (token) => {
+        if (token === 'admin') {
+          return { sub: 'admin-sub', azp: 'campaign-manager', email: 'admin@network.example' };
+        }
+        throw new Error('invalid');
+      });
+    });
+
+    afterEach(() => {
+      config.SIGNALSTACK_ACTING_ORG_ID = previousActingOrg;
+    });
+
+    it('creates a network job: the network Signals org, the root org and the admin as requester', async () => {
+      const createJob = vi.spyOn(store, 'createJob');
+      const res = await post(
+        { item_ids: [VALID_UUID], content: CONTENT },
+        { authorization: 'Bearer admin' },
+      );
+      expect(res.statusCode).toBe(202);
+      expect(createJob.mock.calls[0]![0]).toMatchObject({
+        userId: admin.userId,
+        orgId: NETWORK_ROOT_ORG_ID,
+        signalstackOrgId: 'svc',
+        requestedBy: 'admin@network.example',
+      });
+      expect(enqueueCampaignProcessMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('rate-limits and caps active jobs on the network Signals org', async () => {
+      const countActive = vi.spyOn(store, 'countActiveJobs');
+      await post({ item_ids: [VALID_UUID], content: CONTENT }, { authorization: 'Bearer admin' });
+      expect(consumeMock.mock.calls[0]![0]).toMatchObject({ key: 'svc' });
+      expect(countActive).toHaveBeenCalledWith('svc', 'voice');
+    });
+
+    it('refuses a token with no user_id whose login is not the network admin', async () => {
+      _setActorResolver(new ActorResolverFake());
+      const res = await post(
+        { item_ids: [VALID_UUID], content: CONTENT },
+        { authorization: 'Bearer admin' },
+      );
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error.fields.reason).toBe('ACCOUNT_NOT_LINKED');
+      expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
+    });
   });
 
   function post(payload: unknown, headers: Record<string, string> = {}) {
@@ -130,7 +204,7 @@ describe('POST /v1/campaign/voice', () => {
   it('returns 202 { status, requested, job_id }, persists a voice job with action voice_call per item, and enqueues it', async () => {
     const res = await post({
       item_ids: [VALID_UUID],
-      content: { agent_id: 'agent-123' },
+      content: CONTENT,
     });
     expect(res.statusCode).toBe(202);
     const body = res.json();
@@ -140,7 +214,7 @@ describe('POST /v1/campaign/voice', () => {
 
     const proc = await store.getJobForProcessing(body.job_id);
     expect(proc.ok && proc.value?.channel).toBe('voice');
-    expect(proc.ok && proc.value?.content).toEqual({ agent_id: 'agent-123', action: 'dispatch' });
+    expect(proc.ok && proc.value?.content).toEqual({ ...CONTENT, action: 'dispatch' });
     expect(proc.ok && proc.value?.items).toEqual([
       expect.objectContaining({ itemId: VALID_UUID, action: 'voice_call' }),
     ]);
@@ -155,10 +229,38 @@ describe('POST /v1/campaign/voice', () => {
     expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
   });
 
+  it.each([['schedule'], ['max_retries'], ['retry_after_hrs']])(
+    'returns 400 SCHEMA_VALIDATION naming %s when it is missing (Raya cannot start without it)',
+    async (field) => {
+      const content: Record<string, unknown> = { ...CONTENT };
+      delete content[field];
+      const res = await post({ item_ids: [VALID_UUID], content });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe('SCHEMA_VALIDATION');
+      expect(
+        res.json().error.fields.issues.map((i: { path: string[] }) => i.path.join('.')),
+      ).toEqual([field]);
+      expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('returns 400 SCHEMA_VALIDATION when the schedule window is backwards', async () => {
+    const res = await post({
+      item_ids: [VALID_UUID],
+      content: {
+        ...CONTENT,
+        schedule: { ...CONTENT.schedule, start_time: '18:00', end_time: '09:00' },
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.fields.issues[0].path).toEqual(['schedule', 'end_time']);
+    expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
+  });
+
   it('returns 400 when content.action is not dispatch (v1 unsupported)', async () => {
     const res = await post({
       item_ids: [VALID_UUID],
-      content: { agent_id: 'agent-123', action: 'stop' },
+      content: { ...CONTENT, action: 'stop' },
     });
     expect(res.statusCode).toBe(400);
     expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
@@ -170,7 +272,7 @@ describe('POST /v1/campaign/voice', () => {
       { length: 501 },
       (_, i) => `11111111-1111-1111-1111-${String(i).padStart(12, '0')}`,
     );
-    const res = await post({ item_ids: distinct, content: { agent_id: 'agent-123' } });
+    const res = await post({ item_ids: distinct, content: CONTENT });
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe('CAMPAIGN_VOICE_TOO_MANY_ITEMS');
     expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
@@ -181,14 +283,14 @@ describe('POST /v1/campaign/voice', () => {
       if (token === 'good') {
         return {
           sub: 'u1',
-          aggregator_id: 'agg-1',
+          user_id: 'agg-1',
           signalstack_org_id: 'org_5d3b7fa4-x',
           azp: 'aggregator-portal',
         };
       }
       throw new Error('invalid');
     });
-    const res = await post({ item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } });
+    const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
     expect(res.statusCode).toBe(401);
     expect(res.json().error.code).toBe('UNAUTHORIZED');
     expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
@@ -196,17 +298,17 @@ describe('POST /v1/campaign/voice', () => {
 
   it('returns 403 when the token has no signalstack_org_id claim', async () => {
     _setAccessTokenVerifier(async (token) => {
-      if (token === 'good') return { sub: 'u1', aggregator_id: 'agg-1', azp: 'campaign-manager' };
+      if (token === 'good') return { sub: 'u1', user_id: 'agg-1', azp: 'campaign-manager' };
       throw new Error('invalid');
     });
-    const res = await post({ item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } });
+    const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
     expect(res.statusCode).toBe(403);
     expect(res.json().error.fields.reason).toBe('MISSING_SIGNALSTACK_ORG');
   });
 
   it('returns 429 CAMPAIGN_RATE_LIMITED when the ingress limiter trips', async () => {
     consumeMock.mockResolvedValueOnce({ allowed: false, count: 99, retryAfterSeconds: 42 });
-    const res = await post({ item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } });
+    const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
     expect(res.statusCode).toBe(429);
     expect(res.json().error.code).toBe('CAMPAIGN_RATE_LIMITED');
     expect(res.headers['retry-after']).toBe('42');
@@ -218,7 +320,7 @@ describe('POST /v1/campaign/voice', () => {
     // Seed the per-org active-job cap (default 3) so the request is the 4th.
     for (let i = 0; i < 3; i++) {
       await store.createJob({
-        aggregatorId: 'agg-1',
+        userId: 'agg-1',
         signalstackOrgId: 'org_5d3b7fa4-x',
         channel: 'voice',
         metadata: [],
@@ -227,7 +329,7 @@ describe('POST /v1/campaign/voice', () => {
         items: [{ itemId: `seed-${i}`, action: 'voice_call' }],
       });
     }
-    const res = await post({ item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } });
+    const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
     expect(res.statusCode).toBe(429);
     expect(res.json().error.code).toBe('CAMPAIGN_ACTIVE_LIMIT');
     expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
@@ -235,7 +337,7 @@ describe('POST /v1/campaign/voice', () => {
 
   it('returns 503 VOICE_ENQUEUE_FAILED when the job cannot be queued', async () => {
     enqueueCampaignProcessMock.mockRejectedValueOnce(new Error('redis unavailable'));
-    const res = await post({ item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } });
+    const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
     expect(res.statusCode).toBe(503);
     expect(res.json().error.code).toBe('VOICE_ENQUEUE_FAILED');
   });
@@ -243,7 +345,7 @@ describe('POST /v1/campaign/voice', () => {
   it('returns 503 VOICE_ENQUEUE_FAILED with a generic detail when the rejection is not an Error', async () => {
     // cause instanceof Error ? cause.message : 'failed to enqueue voice job'
     enqueueCampaignProcessMock.mockRejectedValueOnce('redis socket hang up');
-    const res = await post({ item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } });
+    const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
     expect(res.statusCode).toBe(503);
     expect(res.json().error.detail).toBe('failed to enqueue voice job');
   });
@@ -251,32 +353,32 @@ describe('POST /v1/campaign/voice', () => {
   it('still returns 503 VOICE_ENQUEUE_FAILED (with the enqueue failure, not a masking one) when marking the job failed also fails', async () => {
     enqueueCampaignProcessMock.mockRejectedValueOnce(new Error('redis unavailable'));
     store.failSetJobStatus = true;
-    const res = await post({ item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } });
+    const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
     expect(res.statusCode).toBe(503);
     expect(res.json().error.code).toBe('VOICE_ENQUEUE_FAILED');
     expect(res.json().error.detail).toBe('redis unavailable');
   });
 
   it('returns 403 FORBIDDEN AGGREGATOR_INACTIVE when the requesting aggregator is not active', async () => {
-    const aggStore = new AggregatorStoreFake();
+    const aggStore = new UserStoreFake();
     aggStore.seed([
-      buildAggregator({ id: 'agg-1', contactEmail: 'aggregator@org.example', status: 'pending' }),
+      buildCoordinator({ id: 'agg-1', contactEmail: 'aggregator@org.example', status: 'pending' }),
     ]);
-    _setAggregatorStore(aggStore);
+    _setUserStore(aggStore);
 
-    const res = await post({ item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } });
+    const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
     expect(res.statusCode).toBe(403);
     expect(res.json().error.fields.reason).toBe('AGGREGATOR_INACTIVE');
     expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
   });
 
   it('returns 403 FORBIDDEN RECIPIENT_UNRESOLVED when the token has no email and the aggregator has no contact_email', async () => {
-    const aggStore = new AggregatorStoreFake();
-    aggStore.seed([buildAggregator({ id: 'agg-1', contactEmail: '', status: 'active' })]);
-    _setAggregatorStore(aggStore);
+    const aggStore = new UserStoreFake();
+    aggStore.seed([buildCoordinator({ id: 'agg-1', contactEmail: '', status: 'active' })]);
+    _setUserStore(aggStore);
     // The default 'good' verifier already omits an `email` claim.
 
-    const res = await post({ item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } });
+    const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
     expect(res.statusCode).toBe(403);
     expect(res.json().error.fields.reason).toBe('RECIPIENT_UNRESOLVED');
     expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
@@ -284,7 +386,7 @@ describe('POST /v1/campaign/voice', () => {
 
   it('returns 500 INTERNAL when the active-job count cannot be read', async () => {
     store.failCountActiveJobs = true;
-    const res = await post({ item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } });
+    const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
     expect(res.statusCode).toBe(500);
     expect(res.json().error.code).toBe('INTERNAL');
     expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
@@ -292,7 +394,7 @@ describe('POST /v1/campaign/voice', () => {
 
   it('returns 500 INTERNAL when the job row cannot be created', async () => {
     store.failCreateJob = true;
-    const res = await post({ item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } });
+    const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
     expect(res.statusCode).toBe(500);
     expect(res.json().error.code).toBe('INTERNAL');
     expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
@@ -300,7 +402,7 @@ describe('POST /v1/campaign/voice', () => {
 
   it('honours an Idempotency-Key header: a replay while the job is still queued re-enqueues it', async () => {
     const res1 = await post(
-      { item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } },
+      { item_ids: [VALID_UUID], content: CONTENT },
       { 'idempotency-key': 'replay-key-1' },
     );
     expect(res1.statusCode).toBe(202);
@@ -311,7 +413,7 @@ describe('POST /v1/campaign/voice', () => {
     // and enqueue again, not silently accept it as already-handled.
     enqueueCampaignProcessMock.mockClear();
     const res2 = await post(
-      { item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } },
+      { item_ids: [VALID_UUID], content: CONTENT },
       { 'idempotency-key': 'replay-key-1' },
     );
     expect(res2.statusCode).toBe(202);
@@ -322,7 +424,7 @@ describe('POST /v1/campaign/voice', () => {
 
   it('honours an Idempotency-Key header: a replay of an already-processing job does not re-enqueue', async () => {
     const res1 = await post(
-      { item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } },
+      { item_ids: [VALID_UUID], content: CONTENT },
       { 'idempotency-key': 'replay-key-2' },
     );
     const jobId = res1.json().job_id;
@@ -331,7 +433,7 @@ describe('POST /v1/campaign/voice', () => {
 
     enqueueCampaignProcessMock.mockClear();
     const res2 = await post(
-      { item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } },
+      { item_ids: [VALID_UUID], content: CONTENT },
       { 'idempotency-key': 'replay-key-2' },
     );
     expect(res2.statusCode).toBe(202);
@@ -341,11 +443,11 @@ describe('POST /v1/campaign/voice', () => {
 
   it('treats a whitespace-only Idempotency-Key header as absent (no idempotency applied)', async () => {
     const res1 = await post(
-      { item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } },
+      { item_ids: [VALID_UUID], content: CONTENT },
       { 'idempotency-key': '   ' },
     );
     const res2 = await post(
-      { item_ids: [VALID_UUID], content: { agent_id: 'agent-123' } },
+      { item_ids: [VALID_UUID], content: CONTENT },
       { 'idempotency-key': '   ' },
     );
     expect(res1.statusCode).toBe(202);
