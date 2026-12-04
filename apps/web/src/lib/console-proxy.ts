@@ -13,6 +13,8 @@ import { type NextRequest, type NextResponse } from 'next/server';
 import { callApi } from './upstream-client';
 import { passthrough, proxyFailureResponse, readJsonBody } from './bff-proxy';
 import { rejectCrossSite } from './same-origin';
+import { SESSION_COOKIE } from './cookies';
+import { getSessionStore } from './session';
 
 export { invalidIdResponse } from './bff-input';
 
@@ -70,4 +72,24 @@ export async function consoleMutation(
   } catch (err) {
     return proxyFailureResponse(err, opts.service);
   }
+}
+
+/**
+ * {@link consoleMutation} for a change to the caller's own accounts (an owner
+ * adding itself to its team, the network admin setting up its team). On
+ * success the cached console actor is dropped, so the next page shows the new
+ * accounts without waiting for the cache.
+ *
+ * @param req - The incoming request.
+ * @param opts - Method, upstream path, service label.
+ * @returns The upstream response, unchanged.
+ */
+export async function consoleMutationRefreshingActor(
+  req: NextRequest,
+  opts: ConsoleMutationOptions,
+): Promise<NextResponse> {
+  const res = await consoleMutation(req, opts);
+  const sid = req.cookies.get(SESSION_COOKIE)?.value;
+  if (res.ok && sid) await getSessionStore().update(sid, { consoleActor: undefined });
+  return res;
 }

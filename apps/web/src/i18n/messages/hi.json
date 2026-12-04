@@ -105,7 +105,8 @@
     "error_org_name_taken": "इस नाम का [[org]] पहले से मौजूद है।",
     "error_cooling": "इन विवरणों वाला पंजीकरण हाल ही में अस्वीकार किया गया था। कृपया बाद में फिर से प्रयास करें।",
     "error_org_inactive": "चयनित [[org]] पंजीकरण स्वीकार नहीं कर रहा है।",
-    "error_invite_used": "यह आमंत्रण पहले ही इस्तेमाल हो चुका है।"
+    "error_invite_used": "यह आमंत्रण पहले ही इस्तेमाल हो चुका है।",
+    "error_home_org_exists": "Your team is already set up. Open My Team to manage it."
   },
   "dashboard": {
     "buckets": {
@@ -1267,6 +1268,17 @@
       "serves": "प्रोफ़ाइल प्रकार",
       "cancel": "रद्द करें",
       "submit": "आगे बढ़ें"
+    },
+    "home_setup": {
+      "nav": "Set up my team",
+      "title": "Set up my team",
+      "subtitle": "Your own [[org]], directly under the network",
+      "intro": "Your team works like any other [[org]]: you invite coordinators into it and see them in My Team. You also get your own coordinator account in it, so you can onboard participants yourself.",
+      "serves": "Profile types you onboard",
+      "serves_hint": "Your own coordinator account serves these.",
+      "submit": "Set up my team",
+      "submitting": "Setting up…",
+      "no_domains": "This network has no profile types yet, so your team can't be set up. Contact support."
     },
     "page_error": {
       "title": "यह पेज लोड नहीं हो सका",

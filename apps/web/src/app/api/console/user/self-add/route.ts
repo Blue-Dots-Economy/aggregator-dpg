@@ -9,19 +9,14 @@
  */
 
 import { type NextRequest, type NextResponse } from 'next/server';
-import { consoleMutation } from '@/lib/console-proxy';
-import { SESSION_COOKIE } from '@/lib/cookies';
-import { getSessionStore } from '@/lib/session';
+import { consoleMutationRefreshingActor } from '@/lib/console-proxy';
 
 export const runtime = 'nodejs';
 
-export async function POST(req: NextRequest): Promise<NextResponse> {
-  const res = await consoleMutation(req, {
+export function POST(req: NextRequest): Promise<NextResponse> {
+  return consoleMutationRefreshingActor(req, {
     method: 'POST',
     path: '/v1/user/self/add',
     service: 'console',
   });
-  const sid = req.cookies.get(SESSION_COOKIE)?.value;
-  if (res.ok && sid) await getSessionStore().update(sid, { consoleActor: undefined });
-  return res;
 }

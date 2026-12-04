@@ -80,7 +80,7 @@ describe('<ConsoleLayout />', () => {
     expect(off.props.supportEnabled).toBe(false);
   });
 
-  it('gives the network admin no My Team and no Profile in the sidebar', async () => {
+  it('sends a network admin without its team org to "Set up my team", with no Profile', async () => {
     vi.mocked(getSession).mockResolvedValue(session);
     vi.mocked(getConsoleActor).mockResolvedValue({
       ok: true,
@@ -103,7 +103,10 @@ describe('<ConsoleLayout />', () => {
     });
     const { render } = await import('@testing-library/react');
     render(await ConsoleLayout({ children: <p>child</p> }));
-    expect(sidebarProps.last).toMatchObject({ teamHref: null, showProfile: false });
+    expect(sidebarProps.last).toMatchObject({
+      teamHref: '/console/team/setup',
+      showProfile: false,
+    });
   });
 
   it('keeps the email row and drops an empty phone in the account card', async () => {

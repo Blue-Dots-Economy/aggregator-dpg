@@ -105,7 +105,8 @@
     "error_org_name_taken": "ಈ ಹೆಸರಿನ [[org]] ಈಗಾಗಲೇ ಇದೆ.",
     "error_cooling": "ಈ ವಿವರಗಳ ನೋಂದಣಿಯನ್ನು ಇತ್ತೀಚೆಗೆ ನಿರಾಕರಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
     "error_org_inactive": "ಆಯ್ಕೆಮಾಡಿದ [[org]] ನೋಂದಣಿಗಳನ್ನು ಸ್ವೀಕರಿಸುತ್ತಿಲ್ಲ.",
-    "error_invite_used": "ಈ ಆಹ್ವಾನವನ್ನು ಈಗಾಗಲೇ ಬಳಸಲಾಗಿದೆ."
+    "error_invite_used": "ಈ ಆಹ್ವಾನವನ್ನು ಈಗಾಗಲೇ ಬಳಸಲಾಗಿದೆ.",
+    "error_home_org_exists": "Your team is already set up. Open My Team to manage it."
   },
   "dashboard": {
     "buckets": {
@@ -1267,6 +1268,17 @@
       "serves": "ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರಗಳು",
       "cancel": "ರದ್ದುಮಾಡಿ",
       "submit": "ಮುಂದುವರಿಸಿ"
+    },
+    "home_setup": {
+      "nav": "Set up my team",
+      "title": "Set up my team",
+      "subtitle": "Your own [[org]], directly under the network",
+      "intro": "Your team works like any other [[org]]: you invite coordinators into it and see them in My Team. You also get your own coordinator account in it, so you can onboard participants yourself.",
+      "serves": "Profile types you onboard",
+      "serves_hint": "Your own coordinator account serves these.",
+      "submit": "Set up my team",
+      "submitting": "Setting up…",
+      "no_domains": "This network has no profile types yet, so your team can't be set up. Contact support."
     },
     "page_error": {
       "title": "ಈ ಪುಟ ಲೋಡ್ ಆಗಲಿಲ್ಲ",

@@ -12,7 +12,7 @@
  */
 
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { withRoleDisplayNames } from '@/lib/role-display';
 import { getTranslations } from 'next-intl/server';
 import type { OrgSearchResponse } from '@aggregator-dpg/shared-primitives/user-org';
@@ -21,7 +21,13 @@ type UserSearchOrg = OrgSearchResponse['orgs'][number];
 import { consoleRead, consoleReadOptional } from '@/lib/console-api.server';
 import { getConsoleActor, type ConsoleActorResult } from '@/lib/console-actor';
 import { isKnownAsEnabled } from '@/lib/known-as-flag';
-import { canInvite, canViewCoordinators, selfAddOrgs } from '@/lib/capabilities';
+import {
+  canInvite,
+  canViewCoordinators,
+  needsHomeOrgSetup,
+  networkAdminOrgId,
+  selfAddOrgs,
+} from '@/lib/capabilities';
 import { AddMyselfButton } from '@/components/console/SelfAddDialog';
 import { ownerSelfAddMode } from '@/lib/features.server';
 import { loadConsentContent } from '@/app/(public)/register/register-server';
@@ -125,10 +131,12 @@ function filterChips(
  *
  * @param actor - The viewer, from `read/me`; nothing is offered when it could not be read.
  * @param offerSelfAdd - Whether to offer "Add myself": the deployment allows it and the network has domains to serve.
+ * @param teamOrgId - The network admin's team org, the only org it lists; `null` for an owner.
  */
 function viewerOf(
   actor: ConsoleActorResult,
   offerSelfAdd: boolean,
+  teamOrgId: string | null,
 ): {
   ownedIds: ReadonlySet<string>;
   showInvite: boolean;
@@ -139,7 +147,7 @@ function viewerOf(
     return { ownedIds: new Set(), showInvite: false, addSelfOrgs: [], ownAccountId: null };
   }
   return {
-    ownedIds: new Set(actor.me.orgs.map((o) => o.id)),
+    ownedIds: new Set(teamOrgId ? [teamOrgId] : actor.me.orgs.map((o) => o.id)),
     // Same gate the sidebar link used to apply, now checked here instead.
     showInvite: canInvite(actor.me),
     addSelfOrgs: offerSelfAdd ? selfAddOrgs(actor.me) : [],
@@ -153,12 +161,17 @@ export default async function ConsoleCoordinatorsPage({
   searchParams: Promise<{ status?: string; org_id?: string; serves?: string; cursor?: string }>;
 }>) {
   const t = await getTranslations('console');
-  // The network admin has no users page.
+  // The network admin's users page lists its own team only.
   const viewer = await getConsoleActor();
+  if (viewer.ok && needsHomeOrgSetup(viewer.me)) redirect('/console/team/setup');
   if (viewer.ok && !canViewCoordinators(viewer.me)) notFound();
+  const teamOrgId = viewer.ok && viewer.me.is_network_admin ? networkAdminOrgId(viewer.me) : null;
   const params = await searchParams;
   const status = STATUSES.find((s) => s === params.status);
-  const orgId = params.org_id && UUID_RE.test(params.org_id) ? params.org_id : undefined;
+  const requestedOrgId = params.org_id && UUID_RE.test(params.org_id) ? params.org_id : undefined;
+  // The network admin's list is always its team org, whatever the URL asks.
+  const orgId = teamOrgId ? undefined : requestedOrgId;
+  const searchOrgId = teamOrgId ?? orgId;
   // The search needs the network's domains to check `serves`; it still runs
   // alongside the organisation and actor reads.
   const searchAfterDomains = async () => {
@@ -167,7 +180,7 @@ export default async function ConsoleCoordinatorsPage({
     const page = await consoleRead('/v1/user/search', UserSearchResponseSchema, {
       filter: {
         ...(status ? { status } : {}),
-        ...(orgId ? { org_id: orgId } : {}),
+        ...(searchOrgId ? { org_id: searchOrgId } : {}),
         ...(serves ? { serves } : {}),
       },
       limit: 50,
@@ -184,10 +197,11 @@ export default async function ConsoleCoordinatorsPage({
   const { ownedIds, showInvite, addSelfOrgs, ownAccountId } = viewerOf(
     actor,
     selfAddOn && domains.length > 0,
+    teamOrgId,
   );
   // Users are visible only in the orgs the viewer owns, so filters and counts use those.
   const ownOrgs = orgs.filter((o) => ownedIds.has(o.id));
-  const counts = await countCoordinators(ownOrgs, orgId, serves);
+  const counts = await countCoordinators(ownOrgs, searchOrgId, serves);
   const knownAs = isKnownAsEnabled();
   const orgOptions = orgOptionsInTreeOrder(ownOrgs, knownAs);
   const orgById = new Map(ownOrgs.map((o) => [o.id, o]));
