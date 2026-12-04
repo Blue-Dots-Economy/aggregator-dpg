@@ -7,7 +7,7 @@
  * empty reference base URL — a broken autocomplete instead of the intended
  * graceful fallback to a plain text input.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { getFormRuntimeConfig, DEFAULT_COLLEGE_DATASET } from '@/lib/form-runtime-config';
 
 const KEYS = [
@@ -17,6 +17,8 @@ const KEYS = [
   'REFERENCE_BASE_URL',
   'GEO_COUNTRY',
   'PHONE_COUNTRIES',
+  'MAP_PROVIDER',
+  'MAPPLS_WEB_KEY',
 ] as const;
 
 afterEach(() => {
@@ -106,5 +108,40 @@ describe('getFormRuntimeConfig', () => {
   it('always populates collegeDataset, so callers never build a "colleges-undefined" id', () => {
     expect(typeof getFormRuntimeConfig().collegeDataset).toBe('string');
     expect(getFormRuntimeConfig().collegeDataset.length).toBeGreaterThan(0);
+  });
+
+  it('selects Mappls search with its web key and hides the Google key on MAP_PROVIDER=mappls (#1232)', () => {
+    process.env.MAP_PROVIDER = 'mappls';
+    process.env.MAPPLS_WEB_KEY = ' web-key ';
+    process.env.GOOGLE_MAPS_API_KEY = 'maps-key-123';
+
+    const config = getFormRuntimeConfig();
+
+    expect(config).toMatchObject({ geoSearch: 'mappls', mapplsWebKey: 'web-key' });
+    expect(config).not.toHaveProperty('googleMapsApiKey');
+  });
+
+  it('does not publish the Mappls web key off Mappls', () => {
+    process.env.MAPPLS_WEB_KEY = 'web-key';
+    expect(getFormRuntimeConfig()).not.toHaveProperty('mapplsWebKey');
+  });
+
+  it('uses Photon on MAP_PROVIDER=leaflet and Google on google-maps', () => {
+    process.env.GOOGLE_MAPS_API_KEY = 'maps-key-123';
+    process.env.MAP_PROVIDER = 'leaflet';
+    expect(getFormRuntimeConfig()).not.toHaveProperty('googleMapsApiKey');
+    process.env.MAP_PROVIDER = 'google-maps';
+    expect(getFormRuntimeConfig().googleMapsApiKey).toBe('maps-key-123');
+  });
+
+  it("keeps today's rule for an unknown MAP_PROVIDER, and says so", () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.env.MAP_PROVIDER = 'bing';
+    process.env.GOOGLE_MAPS_API_KEY = 'maps-key-123';
+
+    expect(getFormRuntimeConfig()).toMatchObject({ googleMapsApiKey: 'maps-key-123' });
+    expect(getFormRuntimeConfig()).not.toHaveProperty('geoSearch');
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
   });
 });

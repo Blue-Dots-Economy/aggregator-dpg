@@ -25,6 +25,7 @@ import { geoSuggestionKey } from './geo-suggestion-key';
 import { withStableKeys } from '@/lib/list-keys';
 import type { GeoComponents, GeoSuggestion } from '../../../lib/geo/types';
 import { errorAria } from '../error-aria';
+import { MapplsAttribution } from './MapplsAttribution';
 
 /**
  * A selected place reported to the page.
@@ -85,16 +86,26 @@ export function LocationAutocompleteWidget({
   const debounceRef = React.useRef<number | undefined>(undefined);
   const blurRef = React.useRef<number | undefined>(undefined);
   const abortRef = React.useRef<AbortController | null>(null);
+  // Bumped on every pick and keystroke, so a late point for an older pick is dropped.
+  const pickRef = React.useRef(0);
 
   const config = useFormRuntimeConfig();
   const provider = React.useMemo(
     () =>
       getGeoProvider({
+        ...(config.geoSearch ? { geoSearch: config.geoSearch } : {}),
+        ...(config.mapplsWebKey ? { mapplsWebKey: config.mapplsWebKey } : {}),
         ...(config.googleMapsApiKey ? { googleMapsApiKey: config.googleMapsApiKey } : {}),
         ...(config.photonUrl ? { photonUrl: config.photonUrl } : {}),
         ...(config.geoCountry ? { country: config.geoCountry } : {}),
       }),
-    [config.googleMapsApiKey, config.photonUrl, config.geoCountry],
+    [
+      config.geoSearch,
+      config.mapplsWebKey,
+      config.googleMapsApiKey,
+      config.photonUrl,
+      config.geoCountry,
+    ],
   );
 
   // Cancel any pending work on unmount.
@@ -140,6 +151,7 @@ export function LocationAutocompleteWidget({
     // `undefined`, not '', so a cleared required field fails validation.
     onChange(next === '' ? undefined : next);
     // Typed text is not a resolved place, so drop any earlier coordinate.
+    pickRef.current += 1;
     if (isPrimary) ctx.onLocationResolved?.(null);
     runSearch(next);
   }
@@ -153,13 +165,17 @@ export function LocationAutocompleteWidget({
     setSuggestions([]);
     setOpen(false);
     // Only the primary field's coordinate is saved, as in Signals.
-    if (isPrimary) {
-      ctx.onLocationResolved?.({
-        lat: suggestion.lat,
-        lng: suggestion.lng,
-        ...(suggestion.components ? { components: suggestion.components } : {}),
-      });
+    if (!isPrimary) return;
+    const pick = ++pickRef.current;
+    const components = suggestion.components ? { components: suggestion.components } : {};
+    if (suggestion.lat !== undefined && suggestion.lng !== undefined) {
+      ctx.onLocationResolved?.({ lat: suggestion.lat, lng: suggestion.lng, ...components });
+      return;
     }
+    void provider.resolve?.(suggestion).then((point) => {
+      if (pick !== pickRef.current) return;
+      ctx.onLocationResolved?.(point ? { ...point, ...components } : null);
+    });
   }
 
   const { activeIndex, setActiveIndex, optionId, activeDescendantId, listboxId, onKeyDown } =
@@ -206,39 +222,40 @@ export function LocationAutocompleteWidget({
         }}
       />
       {open && suggestions.length > 0 && (
-        <ul
-          id={listboxId}
-          role="listbox"
+        <div
           className={cn(
-            'absolute left-0 z-50 max-h-[280px] w-full overflow-y-auto rounded-[10px] border border-(--bd-border) bg-(--bd-card) p-1 shadow-lg',
+            'absolute left-0 z-50 w-full rounded-[10px] border border-(--bd-border) bg-(--bd-card) shadow-lg',
             dropUp ? 'bottom-full mb-1' : 'top-full mt-1',
           )}
         >
-          {withStableKeys(suggestions, geoSuggestionKey).map(({ item: s, key }, i) => (
-            // `role="option"` so `aria-activedescendant` can point at it.
-            <li
-              key={key}
-              id={optionId(i)}
-              role="option"
-              aria-selected={i === activeIndex}
-              className={cn(
-                'cursor-pointer rounded-[8px] px-2 py-2 text-[14px] transition-colors',
-                i === activeIndex
-                  ? 'bg-(--bd-primary-50) text-(--bd-primary-600)'
-                  : 'hover:bg-(--bd-primary-50)',
-              )}
-              // onMouseDown runs before the input's blur; preventDefault keeps focus.
-              onMouseDown={(e) => {
-                e.preventDefault();
-                choose(s);
-              }}
-              // Hover moves the keyboard highlight too.
-              onMouseEnter={() => setActiveIndex(i)}
-            >
-              {s.label}
-            </li>
-          ))}
-        </ul>
+          <ul id={listboxId} role="listbox" className="max-h-[280px] overflow-y-auto p-1">
+            {withStableKeys(suggestions, geoSuggestionKey).map(({ item: s, key }, i) => (
+              // `role="option"` so `aria-activedescendant` can point at it.
+              <li
+                key={key}
+                id={optionId(i)}
+                role="option"
+                aria-selected={i === activeIndex}
+                className={cn(
+                  'cursor-pointer rounded-[8px] px-2 py-2 text-[14px] transition-colors',
+                  i === activeIndex
+                    ? 'bg-(--bd-primary-50) text-(--bd-primary-600)'
+                    : 'hover:bg-(--bd-primary-50)',
+                )}
+                // onMouseDown runs before the input's blur; preventDefault keeps focus.
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  choose(s);
+                }}
+                // Hover moves the keyboard highlight too.
+                onMouseEnter={() => setActiveIndex(i)}
+              >
+                {s.label}
+              </li>
+            ))}
+          </ul>
+          {config.geoSearch === 'mappls' && <MapplsAttribution />}
+        </div>
       )}
     </div>
   );

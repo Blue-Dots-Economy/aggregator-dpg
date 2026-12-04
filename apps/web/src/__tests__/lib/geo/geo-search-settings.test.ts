@@ -1,0 +1,62 @@
+/**
+ * Unit tests for the map provider and place search settings (#1232).
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  GEO_SEARCH_DEFAULTS,
+  parseMapProvider,
+  readGeoSearchSettings,
+} from '@/lib/geo/geo-search-settings';
+
+describe('parseMapProvider', () => {
+  it('reads the three providers, case-insensitively', () => {
+    expect(parseMapProvider(' Mappls ')).toBe('mappls');
+    expect(parseMapProvider('google-maps')).toBe('google-maps');
+    expect(parseMapProvider('leaflet')).toBe('leaflet');
+  });
+
+  it('reads blank or unknown as unset', () => {
+    expect(parseMapProvider(undefined)).toBeUndefined();
+    expect(parseMapProvider('')).toBeUndefined();
+    expect(parseMapProvider('bing')).toBeUndefined();
+  });
+});
+
+describe('readGeoSearchSettings', () => {
+  it('is off, with defaults, when MAP_PROVIDER is not mappls', () => {
+    expect(readGeoSearchSettings({})).toEqual({ mappls: false, ...GEO_SEARCH_DEFAULTS });
+  });
+
+  it('is ready with a key and the premium plan', () => {
+    const s = readGeoSearchSettings({
+      MAP_PROVIDER: 'mappls',
+      MAP_PROVIDER_API_KEY: ' key ',
+      MAPPLS_PLAN: 'Premium',
+      GEO_PLACE_PER_MINUTE: '10',
+      GEO_PLACE_DAILY_CAP: '500',
+      GEO_PLACE_TIMEOUT_MS: '2000',
+    });
+    expect(s).toEqual({
+      mappls: true,
+      apiKey: 'key',
+      perMinute: 10,
+      dailyCap: 500,
+      timeoutMs: 2000,
+    });
+  });
+
+  it('names the problem when the key is missing or the plan is not premium', () => {
+    expect(
+      readGeoSearchSettings({ MAP_PROVIDER: 'mappls', MAPPLS_PLAN: 'premium' }).configProblem,
+    ).toBe('MAP_PROVIDER_API_KEY is not set');
+    expect(
+      readGeoSearchSettings({ MAP_PROVIDER: 'mappls', MAP_PROVIDER_API_KEY: 'k' }).configProblem,
+    ).toBe('MAPPLS_PLAN must be premium');
+  });
+
+  it('falls back to the defaults for invalid limits', () => {
+    const s = readGeoSearchSettings({ GEO_PLACE_PER_MINUTE: '0', GEO_PLACE_DAILY_CAP: 'x' });
+    expect(s.perMinute).toBe(GEO_SEARCH_DEFAULTS.perMinute);
+    expect(s.dailyCap).toBe(GEO_SEARCH_DEFAULTS.dailyCap);
+  });
+});
