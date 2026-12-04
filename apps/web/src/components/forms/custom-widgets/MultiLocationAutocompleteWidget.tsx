@@ -23,6 +23,7 @@ import { geoSuggestionKey } from './geo-suggestion-key';
 import { withStableKeys } from '@/lib/list-keys';
 import type { GeoSuggestion } from '../../../lib/geo/types';
 import { errorAria } from '../error-aria';
+import { MapplsAttribution } from './MapplsAttribution';
 
 export interface ResolvedCoord {
   lat: number;
@@ -82,6 +83,8 @@ interface RowComboboxProps {
   onChoose: (suggestion: GeoSuggestion) => void;
   /** The field's `aria-invalid` / `aria-describedby`, when it has errors. */
   errorProps: ReturnType<typeof errorAria>;
+  /** Show the Mappls attribution under the suggestions. */
+  mappls: boolean;
 }
 
 /**
@@ -101,6 +104,7 @@ function RowCombobox({
   onBlurClose,
   onChoose,
   errorProps,
+  mappls,
 }: Readonly<RowComboboxProps>) {
   const { activeIndex, setActiveIndex, optionId, activeDescendantId, listboxId, onKeyDown } =
     useSuggestionKeyboard({
@@ -162,6 +166,7 @@ function RowCombobox({
               {s.label}
             </li>
           ))}
+          {mappls && <MapplsAttribution />}
         </ul>
       )}
     </div>
@@ -202,16 +207,29 @@ export function MultiLocationAutocompleteWidget({
     rows.map(() => ({ suggestions: [], open: false })),
   );
   const refsArray = React.useRef<RowRefs[]>([]);
+  // Latest rows, so a point that arrives after a pick lands on the current state.
+  const rowsRef = React.useRef(rows);
+  React.useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
 
   const config = useFormRuntimeConfig();
   const provider = React.useMemo(
     () =>
       getGeoProvider({
+        ...(config.geoSearch ? { geoSearch: config.geoSearch } : {}),
+        ...(config.mapplsWebKey ? { mapplsWebKey: config.mapplsWebKey } : {}),
         ...(config.googleMapsApiKey ? { googleMapsApiKey: config.googleMapsApiKey } : {}),
         ...(config.photonUrl ? { photonUrl: config.photonUrl } : {}),
         ...(config.geoCountry ? { country: config.geoCountry } : {}),
       }),
-    [config.googleMapsApiKey, config.photonUrl, config.geoCountry],
+    [
+      config.geoSearch,
+      config.mapplsWebKey,
+      config.googleMapsApiKey,
+      config.photonUrl,
+      config.geoCountry,
+    ],
   );
 
   function ensureRefs(count: number) {
@@ -331,11 +349,23 @@ export function MultiLocationAutocompleteWidget({
       window.clearTimeout(ref.debounce);
       ref.abort?.abort();
     }
-    updateRow(index, {
-      name: suggestion.label,
-      coord: { lat: suggestion.lat, lng: suggestion.lng, label: suggestion.label },
-    });
+    const { lat, lng, label } = suggestion;
+    const hasPoint = lat !== undefined && lng !== undefined;
+    updateRow(index, { name: label, coord: hasPoint ? { lat, lng, label } : null });
     updateSearch(index, { suggestions: [], open: false });
+    if (hasPoint || !isPrimary) return;
+    const rowId = rows[index]?.id;
+    void provider.resolve?.(suggestion).then((point) => {
+      if (!point) return;
+      // Skip if the row was removed or edited while the point was on its way.
+      const current = rowsRef.current;
+      const at = current.findIndex((r) => r.id === rowId);
+      if (at < 0 || current[at]?.name !== label) return;
+      const next = current.map((r, i) => (i === at ? { ...r, coord: { ...point, label } } : r));
+      rowsRef.current = next;
+      setRows(next);
+      emitChanges(next);
+    });
   }
 
   function addRow() {
@@ -392,6 +422,7 @@ export function MultiLocationAutocompleteWidget({
                 }
               }}
               onChoose={(suggestion) => choose(index, suggestion)}
+              mappls={config.geoSearch === 'mappls'}
             />
             <button
               type="button"

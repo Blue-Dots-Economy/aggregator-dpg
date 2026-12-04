@@ -23,13 +23,23 @@ export interface GeoComponents {
   country?: string | undefined;
 }
 
-export interface GeoSuggestion extends LatLng {
+export interface GeoSuggestion {
   /** Human-readable label shown in the dropdown. */
   label: string;
+  /** Missing when the provider's suggestions carry no point; read it with `resolve`. */
+  lat?: number;
+  lng?: number;
+  /** Provider place id, used by `resolve`. */
+  ref?: string;
   components?: GeoComponents;
 }
 
 export interface GeoProvider {
   /** Returns ranked suggestions for a free-text query (empty array on error). */
   suggest(query: string, signal?: AbortSignal): Promise<GeoSuggestion[]>;
+  /**
+   * The point of a suggestion that has none (null when not found or on error).
+   * Only providers whose suggestions lack points implement it.
+   */
+  resolve?(suggestion: GeoSuggestion): Promise<LatLng | null>;
 }

@@ -16,12 +16,14 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { NextIntlClientProvider } from 'next-intl';
 import type { ReactNode } from 'react';
 import messages from '@/i18n/messages/en.json';
+import { FormRuntimeConfigProvider } from '@/lib/FormRuntimeConfigProvider';
 import type { GeoSuggestion } from '@/lib/geo/types';
 
 const suggestMock = vi.fn<(query: string, signal?: AbortSignal) => Promise<GeoSuggestion[]>>();
+const resolveMock = vi.fn<(s: GeoSuggestion) => Promise<{ lat: number; lng: number } | null>>();
 
 vi.mock('@/lib/geo/provider', () => ({
-  getGeoProvider: () => ({ suggest: suggestMock }),
+  getGeoProvider: () => ({ suggest: suggestMock, resolve: resolveMock }),
 }));
 
 import { MultiLocationAutocompleteWidget } from '@/components/forms/custom-widgets/MultiLocationAutocompleteWidget';
@@ -336,5 +338,65 @@ describe('MultiLocationAutocompleteWidget', () => {
     await typeInRow(0, 'be');
 
     expect(suggestMock).not.toHaveBeenCalled();
+  });
+
+  describe('on a Mappls deployment (#1232)', () => {
+    const MAPPLS_PICK: GeoSuggestion = { label: 'Bengaluru, Karnataka', ref: 'ABC123' };
+
+    function MapplsWrapper({ children }: { children: ReactNode }) {
+      return (
+        <Wrapper>
+          <FormRuntimeConfigProvider value={{ collegeDataset: 'ka', geoSearch: 'mappls' }}>
+            {children}
+          </FormRuntimeConfigProvider>
+        </Wrapper>
+      );
+    }
+
+    beforeEach(() => {
+      suggestMock.mockResolvedValue([MAPPLS_PICK]);
+      resolveMock.mockReset();
+    });
+
+    it('fetches the point of a pick that has none and reports it for the row', async () => {
+      resolveMock.mockResolvedValue({ lat: 12.97, lng: 77.59 });
+      const onLocationsResolved = vi.fn();
+      render(
+        <MultiLocationAutocompleteWidget
+          {...(makeProps({ formContext: { onLocationsResolved } }) as never)}
+        />,
+        { wrapper: MapplsWrapper },
+      );
+
+      await typeInRow(0, 'bengaluru');
+      expect(await screen.findByText('Powered by MapmyIndia')).toBeInTheDocument();
+      await pickSuggestionInRow(0, MAPPLS_PICK.label);
+
+      await waitFor(() =>
+        expect(onLocationsResolved).toHaveBeenLastCalledWith([
+          { lat: 12.97, lng: 77.59, label: MAPPLS_PICK.label },
+        ]),
+      );
+    });
+
+    it('drops a point that arrives after the row was edited', async () => {
+      let release: (p: { lat: number; lng: number }) => void = () => {};
+      resolveMock.mockReturnValue(new Promise((r) => (release = r)));
+      const onLocationsResolved = vi.fn();
+      render(
+        <MultiLocationAutocompleteWidget
+          {...(makeProps({ formContext: { onLocationsResolved } }) as never)}
+        />,
+        { wrapper: MapplsWrapper },
+      );
+
+      await typeInRow(0, 'bengaluru');
+      await pickSuggestionInRow(0, MAPPLS_PICK.label);
+      fireEvent.change(screen.getAllByRole('combobox')[0]!, { target: { value: 'mysuru' } });
+      release({ lat: 1, lng: 2 });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(onLocationsResolved).toHaveBeenLastCalledWith([]);
+    });
   });
 });

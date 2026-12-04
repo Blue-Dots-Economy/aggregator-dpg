@@ -15,12 +15,14 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import type { ReactNode } from 'react';
 import messages from '@/i18n/messages/en.json';
+import { FormRuntimeConfigProvider } from '@/lib/FormRuntimeConfigProvider';
 import type { GeoSuggestion } from '@/lib/geo/types';
 
 const suggestMock = vi.fn<(query: string, signal?: AbortSignal) => Promise<GeoSuggestion[]>>();
+const resolveMock = vi.fn<(s: GeoSuggestion) => Promise<{ lat: number; lng: number } | null>>();
 
 vi.mock('@/lib/geo/provider', () => ({
-  getGeoProvider: () => ({ suggest: suggestMock }),
+  getGeoProvider: () => ({ suggest: suggestMock, resolve: resolveMock }),
 }));
 
 import { LocationAutocompleteWidget } from '@/components/forms/custom-widgets/LocationAutocompleteWidget';
@@ -287,5 +289,92 @@ describe('LocationAutocompleteWidget', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(onChange).toHaveBeenLastCalledWith(JAYANAGAR.label);
+  });
+
+  describe('on a Mappls deployment (#1232)', () => {
+    const MAPPLS_PICK: GeoSuggestion = { label: 'Jayanagar, Bengaluru', ref: 'ABC123' };
+
+    function MapplsWrapper({ children }: { children: ReactNode }) {
+      return (
+        <Wrapper>
+          <FormRuntimeConfigProvider value={{ collegeDataset: 'ka', geoSearch: 'mappls' }}>
+            {children}
+          </FormRuntimeConfigProvider>
+        </Wrapper>
+      );
+    }
+
+    beforeEach(() => {
+      suggestMock.mockResolvedValue([MAPPLS_PICK]);
+      resolveMock.mockReset();
+    });
+
+    it('fetches the point of a pick that has none and reports it', async () => {
+      resolveMock.mockResolvedValue({ lat: 12.93, lng: 77.58 });
+      const onLocationResolved = vi.fn();
+      render(
+        <LocationAutocompleteWidget
+          {...(makeProps({ formContext: { onLocationResolved } }) as never)}
+        />,
+        { wrapper: MapplsWrapper },
+      );
+
+      await typeAndAwaitSuggestions('jayanagar');
+      expect(await screen.findByText('Powered by MapmyIndia')).toBeInTheDocument();
+      fireEvent.mouseDown(await screen.findByRole('option', { name: MAPPLS_PICK.label }));
+
+      await waitFor(() =>
+        expect(onLocationResolved).toHaveBeenLastCalledWith({ lat: 12.93, lng: 77.58 }),
+      );
+      expect(resolveMock).toHaveBeenCalledWith(MAPPLS_PICK);
+    });
+
+    it('drops a point that arrives after the user typed again', async () => {
+      let release: (p: { lat: number; lng: number }) => void = () => {};
+      resolveMock.mockReturnValue(new Promise((r) => (release = r)));
+      const onLocationResolved = vi.fn();
+      render(
+        <LocationAutocompleteWidget
+          {...(makeProps({ formContext: { onLocationResolved } }) as never)}
+        />,
+        { wrapper: MapplsWrapper },
+      );
+
+      await typeAndAwaitSuggestions('jayanagar');
+      fireEvent.mouseDown(await screen.findByRole('option', { name: MAPPLS_PICK.label }));
+      fireEvent.change(screen.getByRole('combobox'), { target: { value: 'koramangala' } });
+      release({ lat: 1, lng: 2 });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(onLocationResolved).not.toHaveBeenCalledWith({ lat: 1, lng: 2 });
+      expect(onLocationResolved).toHaveBeenLastCalledWith(null);
+    });
+
+    it('does not fetch a point for a secondary field', async () => {
+      render(
+        <LocationAutocompleteWidget {...(makeProps({ isPrimaryLocation: false }) as never)} />,
+        {
+          wrapper: MapplsWrapper,
+        },
+      );
+
+      await typeAndAwaitSuggestions('jayanagar');
+      fireEvent.mouseDown(await screen.findByRole('option', { name: MAPPLS_PICK.label }));
+
+      expect(resolveMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it('shows no Mappls attribution on a Google or Photon deployment', async () => {
+    render(
+      <Wrapper>
+        <LocationAutocompleteWidget {...(makeProps() as never)} />
+      </Wrapper>,
+    );
+
+    await typeAndAwaitSuggestions('jayanagar');
+    await screen.findByRole('option', { name: JAYANAGAR.label });
+
+    expect(screen.queryByTestId('map-attribution')).toBeNull();
   });
 });
