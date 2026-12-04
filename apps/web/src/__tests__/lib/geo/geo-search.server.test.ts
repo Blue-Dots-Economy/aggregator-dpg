@@ -61,14 +61,14 @@ describe('GET /api/geo/place', () => {
     expect(await res.json()).toEqual({ lat: 12.9, lng: 77.5 });
   });
 
-  it('answers 404 GEO_SEARCH_NOT_AVAILABLE off Mappls, without calling anything', async () => {
+  it('answers 404 GEO_PLACE_NOT_AVAILABLE off Mappls, without calling anything', async () => {
     vi.stubEnv('MAP_PROVIDER', 'google-maps');
     _resetGeoSearchSettings();
 
     const res = await place(get('/api/geo/place?ref=ABC123'));
 
     expect(res.status).toBe(404);
-    expect(await res.json()).toMatchObject({ error: 'GEO_SEARCH_NOT_AVAILABLE' });
+    expect(await res.json()).toMatchObject({ error: 'GEO_PLACE_NOT_AVAILABLE' });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
