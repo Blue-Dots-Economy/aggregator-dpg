@@ -321,6 +321,10 @@ describe('LocationAutocompleteWidget', () => {
 
       await typeAndAwaitSuggestions('jayanagar');
       expect(await screen.findByText('Powered by MapmyIndia')).toBeInTheDocument();
+      // Outside the scrolling listbox: always visible, and the listbox holds only options.
+      expect(screen.getByRole('listbox')).not.toContainElement(
+        screen.getByTestId('map-attribution'),
+      );
       fireEvent.mouseDown(await screen.findByRole('option', { name: MAPPLS_PICK.label }));
 
       await waitFor(() =>
