@@ -14,6 +14,7 @@
  */
 
 import { readPhoneCountries } from '@aggregator-dpg/shared-primitives/phone';
+import { parseMapProvider } from './geo/geo-search-settings';
 
 /**
  * Values the form widgets need at runtime.
@@ -22,6 +23,17 @@ import { readPhoneCountries } from '@aggregator-dpg/shared-primitives/phone';
  * geocoder.
  */
 export interface FormRuntimeConfig {
+  /**
+   * `mappls` when `MAP_PROVIDER=mappls`: suggestions come from the Mappls
+   * search plugin and a pick's point from `/api/geo/place`.
+   */
+  geoSearch?: 'mappls';
+  /**
+   * Mappls web (browser) key from `MAPPLS_WEB_KEY`, set only on a Mappls
+   * deployment. Served to the browser by design; restrict it by domain in the
+   * Mappls console. The cloud key never comes here.
+   */
+  mapplsWebKey?: string;
   /**
    * Google Maps JS API browser key. Absent means Photon is used. Restrict it
    * by HTTP referrer in the Google console.
@@ -88,7 +100,14 @@ function countryCode(raw: string | undefined): string | undefined {
  * @returns The resolved configuration, with `collegeDataset` always populated.
  */
 export function getFormRuntimeConfig(): FormRuntimeConfig {
-  const googleMapsApiKey = cleaned(process.env.GOOGLE_MAPS_API_KEY);
+  const mapProvider = parseMapProvider(process.env.MAP_PROVIDER);
+  if (cleaned(process.env.MAP_PROVIDER) && !mapProvider) {
+    console.error('[formRuntimeConfig] MAP_PROVIDER ignored: not leaflet, google-maps or mappls');
+  }
+  const googleMapsApiKey =
+    mapProvider === 'mappls' || mapProvider === 'leaflet'
+      ? undefined
+      : cleaned(process.env.GOOGLE_MAPS_API_KEY);
   const photonUrl = cleaned(process.env.PHOTON_URL);
   const geoCountry = countryCode(process.env.GEO_COUNTRY);
   const referenceBaseUrl = cleaned(process.env.REFERENCE_BASE_URL);
@@ -99,7 +118,10 @@ export function getFormRuntimeConfig(): FormRuntimeConfig {
     console.error('[formRuntimeConfig] PHONE_COUNTRIES ignored:', phoneCheck.error.message);
   }
   const phoneCountries = phoneCheck.ok ? configured : undefined;
+  const mapplsWebKey = mapProvider === 'mappls' ? cleaned(process.env.MAPPLS_WEB_KEY) : undefined;
   return {
+    ...(mapProvider === 'mappls' ? { geoSearch: 'mappls' as const } : {}),
+    ...(mapplsWebKey ? { mapplsWebKey } : {}),
     ...(googleMapsApiKey ? { googleMapsApiKey } : {}),
     ...(photonUrl ? { photonUrl } : {}),
     ...(geoCountry ? { geoCountry } : {}),
