@@ -883,6 +883,23 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(me.own_coordinator_account_id).toBe(body.id);
     });
 
+    it('lets a network admin with no phone (after a handover) add itself, saving the phone it sends', async () => {
+      orgs.seed([networkAdminOrg()]);
+      const missing = await selfAdd('na', { org_id: networkAdminOrg().id });
+      expect(missing.statusCode).toBe(400);
+      expect(codeOf(missing)).toBe('OWNER_PHONE_REQUIRED');
+
+      const bad = await selfAdd('na', { org_id: networkAdminOrg().id, phone: '12345' });
+      expect(bad.statusCode).toBe(400);
+      expect(codeOf(bad)).toBe('INVALID_PHONE');
+
+      const res = await selfAdd('na', { org_id: networkAdminOrg().id, phone: '+919000000155' });
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ status: 'active' });
+      const home = await orgs.findNetworkAdminOrg();
+      expect(home.ok && home.value?.ownerPhone).toBe('+919000000155');
+    });
+
     it('403 SELF_ADD_DISABLED when OWNER_SELF_ADD_MODE is off, and creates nothing', async () => {
       const prev = config.OWNER_SELF_ADD_MODE;
       config.OWNER_SELF_ADD_MODE = 'off';

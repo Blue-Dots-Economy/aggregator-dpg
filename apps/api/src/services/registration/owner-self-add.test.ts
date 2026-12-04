@@ -233,6 +233,61 @@ describe('ownerSelfAdd', () => {
     expect(await errorCode(input())).toBe('OWNER_PHONE_REQUIRED');
   });
 
+  describe('an owner with no phone on record', () => {
+    const NEW_PHONE = '+919000000555';
+    beforeEach(() => {
+      orgs.seed([ownerOrg(ORG, { ownerPhone: null }), ownerOrg(ORG_2, { ownerPhone: null })]);
+    });
+
+    it('saves the phone it sends, then adds the owner on that phone', async () => {
+      const out = await selfAdd(input({ phone: NEW_PHONE }));
+      if (!out.success) throw new Error(`self-add failed: ${out.error.code}`);
+      expect(out.value.contactPhone).toBe(NEW_PHONE);
+      expect(out.value.status).toBe('active');
+      const org = await orgs.findById(ORG);
+      expect(org.ok && org.value?.ownerPhone).toBe(NEW_PHONE);
+    });
+
+    it('still asks for a phone when the request sends none', async () => {
+      expect(await errorCode(input())).toBe('OWNER_PHONE_REQUIRED');
+    });
+
+    it('refuses a number that is not a valid mobile, saving nothing', async () => {
+      expect(await errorCode(input({ phone: '12345' }))).toBe('INVALID_PHONE');
+      const org = await orgs.findById(ORG);
+      expect(org.ok && org.value?.ownerPhone).toBeNull();
+    });
+
+    it("refuses another person's number, saving nothing", async () => {
+      orgs.seed([
+        buildOrganisation({
+          id: OTHER_ORG,
+          status: 'active',
+          ownerUserId: 'someone-else',
+          ownerEmail: 'else@org.test',
+          ownerPhone: NEW_PHONE,
+        }),
+      ]);
+      expect(await errorCode(input({ phone: NEW_PHONE }))).toBe('PHONE_EXISTS');
+      const org = await orgs.findById(ORG);
+      expect(org.ok && org.value?.ownerPhone).toBeNull();
+    });
+
+    it('saves nothing when another check refuses the request', async () => {
+      expect(await errorCode(input({ phone: NEW_PHONE, serves: ['not-a-domain'] }))).toBe(
+        'NO_PROFILE_TYPES',
+      );
+      const org = await orgs.findById(ORG);
+      expect(org.ok && org.value?.ownerPhone).toBeNull();
+    });
+  });
+
+  it('ignores a sent phone when the owner already has one', async () => {
+    const out = await selfAdd(input({ phone: '+919000000666' }));
+    if (!out.success) throw new Error(`self-add failed: ${out.error.code}`);
+    expect(out.value.contactPhone).toBe(PHONE);
+  });
+
   it('refuses an org that is not active', async () => {
     orgs.seed([ownerOrg(ORG, { status: 'pending' })]);
     expect(await errorCode(input())).toBe('ORG_NOT_ELIGIBLE');

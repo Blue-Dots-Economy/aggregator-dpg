@@ -229,7 +229,7 @@ export const ERR = {
     status: 400,
     title: 'Phone number needed',
     detail: 'Add a phone number to your contact details before adding yourself to the team.',
-    hint: "POST /v1/user/self/add: the owner's contact has no phone, and a coordinator contact needs one (the OTP login key).",
+    hint: "POST /v1/user/self/add: the owner's contact has no phone and the request sent none; a coordinator contact needs one (the OTP login key).",
   },
   ALREADY_COORDINATOR: {
     code: 'ALREADY_COORDINATOR',

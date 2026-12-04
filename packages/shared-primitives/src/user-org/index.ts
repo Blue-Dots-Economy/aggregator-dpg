@@ -347,6 +347,11 @@ export const SelfAddRequestSchema = z
     /** The profile types to serve: at least one network domain id. */
     serves: z.array(ProfileTypeSchema).min(1).max(50),
     consent: RegistrationConsentSchema,
+    /**
+     * The owner's mobile number, for an owner with none on record (a coordinator
+     * account needs one). Saved as the owner's phone; ignored when the owner has one.
+     */
+    phone: z.string().min(1).max(32).optional(),
   })
   .strict();
 export type SelfAddRequest = z.infer<typeof SelfAddRequestSchema>;
