@@ -1,32 +1,31 @@
 /**
  * Mappls place search for the address widgets. Suggestions come from the
  * official Mappls browser search plugin (web key); a picked suggestion's point
- * comes from this app's `/api/geo/place` route, since the coordinates lookup
- * needs the server-only cloud key. Suggestions carry an eLoc `ref` but no point.
+ * comes from this app's `/api/geo/place` route, since Mappls gives coordinates
+ * only to the server-only cloud key. Suggestions carry an eLoc `ref` but no point.
  *
- * Matches Signals-DPG `apps/ui/src/lib/geo/mappls-search.ts`.
+ * Matches Signals-DPG `apps/ui/src/lib/geo/mappls-search.ts` and the plugin
+ * loader in `apps/ui/src/lib/mappls-sdk.ts`.
  *
  * @module apps/web/lib/geo/mappls-search
  */
 import { z } from 'zod';
 import type { GeoProvider, GeoSuggestion, LatLng } from './types';
 
-/** Deadline for the plugin to load or answer one search. */
-const SEARCH_TIMEOUT_MS = 4_000;
+const PLUGINS_URL = 'https://sdk.mappls.com/map/sdk/plugins?v=3.0&libraries=search';
 
-/** The part of the Mappls plugin namespace this module calls. */
-type MapplsNS = {
-  search: new (
-    query: string,
-    options: { region: string },
-    callback: (data: unknown) => void,
-  ) => unknown;
-};
+/** How long loading the plugin plus one search may take before it counts as no suggestions. */
+const PLUGIN_SEARCH_TIMEOUT_MS = 8000;
 
-let scriptPromise: Promise<void> | null = null;
+/** The search plugin's constructor: called with a query, answers through `callback`. */
+type MapplsSearch = new (
+  query: string,
+  options: { region?: string },
+  callback: (result: unknown) => void,
+) => unknown;
 
 /** One plugin result; a part of the wrong type reads as absent. */
-const PluginResultSchema = z.object({
+const PluginPlaceSchema = z.object({
   placeName: z.string().optional().catch(undefined),
   placeAddress: z.string().optional().catch(undefined),
   eLoc: z.string().optional().catch(undefined),
@@ -39,90 +38,106 @@ const PlaceBodySchema = z.object({
   error: z.string().optional().catch(undefined),
 });
 
-/** The loaded plugin namespace, if any. */
-function mapplsNs(): MapplsNS | undefined {
-  const ns = (window as unknown as { mappls?: Partial<MapplsNS> }).mappls;
-  return typeof ns?.search === 'function' ? (ns as MapplsNS) : undefined;
+const loading = new Map<string, Promise<MapplsSearch>>();
+
+/** The plugin's part of the shared `mappls` global, once loaded. */
+function searchConstructor(): MapplsSearch | undefined {
+  const search: unknown = (window as unknown as { mappls?: { search?: unknown } }).mappls?.search;
+  return typeof search === 'function' ? (search as MapplsSearch) : undefined;
 }
 
 /**
- * Loads the Mappls search plugin once per page through a shared `<script>` tag.
+ * Loads the Mappls search plugin once per page. Waits for `mappls.search`
+ * itself, not just the `mappls` global; a failed load is forgotten so the
+ * next call retries.
  *
  * @param webKey - The Mappls web (browser) key.
- * @returns Resolves once `mappls.search` exists; a failed load can be retried.
+ * @returns The plugin's search constructor.
+ * @throws Rejects when the script fails to load (bad key, network).
  */
-function loadSearchPlugin(webKey: string): Promise<void> {
-  if (mapplsNs()) return Promise.resolve();
-  if (scriptPromise) return scriptPromise;
-  scriptPromise = new Promise<void>((resolve, reject) => {
+function loadMapplsSearchPlugin(webKey: string): Promise<MapplsSearch> {
+  const ready = searchConstructor();
+  if (ready) return Promise.resolve(ready);
+  const url = `${PLUGINS_URL}&access_token=${encodeURIComponent(webKey)}`;
+  const pending = loading.get(url);
+  if (pending) return pending;
+  const promise = new Promise<MapplsSearch>((resolve, reject) => {
     const script = document.createElement('script');
-    const url = new URL('https://sdk.mappls.com/map/sdk/plugins');
-    url.searchParams.set('access_token', webKey);
-    url.searchParams.set('v', '3.0');
-    url.searchParams.set('libraries', 'search');
-    script.src = url.toString();
+    script.src = url;
     script.async = true;
-    script.dataset.dpgMappls = 'true';
-    script.onload = () => (mapplsNs() ? resolve() : reject(new Error('mappls plugin missing')));
-    script.onerror = () => reject(new Error('mappls plugin load failed'));
+    script.onload = () => {
+      const search = searchConstructor();
+      if (search) resolve(search);
+      else reject(new Error('Mappls script loaded without the expected API'));
+    };
+    script.onerror = () => reject(new Error('Mappls script failed to load'));
     document.head.appendChild(script);
   }).catch((err: unknown) => {
-    scriptPromise = null;
-    document.querySelector('script[data-dpg-mappls="true"]')?.remove();
+    loading.delete(url);
     throw err;
   });
-  return scriptPromise;
+  loading.set(url, promise);
+  return promise;
 }
 
 /**
- * Settles with `promise`, or rejects once the search deadline passes.
+ * Maps the plugin's results to suggestions with an eLoc `ref` and no point.
  *
- * @param promise - The work to bound.
- * @returns The bounded promise.
+ * @param result - What the plugin passed to its callback.
+ * @returns The suggestions; anything but an array (e.g. an `{ error }` object) gives `[]`.
  */
-function withTimeout<T>(promise: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('mappls timeout')), SEARCH_TIMEOUT_MS);
-  });
-  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
-}
-
-/**
- * Maps the plugin's results to suggestions.
- *
- * @param data - What the plugin passed to its callback.
- * @returns Suggestions with an eLoc and a name; anything else gives `[]`.
- */
-export function parseMapplsPluginResults(data: unknown): GeoSuggestion[] {
-  if (!Array.isArray(data)) return [];
-  return data.flatMap((item: unknown) => {
-    const parsed = PluginResultSchema.safeParse(item);
+export function toMapplsSuggestions(result: unknown): GeoSuggestion[] {
+  if (!Array.isArray(result)) return [];
+  return result.flatMap((item: unknown) => {
+    const parsed = PluginPlaceSchema.safeParse(item);
     if (!parsed.success) return [];
     const name = parsed.data.placeName?.trim();
     const ref = parsed.data.eLoc;
-    if (!ref || !name) return [];
+    if (!name || !ref) return [];
     const address = parsed.data.placeAddress?.trim();
     return [{ label: address ? `${name}, ${address}` : name, ref }];
   });
 }
 
 /**
- * Runs one plugin search.
+ * Runs one plugin search; resolves `[]` on timeout or abort.
  *
- * @param ns - The plugin namespace.
- * @param query - The search text.
- * @returns What the plugin passed to its callback.
+ * @throws Rejects when the plugin cannot be loaded or throws.
  */
-function runSearch(ns: MapplsNS, query: string): Promise<unknown> {
-  return new Promise((resolve) => {
-    new ns.search(query, { region: 'IND' }, resolve);
+function pluginSearch(
+  webKey: string,
+  query: string,
+  signal?: AbortSignal,
+): Promise<GeoSuggestion[]> {
+  return new Promise<GeoSuggestion[]>((resolve, reject) => {
+    const settle = () => {
+      window.clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    };
+    const finish = (value: GeoSuggestion[]) => {
+      settle();
+      resolve(value);
+    };
+    const onAbort = () => finish([]);
+    const timer = window.setTimeout(() => finish([]), PLUGIN_SEARCH_TIMEOUT_MS);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    loadMapplsSearchPlugin(webKey)
+      .then((Search) => {
+        if (signal?.aborted) return;
+        new Search(query, { region: 'IND' }, (result) => {
+          if (!signal?.aborted) finish(toMapplsSuggestions(result));
+        });
+      })
+      .catch((err: unknown) => {
+        settle();
+        reject(err instanceof Error ? err : new Error(String(err)));
+      });
   });
 }
 
 /**
  * Mappls place search provider. Never throws: `suggest` gives `[]` and
- * `resolve` gives null on any failure; a misconfiguration is logged.
+ * `resolve` gives null on any failure; failures are logged.
  *
  * @param webKey - The Mappls web (browser) key; absent means no suggestions.
  * @returns The provider.
@@ -137,12 +152,9 @@ export function createMapplsPlaceSearch(webKey?: string): GeoProvider {
         return [];
       }
       try {
-        await withTimeout(loadSearchPlugin(webKey));
-        const ns = mapplsNs();
-        if (!ns || signal?.aborted) return [];
-        const data = await withTimeout(runSearch(ns, q));
-        return signal?.aborted ? [] : parseMapplsPluginResults(data);
-      } catch {
+        return await pluginSearch(webKey, q, signal);
+      } catch (err) {
+        console.error('Mappls search plugin unavailable:', err);
         return [];
       }
     },

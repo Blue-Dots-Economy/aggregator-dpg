@@ -28,7 +28,7 @@ interface Fail {
 
 const NOT_AVAILABLE: Fail = {
   status: 404,
-  error: 'GEO_SEARCH_NOT_AVAILABLE',
+  error: 'GEO_PLACE_NOT_AVAILABLE',
   message: 'Place lookup through this app is not used by this deployment',
 };
 const CONFIG_ERROR: Fail = {
