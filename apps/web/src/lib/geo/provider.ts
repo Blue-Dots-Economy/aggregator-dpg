@@ -31,6 +31,15 @@ export interface GeoProviderConfig {
 
 const cache = new Map<string, GeoProvider>();
 
+/** The uncached provider the configuration selects. */
+function createBaseProvider(config: GeoProviderConfig): GeoProvider {
+  if (config.geoSearch === 'mappls') return createMapplsPlaceSearch(config.mapplsWebKey);
+  if (config.googleMapsApiKey) {
+    return createGooglePlacesProvider(config.googleMapsApiKey, config.country);
+  }
+  return createPhotonProvider(config.photonUrl || undefined, config.country);
+}
+
 /**
  * Returns the geo provider for a given configuration.
  *
@@ -45,12 +54,7 @@ export function getGeoProvider(config: GeoProviderConfig): GeoProvider {
   const existing = cache.get(key);
   if (existing) return existing;
 
-  const raw =
-    config.geoSearch === 'mappls'
-      ? createMapplsPlaceSearch(config.mapplsWebKey)
-      : config.googleMapsApiKey
-        ? createGooglePlacesProvider(config.googleMapsApiKey, config.country)
-        : createPhotonProvider(config.photonUrl || undefined, config.country);
+  const raw = createBaseProvider(config);
   const base = withGeoCache(raw);
   const provider: GeoProvider = {
     suggest: (query, signal) =>

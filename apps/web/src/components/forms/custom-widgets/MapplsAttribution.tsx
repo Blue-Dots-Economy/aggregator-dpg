@@ -9,7 +9,6 @@
 export function MapplsAttribution() {
   return (
     <li
-      role="presentation"
       data-testid="map-attribution"
       className="px-2 py-1 text-right text-[11px] text-(--bd-muted)"
     >

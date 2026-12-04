@@ -17,8 +17,8 @@ const PLUGINS_URL = 'https://sdk.mappls.com/map/sdk/plugins?v=3.0&libraries=sear
 /** How long loading the plugin plus one search may take before it counts as no suggestions. */
 const PLUGIN_SEARCH_TIMEOUT_MS = 8000;
 
-/** The search plugin's constructor: called with a query, answers through `callback`. */
-type MapplsSearch = new (
+/** The search plugin: called with a query, answers through `callback`. */
+type MapplsSearch = (
   query: string,
   options: { region?: string },
   callback: (result: unknown) => void,
@@ -41,7 +41,7 @@ const PlaceBodySchema = z.object({
 const loading = new Map<string, Promise<MapplsSearch>>();
 
 /** The plugin's part of the shared `mappls` global, once loaded. */
-function searchConstructor(): MapplsSearch | undefined {
+function searchFunction(): MapplsSearch | undefined {
   const search: unknown = (window as unknown as { mappls?: { search?: unknown } }).mappls?.search;
   return typeof search === 'function' ? (search as MapplsSearch) : undefined;
 }
@@ -52,11 +52,11 @@ function searchConstructor(): MapplsSearch | undefined {
  * next call retries.
  *
  * @param webKey - The Mappls web (browser) key.
- * @returns The plugin's search constructor.
+ * @returns The plugin's search function.
  * @throws Rejects when the script fails to load (bad key, network).
  */
 function loadMapplsSearchPlugin(webKey: string): Promise<MapplsSearch> {
-  const ready = searchConstructor();
+  const ready = searchFunction();
   if (ready) return Promise.resolve(ready);
   const url = `${PLUGINS_URL}&access_token=${encodeURIComponent(webKey)}`;
   const pending = loading.get(url);
@@ -66,7 +66,7 @@ function loadMapplsSearchPlugin(webKey: string): Promise<MapplsSearch> {
     script.src = url;
     script.async = true;
     script.onload = () => {
-      const search = searchConstructor();
+      const search = searchFunction();
       if (search) resolve(search);
       else reject(new Error('Mappls script loaded without the expected API'));
     };
@@ -122,9 +122,9 @@ function pluginSearch(
     const timer = window.setTimeout(() => finish([]), PLUGIN_SEARCH_TIMEOUT_MS);
     signal?.addEventListener('abort', onAbort, { once: true });
     loadMapplsSearchPlugin(webKey)
-      .then((Search) => {
+      .then((search) => {
         if (signal?.aborted) return;
-        new Search(query, { region: 'IND' }, (result) => {
+        search(query, { region: 'IND' }, (result) => {
           if (!signal?.aborted) finish(toMapplsSuggestions(result));
         });
       })

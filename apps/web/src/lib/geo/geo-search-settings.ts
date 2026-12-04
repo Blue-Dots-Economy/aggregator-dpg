@@ -38,8 +38,7 @@ export interface GeoSearchSettings {
 
 /** Trims a value and treats blank as absent (Helm renders unset as `""`). */
 function cleaned(raw: string | undefined): string | undefined {
-  const trimmed = raw?.trim();
-  return trimmed ? trimmed : undefined;
+  return raw?.trim() || undefined;
 }
 
 /** A positive whole number from `raw`, else `fallback`. */
