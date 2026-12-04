@@ -1108,7 +1108,10 @@
       "already_coordinator": "ನಿಮಗೆ ಈಗಾಗಲೇ ಸಂಯೋಜಕ ಖಾತೆ ಇದೆ.",
       "org_not_eligible": "ನೀವು ನಿಮ್ಮನ್ನು ಈ [[org]]ಗೆ ಸೇರಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.",
       "not_org_owner": "[[org]] ಮಾಲೀಕರು ಮಾತ್ರ ತಮ್ಮನ್ನು ಸೇರಿಸಿಕೊಳ್ಳಬಹುದು.",
-      "owner_phone_required": "ಮೊದಲು ನಿಮ್ಮ ಖಾತೆಗೆ ಫೋನ್ ಸಂಖ್ಯೆಯನ್ನು ಸೇರಿಸಿ."
+      "owner_phone_required": "ಮೊದಲು ನಿಮ್ಮ ಖಾತೆಗೆ ಫೋನ್ ಸಂಖ್ಯೆಯನ್ನು ಸೇರಿಸಿ.",
+      "phone_invalid": "Enter a valid mobile number.",
+      "phone_exists": "This mobile number belongs to another account. Use a different number.",
+      "contact_shared": "Your contact details are also used by another account, so they cannot be changed here."
     },
     "roles": {
       "title": "ಪಾತ್ರಗಳು",
@@ -1266,6 +1269,8 @@
       "org": "[[Org]]",
       "org_placeholder": "ಒಂದನ್ನು ಆರಿಸಿ",
       "serves": "ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರಗಳು",
+      "phone": "Your mobile number",
+      "phone_hint": "It is saved as your phone and used for your coordinator account.",
       "cancel": "ರದ್ದುಮಾಡಿ",
       "submit": "ಮುಂದುವರಿಸಿ"
     },

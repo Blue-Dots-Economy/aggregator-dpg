@@ -1108,7 +1108,10 @@
       "already_coordinator": "You already have a coordinator account.",
       "org_not_eligible": "You can't add yourself to this [[org]].",
       "not_org_owner": "Only the [[org]] owner can add themselves.",
-      "owner_phone_required": "Add a phone number to your account first."
+      "owner_phone_required": "Add a phone number to your account first.",
+      "phone_invalid": "Enter a valid mobile number.",
+      "phone_exists": "This mobile number belongs to another account. Use a different number.",
+      "contact_shared": "Your contact details are also used by another account, so they cannot be changed here."
     },
     "roles": {
       "title": "Roles",
@@ -1266,6 +1269,8 @@
       "org": "[[Org]]",
       "org_placeholder": "Choose one",
       "serves": "Profile types",
+      "phone": "Your mobile number",
+      "phone_hint": "It is saved as your phone and used for your coordinator account.",
       "cancel": "Cancel",
       "submit": "Continue"
     },

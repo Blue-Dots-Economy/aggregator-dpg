@@ -276,6 +276,7 @@ export default async function ConsoleCoordinatorsPage({
                   orgs={addSelfOrgs}
                   domains={domains}
                   consent={consent?.aggregator ?? null}
+                  askPhone={actor.ok && !actor.me.user.contact.phone}
                 />
               ) : null}
               {showInvite ? (

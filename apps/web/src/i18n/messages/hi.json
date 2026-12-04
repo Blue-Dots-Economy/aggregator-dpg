@@ -1108,7 +1108,10 @@
       "already_coordinator": "आपके पास पहले से एक समन्वयक खाता है।",
       "org_not_eligible": "आप स्वयं को इस [[org]] में नहीं जोड़ सकते।",
       "not_org_owner": "केवल [[org]] के स्वामी ही स्वयं को जोड़ सकते हैं।",
-      "owner_phone_required": "पहले अपने खाते में फ़ोन नंबर जोड़ें।"
+      "owner_phone_required": "पहले अपने खाते में फ़ोन नंबर जोड़ें।",
+      "phone_invalid": "Enter a valid mobile number.",
+      "phone_exists": "This mobile number belongs to another account. Use a different number.",
+      "contact_shared": "Your contact details are also used by another account, so they cannot be changed here."
     },
     "roles": {
       "title": "भूमिकाएँ",
@@ -1266,6 +1269,8 @@
       "org": "[[Org]]",
       "org_placeholder": "एक चुनें",
       "serves": "प्रोफ़ाइल प्रकार",
+      "phone": "Your mobile number",
+      "phone_hint": "It is saved as your phone and used for your coordinator account.",
       "cancel": "रद्द करें",
       "submit": "आगे बढ़ें"
     },

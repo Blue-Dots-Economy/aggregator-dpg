@@ -58,10 +58,11 @@ const created = {
 function renderIt(
   orgs = [{ id: ORG_A, name: 'Org A' }],
   consent: ConsentDocContent | null = CONSENT,
+  askPhone = false,
 ) {
   render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <AddMyselfButton orgs={orgs} domains={DOMAINS} consent={consent} />
+      <AddMyselfButton orgs={orgs} domains={DOMAINS} consent={consent} askPhone={askPhone} />
     </NextIntlClientProvider>,
   );
   fireEvent.click(screen.getByRole('button', { name: t.button }));
@@ -103,6 +104,38 @@ describe('<AddMyselfButton />', () => {
     ).toBeInTheDocument();
     expect(gateButton()).toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('asks for the phone only when the owner has none on record', () => {
+    renderIt();
+    expect(screen.queryByLabelText(t.phone)).toBeNull();
+  });
+
+  it('requires the phone for an owner with none, without calling the API', async () => {
+    const fetchSpy = vi.fn();
+    global.fetch = fetchSpy;
+    renderIt(undefined, CONSENT, true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seekers' }));
+    submit();
+    expect(
+      await screen.findByText(messages.form.error_required.replace('{label}', t.phone)),
+    ).toBeInTheDocument();
+    expect(gateButton()).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('sends the phone for an owner with none', async () => {
+    const fetchSpy = vi.fn(async () => json(created, 201));
+    global.fetch = fetchSpy;
+    renderIt(undefined, CONSENT, true);
+    fireEvent.change(screen.getByLabelText(t.phone), { target: { value: '9000000555' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seekers' }));
+    submit();
+    await acceptConsent();
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    const [, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(body['phone']).toBe('+919000000555');
   });
 
   it('asks for the organisation only when the owner owns more than one', () => {
