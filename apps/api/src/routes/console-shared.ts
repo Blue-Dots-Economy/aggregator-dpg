@@ -12,7 +12,9 @@ import type { FastifyBaseLogger, FastifyReply } from 'fastify';
 import { getMailer } from '@aggregator-dpg/mailer';
 import type { Org, User } from '@aggregator-dpg/shared-primitives/user-org';
 import { config } from '../config.js';
-import { httpError } from '../errors/http-error.js';
+import { httpError, type HttpError } from '../errors/http-error.js';
+import type { ErrorCode } from '../errors/codes.js';
+import type { SelfAddError } from '../services/registration/owner-self-add.js';
 import type { Coordinator } from '../services/user-store/index.js';
 import type { Organisation, OrgStoreError } from '../services/organisation-store/index.js';
 import type { CoordinatorCursor } from '../services/user-store/interface.js';
@@ -100,6 +102,7 @@ export function toWireOrg(
     org_type: orgType,
     status: o.status,
     is_default: o.isDefault,
+    is_network_admin_org: o.isNetworkAdminOrg,
     locations: o.locations,
     legal_name: o.legalName,
     known_as: isRoot ? null : o.knownAs,
@@ -313,4 +316,39 @@ export function throwTreeRefusal(e: OrgStoreError, fields?: Record<string, unkno
     default:
       return;
   }
+}
+
+/** The HTTP error of each self-add refusal. */
+const SELF_ADD_ERRORS: Record<SelfAddError['code'], ErrorCode> = {
+  NOT_ORG_OWNER: 'NOT_ORG_OWNER',
+  ORG_NOT_ELIGIBLE: 'ORG_NOT_ELIGIBLE',
+  ALREADY_COORDINATOR: 'ALREADY_COORDINATOR',
+  NO_PROFILE_TYPES: 'SCHEMA_VALIDATION',
+  OWNER_PHONE_REQUIRED: 'OWNER_PHONE_REQUIRED',
+  PHONE_EXISTS: 'PHONE_EXISTS',
+  CONTACT_SHARED: 'CONFLICT',
+  UNAVAILABLE: 'SELF_ADD_UNAVAILABLE',
+};
+
+/**
+ * The HTTP error for a refused self-add or owner phone save, with the detail
+ * and fields the console needs to name the cause.
+ *
+ * @param code - The refusal.
+ * @returns The error to throw.
+ */
+export function selfAddHttpError(code: SelfAddError['code']): HttpError {
+  if (code === 'NO_PROFILE_TYPES') {
+    return httpError(SELF_ADD_ERRORS[code], {
+      detail: 'serves lists a domain this network does not have.',
+      fields: { field: 'serves' },
+    });
+  }
+  if (code === 'CONTACT_SHARED') {
+    return httpError(SELF_ADD_ERRORS[code], {
+      detail: 'Your contact details are also used by another account.',
+      fields: { reason: 'contact_shared' },
+    });
+  }
+  return httpError(SELF_ADD_ERRORS[code]);
 }

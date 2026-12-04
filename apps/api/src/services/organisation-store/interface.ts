@@ -21,6 +21,9 @@ import type { RecordConsentHook } from '../consent-ledger/hook.js';
 /** Slug of the fixed Default org, which holds coordinators with no other org. */
 export const DEFAULT_ORG_SLUG = 'default';
 
+/** Slug of the fixed network admin org, which holds the network admin's own coordinators. */
+export const NETWORK_ADMIN_ORG_SLUG = 'network-admin';
+
 export interface Organisation {
   id: string;
   slug: string;
@@ -60,6 +63,8 @@ export interface Organisation {
   rejectedAt: Date | null;
   /** Whether this is the fixed Default org (slug {@link DEFAULT_ORG_SLUG}). */
   isDefault: boolean;
+  /** Whether this is the fixed network admin org (slug {@link NETWORK_ADMIN_ORG_SLUG}). */
+  isNetworkAdminOrg: boolean;
   /** Org details, shown for every coordinator of the org. */
   locations: BecknLocation[];
   legalName: string | null;
@@ -205,6 +210,8 @@ export type OrgStoreError =
   | { code: 'NOT_EDITABLE'; message: string }
   /** The `recordConsent` hook failed; nothing was created. */
   | { code: 'CONSENT_WRITE_FAILED'; message: string }
+  /** The owner's contact is also another account's (one person in two roles). */
+  | { code: 'CONTACT_SHARED'; message: string }
   | { code: 'DB_UNAVAILABLE'; message: string };
 
 export type OrgStoreResult<T> = { ok: true; value: T } | { ok: false; error: OrgStoreError };
@@ -298,6 +305,23 @@ export abstract class OrganisationStoreBase {
    * @returns The Default org, or `null` when it is not seeded.
    */
   abstract findDefault(): Promise<OrgStoreResult<Organisation | null>>;
+  /**
+   * Sets the phone of an owner's contact, keeping its email and name. Every
+   * org the owner owns shows the new phone.
+   *
+   * @param ownerUserId - The owner's admin account.
+   * @param phone - The phone, E.164.
+   * @returns Nothing; `NOT_FOUND` for an unknown admin account,
+   *   `DUPLICATE_PHONE` when the phone is another person's, `CONTACT_SHARED`
+   *   when the contact is also another account's.
+   */
+  abstract setOwnerPhone(ownerUserId: string, phone: string): Promise<OrgStoreResult<void>>;
+  /**
+   * Finds the fixed network admin org.
+   *
+   * @returns The network admin org, or `null` when it is not seeded.
+   */
+  abstract findNetworkAdminOrg(): Promise<OrgStoreResult<Organisation | null>>;
   /**
    * Finds the network-facilitator root; the only method that returns it.
    *

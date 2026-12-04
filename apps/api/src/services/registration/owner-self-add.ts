@@ -11,7 +11,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { err, ok, type Result } from '@aggregator-dpg/shared-primitives/result';
 import type { SelfAddRequest } from '@aggregator-dpg/shared-primitives/user-org';
-import type { Actor } from '../auth/actor/index.js';
+import { isNetworkAdmin, type Actor } from '../auth/actor/index.js';
 import { approveCoordinator } from '../decisions/coordinator.js';
 import { getIdentityStore } from '../identity-store/index.js';
 import { IDP_PROVIDER } from '../idp-admin/provider.js';
@@ -29,6 +29,8 @@ export interface SelfAddError {
     | 'ALREADY_COORDINATOR'
     | 'NO_PROFILE_TYPES'
     | 'OWNER_PHONE_REQUIRED'
+    | 'PHONE_EXISTS'
+    | 'CONTACT_SHARED'
     | 'UNAVAILABLE';
   message: string;
 }
@@ -47,10 +49,30 @@ function refuse(code: SelfAddError['code'], message: string): SelfAddResult<neve
 }
 
 /**
+ * Saves an owner's phone on its contact; every org it owns shows the new phone.
+ *
+ * @param ownerUserId - The owner's admin account.
+ * @param phone - The phone, E.164.
+ * @returns Nothing, or why it was not saved: `PHONE_EXISTS` when another
+ *   person has it, `CONTACT_SHARED` when the contact is also another account's.
+ */
+export async function saveOwnerPhone(
+  ownerUserId: string,
+  phone: string,
+): Promise<SelfAddResult<void>> {
+  const set = await getOrganisationStore().setOwnerPhone(ownerUserId, phone);
+  if (set.ok) return ok(undefined);
+  if (set.error.code === 'DUPLICATE_PHONE') return refuse('PHONE_EXISTS', 'phone taken');
+  if (set.error.code === 'CONTACT_SHARED') return refuse('CONTACT_SHARED', 'contact shared');
+  return refuse('UNAVAILABLE', `organisation store: ${set.error.code}`);
+}
+
+/**
  * Adds the calling owner as a coordinator of one of their organisations.
  *
  * The caller must be an admin owning `input.org_id`, an active aggregator org
- * other than Default, and must not own the root. A coordinator row of the
+ * other than Default. The network admin (the root's owner) may self-add only
+ * in the network admin org. A coordinator row of the
  * owner's contact that is not active, in the same org and on the same login,
  * is reactivated; any other existing coordinator account is a conflict.
  *
@@ -148,10 +170,8 @@ interface SelfAddTarget {
  * Why the org cannot take a self-add, or null when it can.
  */
 function orgEligibility(actor: Actor, org: Organisation): string | null {
-  if (actor.orgs.some((o) => o.orgType === 'network_facilitator' && o.relation === 'owner')) {
-    return 'caller owns the root';
-  }
   if (org.isDefault) return 'the Default org';
+  if (isNetworkAdmin(actor) && !org.isNetworkAdminOrg) return 'caller owns the root';
   if (org.status !== 'active') return 'organisation is not active';
   return null;
 }

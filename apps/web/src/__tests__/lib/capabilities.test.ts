@@ -62,12 +62,14 @@ describe('canInvite', () => {
     id: 'dflt',
     org_type: 'aggregator',
     is_default: true,
+    is_network_admin_org: false,
     capabilities: ['org.manage'],
   };
   const real = {
     id: 'real',
     org_type: 'aggregator',
     is_default: false,
+    is_network_admin_org: false,
     capabilities: ['org.manage'],
   };
 
@@ -111,6 +113,7 @@ describe('coordinatorsHref', () => {
     id,
     org_type: 'aggregator',
     is_default: false,
+    is_network_admin_org: false,
     ...over,
   });
 
@@ -142,6 +145,7 @@ describe('ownProfileOrgId', () => {
     id,
     org_type: 'aggregator',
     is_default: false,
+    is_network_admin_org: false,
     ...over,
   });
 
@@ -175,18 +179,21 @@ describe('canOnboardOrgsUnder', () => {
     id: 'dflt',
     org_type: 'aggregator',
     is_default: true,
+    is_network_admin_org: false,
     capabilities: ['orgs.onboard'],
   };
   const own = {
     id: 'own',
     org_type: 'aggregator',
     is_default: false,
+    is_network_admin_org: false,
     capabilities: ['orgs.onboard'],
   };
   const noOnboard = {
     id: 'x',
     org_type: 'aggregator',
     is_default: false,
+    is_network_admin_org: false,
     capabilities: ['org.manage'],
   };
 
@@ -216,6 +223,7 @@ describe('selfAddOrgs', () => {
     org_type: 'aggregator',
     role: 'owner',
     is_default: false,
+    is_network_admin_org: false,
     capabilities: ['org.manage'],
     ...over,
   });

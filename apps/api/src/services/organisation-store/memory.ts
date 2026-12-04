@@ -22,6 +22,7 @@ import { defaultKnownAsKey, fillKnownAsKeys, knownAsKeyValid, knownAsNameOf } fr
 import {
   OrganisationStoreBase,
   DEFAULT_ORG_SLUG,
+  NETWORK_ADMIN_ORG_SLUG,
   type Organisation,
   type CreateOrgInput,
   type OrgStoreError,
@@ -99,11 +100,14 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
       }
     }
     const now = new Date();
-    let ownerUserId = this.adminByContact.get(id);
-    if (!ownerUserId) {
-      ownerUserId = randomUUID();
-      this.adminByContact.set(id, ownerUserId);
-    }
+    // One admin account per contact, as in Postgres: reuse the owner of a
+    // seeded org (the root included) on the same contact.
+    let ownerUserId =
+      this.adminByContact.get(id) ??
+      [...(this.root ? [this.root] : []), ...this.byId.values()].find((o) => o.contactId === id)
+        ?.ownerUserId;
+    if (!ownerUserId) ownerUserId = randomUUID();
+    this.adminByContact.set(id, ownerUserId);
     const row: Organisation = {
       id: orgId,
       slug: input.slug,
@@ -124,6 +128,7 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
       updatedBy: 'self',
       rejectedAt: null,
       isDefault: false,
+      isNetworkAdminOrg: input.slug === NETWORK_ADMIN_ORG_SLUG,
       locations: input.locations ?? [],
       legalName: null,
       knownAs: defaultKnownAsKey(this.listOf(parent?.id ?? null)),
@@ -270,6 +275,48 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
     return Promise.resolve({
       ok: true,
       value: this.viewOrNull([...this.byId.values()].find((o) => o.slug === DEFAULT_ORG_SLUG)),
+    });
+  }
+
+  /**
+   * Same outcomes as the Postgres store, within what this store knows: it sees
+   * org owners' phones, and coordinators only through {@link markCoordinator}.
+   */
+  setOwnerPhone(ownerUserId: string, phone: string): Promise<OrgStoreResult<void>> {
+    const all = [...(this.root ? [this.root] : []), ...this.byId.values()];
+    const owned = all.filter((o) => o.ownerUserId === ownerUserId);
+    const first = owned[0];
+    if (!first) {
+      return Promise.resolve({ ok: false, error: { code: 'NOT_FOUND', message: ownerUserId } });
+    }
+    if (first.ownerPhone === phone) return Promise.resolve({ ok: true, value: undefined });
+    if (this.coordinatorContacts.has(first.contactId)) {
+      return Promise.resolve({
+        ok: false,
+        error: { code: 'CONTACT_SHARED', message: 'contact shared' },
+      });
+    }
+    if (all.some((o) => o.ownerPhone === phone && o.ownerUserId !== ownerUserId)) {
+      return Promise.resolve({
+        ok: false,
+        error: { code: 'DUPLICATE_PHONE', message: 'phone taken' },
+      });
+    }
+    const id = contactId(first.ownerEmail, phone);
+    this.adminByContact.set(id, ownerUserId);
+    for (const o of owned) {
+      o.ownerPhone = phone;
+      o.contactId = id;
+    }
+    return Promise.resolve({ ok: true, value: undefined });
+  }
+
+  findNetworkAdminOrg(): Promise<OrgStoreResult<Organisation | null>> {
+    return Promise.resolve({
+      ok: true,
+      value: this.viewOrNull(
+        [...this.byId.values()].find((o) => o.slug === NETWORK_ADMIN_ORG_SLUG),
+      ),
     });
   }
 
@@ -572,6 +619,7 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
         status: o.status,
         isRoot: o === this.root,
         isDefault: o.isDefault,
+        isNetworkAdminOrg: o.isNetworkAdminOrg,
       })),
     );
   }

@@ -7,7 +7,12 @@
 import { InMemoryOrganisationStore } from './memory.js';
 import { contactId } from '@aggregator-dpg/shared-primitives/contact';
 import { SYSTEM_KNOWN_AS, type KnownAsValues } from '@aggregator-dpg/shared-primitives/user-org';
-import { DEFAULT_ORG_SLUG, type Organisation, type TreeRules } from './interface.js';
+import {
+  DEFAULT_ORG_SLUG,
+  NETWORK_ADMIN_ORG_SLUG,
+  type Organisation,
+  type TreeRules,
+} from './interface.js';
 export { NO_CONSENT_WRITE } from '../consent-ledger/hook.js';
 
 export class OrganisationStoreFake extends InMemoryOrganisationStore {
@@ -82,6 +87,7 @@ export function buildOrganisation(overrides: Partial<Organisation> = {}): Organi
     updatedBy: null,
     rejectedAt: null,
     isDefault: false,
+    isNetworkAdminOrg: false,
     locations: [],
     legalName: null,
     knownAs: SYSTEM_KNOWN_AS.key,
@@ -108,6 +114,24 @@ export function buildDefaultOrg(overrides: Partial<Organisation> = {}): Organisa
     ownerEmail: 'network-admin@nf.invalid',
     status: 'active',
     isDefault: true,
+    ...overrides,
+  });
+}
+
+/**
+ * Builds the fixed network admin org: active, owned by the network admin.
+ *
+ * @param overrides - Field overrides.
+ * @returns The network admin org row.
+ */
+export function buildNetworkAdminOrg(overrides: Partial<Organisation> = {}): Organisation {
+  return buildOrganisation({
+    id: '00000000-0000-0000-0000-0000000000e0',
+    slug: NETWORK_ADMIN_ORG_SLUG,
+    displayName: 'Network Admin Org',
+    ownerEmail: 'network-admin@nf.invalid',
+    status: 'active',
+    isNetworkAdminOrg: true,
     ...overrides,
   });
 }

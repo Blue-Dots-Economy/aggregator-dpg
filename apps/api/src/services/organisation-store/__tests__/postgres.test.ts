@@ -137,6 +137,7 @@ function makeRow(overrides: Partial<Organisation> = {}): Organisation {
     updatedBy: null,
     rejectedAt: null,
     isDefault: false,
+    isNetworkAdminOrg: false,
     locations: [],
     legalName: null,
     knownAs: 'aggregator',

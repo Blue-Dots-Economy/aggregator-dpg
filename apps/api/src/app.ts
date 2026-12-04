@@ -32,6 +32,7 @@ import { registerAggregatorOrgRoutes } from './routes/aggregator-orgs.js';
 import { registerAggregatorProfileRoutes } from './routes/aggregator-profile.js';
 import { registerV1UserRoutes } from './routes/v1-user.js';
 import { registerV1OrgRoutes } from './routes/v1-org.js';
+import { registerV1OrgHomeRoutes } from './routes/v1-org-home.js';
 import { registerV1IamRoutes } from './routes/v1-iam.js';
 import { registerV1RbacCatalogueRoutes } from './routes/v1-rbac-catalogue.js';
 import { registerBulkUploadsRoutes } from './routes/bulk-uploads.js';
@@ -208,6 +209,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerAggregatorProfileRoutes(app);
   registerV1UserRoutes(app);
   registerV1OrgRoutes(app);
+  registerV1OrgHomeRoutes(app);
   registerV1IamRoutes(app);
   registerV1RbacCatalogueRoutes(app);
   registerBulkUploadsRoutes(app);

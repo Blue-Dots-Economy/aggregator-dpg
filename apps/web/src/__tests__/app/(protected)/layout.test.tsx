@@ -282,6 +282,7 @@ describe('<ProtectedLayout />', () => {
           org_type: 'aggregator' as const,
           role: 'member' as const,
           is_default: false,
+          is_network_admin_org: false,
         },
       ],
       is_network_admin: false,

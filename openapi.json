@@ -3280,6 +3280,9 @@
                           "is_default": {
                             "type": "boolean"
                           },
+                          "is_network_admin_org": {
+                            "type": "boolean"
+                          },
                           "capabilities": {
                             "nullable": true,
                             "type": "array",
@@ -3294,7 +3297,8 @@
                           "slug",
                           "org_type",
                           "role",
-                          "is_default"
+                          "is_default",
+                          "is_network_admin_org"
                         ],
                         "additionalProperties": false
                       }
@@ -5324,7 +5328,7 @@
         "tags": [
           "console"
         ],
-        "description": "Creates the owner's own coordinator account in `org_id` on the owner's contact and sign-in, and approves it at once. `serves` lists one or more network domain ids. `consent` is the coordinator Terms and Privacy consent, the same block as `POST /v1/user/invite/accept`; it is recorded in the consent ledger with the account. The owner's Keycloak user is not changed. Refused for the Default org, an org that is not active, an org the caller does not own, and any owner of the network root. One coordinator account per person: a second self-add answers 409, except that a deactivated account in the same org is reactivated, and so is the pending account an `auto` instance created at registration. 403 SELF_ADD_DISABLED when `OWNER_SELF_ADD_MODE` is `off`.",
+        "description": "Creates the owner's own coordinator account in `org_id` on the owner's contact and sign-in, and approves it at once. `serves` lists one or more network domain ids. `consent` is the coordinator Terms and Privacy consent, the same block as `POST /v1/user/invite/accept`; it is recorded in the consent ledger with the account. The owner's Keycloak user is not changed. Refused for the Default org, an org that is not active and an org the caller does not own; the network admin (the root's owner) may add itself only to its home org. One coordinator account per person: a second self-add answers 409, except that a deactivated account in the same org is reactivated, and so is the pending account an `auto` instance created at registration. 403 SELF_ADD_DISABLED when `OWNER_SELF_ADD_MODE` is `off`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6367,6 +6371,9 @@
                         "is_default": {
                           "type": "boolean"
                         },
+                        "is_network_admin_org": {
+                          "type": "boolean"
+                        },
                         "locations": {
                           "type": "array",
                           "items": {
@@ -6570,6 +6577,7 @@
                         "org_type",
                         "status",
                         "is_default",
+                        "is_network_admin_org",
                         "locations",
                         "legal_name",
                         "known_as",
@@ -6957,6 +6965,9 @@
                           "is_default": {
                             "type": "boolean"
                           },
+                          "is_network_admin_org": {
+                            "type": "boolean"
+                          },
                           "locations": {
                             "type": "array",
                             "items": {
@@ -7096,6 +7107,7 @@
                           "org_type",
                           "status",
                           "is_default",
+                          "is_network_admin_org",
                           "locations",
                           "legal_name",
                           "known_as",
@@ -7497,6 +7509,9 @@
                     "is_default": {
                       "type": "boolean"
                     },
+                    "is_network_admin_org": {
+                      "type": "boolean"
+                    },
                     "locations": {
                       "type": "array",
                       "items": {
@@ -7621,6 +7636,7 @@
                     "org_type",
                     "status",
                     "is_default",
+                    "is_network_admin_org",
                     "locations",
                     "legal_name",
                     "known_as",
@@ -8117,6 +8133,9 @@
                     "is_default": {
                       "type": "boolean"
                     },
+                    "is_network_admin_org": {
+                      "type": "boolean"
+                    },
                     "locations": {
                       "type": "array",
                       "items": {
@@ -8276,6 +8295,7 @@
                     "org_type",
                     "status",
                     "is_default",
+                    "is_network_admin_org",
                     "locations",
                     "legal_name",
                     "known_as",
@@ -8730,6 +8750,9 @@
                     "is_default": {
                       "type": "boolean"
                     },
+                    "is_network_admin_org": {
+                      "type": "boolean"
+                    },
                     "locations": {
                       "type": "array",
                       "items": {
@@ -8854,6 +8877,7 @@
                     "org_type",
                     "status",
                     "is_default",
+                    "is_network_admin_org",
                     "locations",
                     "legal_name",
                     "known_as",
@@ -10850,6 +10874,495 @@
             }
           },
           "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/org/home/setup": {
+      "post": {
+        "summary": "Set up the network admin's own team org",
+        "tags": [
+          "console"
+        ],
+        "description": "Creates the network admin's home org: an active aggregator organisation directly under the network, owned by the network admin, with no approval step. The body is the organisation registration form (`display_name`, `owner.name` and `owner.phone`, the address and the fields of the deployment's org-registration schema, and the organisation `consent`), plus `team_consent` (the coordinator Terms and Privacy) and `serves` (the profile types, network domain ids, of the network admin's own coordinator account). The owner phone becomes the network admin's phone. The same request adds the network admin's coordinator account to the org, as `POST /v1/user/self/add` does; when that step fails the org stays and `coordinator_id` is null, and the console's \"Add myself to my team\" finishes it. Only the network admin; one home org per network, a second setup answers 409 HOME_ORG_EXISTS.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "display_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "state": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "consent": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "given_at": {
+                        "type": "string"
+                      },
+                      "valid_till": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "given_at",
+                      "valid_till"
+                    ]
+                  },
+                  "address": {
+                    "type": "object",
+                    "properties": {
+                      "streetAddress": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "addressLocality": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "addressDistrict": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "addressRegion": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "postalCode": {
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "addressCountry": {
+                        "type": "string",
+                        "maxLength": 100
+                      }
+                    }
+                  },
+                  "coordinates": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": -180,
+                          "maximum": 180
+                        },
+                        {
+                          "type": "number",
+                          "minimum": -90,
+                          "maximum": 90
+                        }
+                      ]
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "owner": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "phone": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "phone"
+                    ]
+                  },
+                  "team_consent": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "given_at": {
+                        "type": "string"
+                      },
+                      "valid_till": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "given_at",
+                      "valid_till"
+                    ]
+                  },
+                  "serves": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "required": [
+                  "display_name",
+                  "consent",
+                  "owner",
+                  "team_consent",
+                  "serves"
+                ],
+                "additionalProperties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "org_id": {
+                      "type": "string"
+                    },
+                    "coordinator_id": {
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "org_id",
+                    "coordinator_id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "429": {
             "description": "Default Response",
             "content": {
               "application/json": {

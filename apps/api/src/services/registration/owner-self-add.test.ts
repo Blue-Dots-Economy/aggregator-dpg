@@ -11,6 +11,7 @@ import { UserStoreFake, buildCoordinator, _setUserStore } from '../user-store/in
 import {
   OrganisationStoreFake,
   buildDefaultOrg,
+  buildNetworkAdminOrg,
   buildOrganisation,
   _setOrganisationStore,
 } from '../organisation-store/index.js';
@@ -181,6 +182,39 @@ describe('ownerSelfAdd', () => {
       ],
     });
     expect(await errorCode(input(), a)).toBe('ORG_NOT_ELIGIBLE');
+  });
+
+  it('lets the network admin self-add in the network admin org only', async () => {
+    const nao = buildNetworkAdminOrg({
+      parentId: ROOT,
+      ownerUserId: ADMIN,
+      ownerEmail: EMAIL,
+      ownerPhone: PHONE,
+      ownerName: 'Owner Person',
+    });
+    orgs.seed([nao]);
+    const na = buildAdminActor({
+      userId: ADMIN,
+      orgs: [
+        { id: ROOT, orgType: 'network_facilitator', relation: 'owner', isDefault: false },
+        owned(nao.id),
+        owned(ORG),
+        { ...owned(buildDefaultOrg().id), isDefault: true },
+      ],
+    });
+    // Not in another org it owns, nor in the Default org.
+    expect(await errorCode(input({ org_id: ORG }), na)).toBe('ORG_NOT_ELIGIBLE');
+    expect(await errorCode(input({ org_id: buildDefaultOrg().id }), na)).toBe('ORG_NOT_ELIGIBLE');
+    const out = await selfAdd(input({ org_id: nao.id, serves: ['seeker', 'provider'] }), na);
+    if (!out.success) throw new Error(`self-add failed: ${out.error.code}`);
+    expect(out.value.parentOrgId).toBe(nao.id);
+    expect(out.value.status).toBe('active');
+    expect(out.value.serves).toEqual(['seeker', 'provider']);
+  });
+
+  it('refuses the network admin org to an owner who does not own it', async () => {
+    orgs.seed([buildNetworkAdminOrg({ parentId: ROOT, ownerUserId: 'na' })]);
+    expect(await errorCode(input({ org_id: buildNetworkAdminOrg().id }))).toBe('NOT_ORG_OWNER');
   });
 
   it('does not treat a non-owner relation to the root as owning it', async () => {

@@ -4,6 +4,8 @@ import { buildApp } from '../app.js';
 import { UserStoreFake, _setUserStore } from '../services/user-store/index.js';
 import {
   OrganisationStoreFake,
+  buildDefaultOrg,
+  buildNetworkAdminOrg,
   buildOrganisation,
   _setOrganisationStore,
 } from '../services/organisation-store/index.js';
@@ -205,6 +207,26 @@ describe('invite read and accept routes', () => {
       const found = await orgStore.findById(PARENT);
       if (!found.ok || !found.value) throw new Error('seed');
       orgStore.seed([{ ...found.value, status: 'inactive' }]);
+      const res = await read('/v1/user/invite/read', token);
+      expect(res.statusCode).toBe(409);
+      expect(errorCode(res)).toBe('TARGET_ORG_INACTIVE');
+    });
+  });
+
+  describe('invites into the home org and the Default org', () => {
+    const nao = buildNetworkAdminOrg({ parentId: ROOT, displayName: 'Network Team' });
+
+    it('reads a coordinator invite into the network admin org', async () => {
+      orgStore.seed([nao]);
+      const token = await inviteToken('coordinator', { parentOrgId: nao.id });
+      const res = await read('/v1/user/invite/read', token);
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ org: { id: nao.id, name: 'Network Team' } });
+    });
+
+    it('answers 409 TARGET_ORG_INACTIVE for a coordinator invite into the Default org', async () => {
+      orgStore.seed([buildDefaultOrg({ parentId: ROOT })]);
+      const token = await inviteToken('coordinator', { parentOrgId: buildDefaultOrg().id });
       const res = await read('/v1/user/invite/read', token);
       expect(res.statusCode).toBe(409);
       expect(errorCode(res)).toBe('TARGET_ORG_INACTIVE');

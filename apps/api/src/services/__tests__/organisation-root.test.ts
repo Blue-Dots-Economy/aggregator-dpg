@@ -30,6 +30,10 @@ interface FakeUser {
   subject: string | null;
   /** Set for a coordinator account. */
   coordinator?: boolean;
+  /** Set when that coordinator account is in the network admin's home org. */
+  inHomeOrg?: boolean;
+  /** Set when that coordinator account is inactive. */
+  inactive?: boolean;
 }
 
 /** One `organisations` row of the fake database. */
@@ -56,6 +60,8 @@ interface FakeState {
   released: string[];
   /** Addresses that own an aggregator org other than Default. */
   orgOwnerEmails?: string[];
+  /** Coordinator accounts: their owner's admin account (same contact), org and status. */
+  coordinators?: Array<{ id: string; sameContactAs: string; orgId: string; status: string }>;
   sql: string[];
   /** When set, every statement rejects with it. */
   failWith?: unknown;
@@ -93,6 +99,11 @@ const dialect = new PgDialect();
  */
 function fakeDb(state: FakeState) {
   const orgById = (id: unknown) => state.orgs.find((o) => o.id === id);
+  /** The root owner's email, as the owner check's subquery reads it. */
+  const rootOwnerEmail = () => {
+    const root = state.orgs.find((o) => o.type === 'network_facilitator');
+    return root ? state.users.get(root.owner)?.email : undefined;
+  };
   const answer = (text: string, params: unknown[]): Array<Record<string, unknown>> => {
     if (/DELETE FROM users/.test(text)) {
       state.released.push(params[0] as string);
@@ -103,16 +114,29 @@ function fakeDb(state: FakeState) {
       const email = params[0] as string;
       return [
         {
-          coordinator: [...state.users.values()].some((u) => u.email === email && u.coordinator),
+          coordinator: [...state.users.values()].some(
+            (u) =>
+              u.email === email &&
+              u.coordinator &&
+              !(u.inHomeOrg && (u.inactive || u.email === rootOwnerEmail())),
+          ),
           other_owner: (state.orgOwnerEmails ?? []).includes(email),
         },
       ];
     }
     if (/to_regclass/.test(text)) return [{ t: state.hasTable ? 'organisations' : null }];
+    if (/UPDATE users c SET status = 'inactive'/.test(text)) {
+      const hit = (state.coordinators ?? []).filter(
+        (c) => c.sameContactAs === params[0] && c.orgId === params[1] && c.status !== 'inactive',
+      );
+      for (const c of hit) c.status = 'inactive';
+      return hit.map((c) => ({ id: c.id }));
+    }
     if (/FROM organisations o\s+JOIN users u/.test(text)) {
+      const slug = params.at(-1);
       const org = /network_facilitator/.test(text)
         ? state.orgs.find((o) => o.type === 'network_facilitator')
-        : state.orgs.find((o) => o.type === 'aggregator' && o.slug === 'default');
+        : state.orgs.find((o) => o.type === 'aggregator' && o.slug === slug);
       const user = org && state.users.get(org.owner);
       if (!org || !user) return [];
       return [
@@ -295,6 +319,28 @@ describe('provisionRootIdp', () => {
     expect(owner.ok && owner.value?.attributes?.['created_by']).toEqual(['aggregator-owner']);
     expect(idp.rolesOf(subjects.get('u-1')!)).toContain('org_owner');
     expect(idp.groupsOf(subjects.get('u-2')!)).toEqual([groups.get('org-2')]);
+  });
+
+  it('mirrors the network admin org with the root owner in its group', async () => {
+    const idp = new IdpAdminFake();
+    const { r, groups, subjects } = recorder();
+    const report = await provisionRootIdp(
+      idp,
+      {
+        root: org({}),
+        defaultOrg: org({ id: 'org-2', slug: 'default', name: 'Default' }),
+        networkAdminOrg: org({ id: 'org-3', slug: 'network-admin', name: 'Network Team' }),
+      },
+      r,
+    );
+    expect(report.failures).toBe(0);
+    expect(report.groupsCreated).toBe(3);
+    expect(idp.getGroup(groups.get('org-3')!)?.name).toBe('org-network-admin-org-3');
+    // One owner for all three orgs: one IdP user, in every group.
+    expect(report.usersCreated).toBe(1);
+    expect(idp.groupsOf(subjects.get('u-1')!)).toEqual(
+      expect.arrayContaining([groups.get('org-1'), groups.get('org-2'), groups.get('org-3')]),
+    );
   });
 
   it('reuses an existing user untouched and skips work already done', async () => {
@@ -720,6 +766,138 @@ describe('reconcileRootOrganisations', () => {
   it('returns null on a database that predates 0028', async () => {
     h.state = migratedState({ hasTable: false });
     await expect(reconcileRootOrganisations(config())).resolves.toBeNull();
+  });
+
+  it('hands the network admin org to the root owner and releases the placeholder', async () => {
+    h.state = migratedState();
+    h.state.orgs.push({
+      id: 'nao-1',
+      type: 'aggregator',
+      slug: 'network-admin',
+      name: 'Network Admin Organisation',
+      legalName: null,
+      kcGroupId: null,
+      owner: 'u-ph',
+    });
+    const state = await reconcileRootOrganisations(config());
+    const nao = h.state.orgs.find((o) => o.slug === 'network-admin');
+    expect(nao?.owner).toBe(state?.root.ownerUserId);
+    // The placeholder owned only the root, Default and the network admin org: released.
+    expect(h.state.released).toContain('u-ph');
+    expect(h.state.orgs.some((o) => o.owner === 'u-ph')).toBe(false);
+    // A second boot changes nothing.
+    h.state.sql = [];
+    await reconcileRootOrganisations(config({ nfLegalName: null }));
+    expect(h.state.sql.some((q) => /UPDATE|DELETE/.test(q))).toBe(false);
+  });
+
+  it('reports the network admin org among replaced owners, and is null when not seeded', async () => {
+    h.state = migratedState();
+    h.state.users.set('u-old', { email: 'old@example.org', subject: 's-old' });
+    h.state.orgs.push({
+      id: 'nao-1',
+      type: 'aggregator',
+      slug: 'network-admin',
+      name: 'Network Admin Organisation',
+      legalName: null,
+      kcGroupId: null,
+      owner: 'u-old',
+    });
+    for (const o of h.state.orgs) o.owner = 'u-old';
+    const state = await reconcileRootOrganisations(config());
+    expect(state?.replacedOwners).toContainEqual({
+      orgId: 'nao-1',
+      subject: 's-old',
+      released: true,
+    });
+
+    h.state = migratedState();
+    const none = await reconcileRootOrganisations(config());
+    expect(none?.networkAdminOrg).toBeNull();
+  });
+
+  it("deactivates the former owner's coordinator account in the home org at handover", async () => {
+    h.state = migratedState({
+      coordinators: [
+        { id: 'coord-old', sameContactAs: 'u-old', orgId: 'nao-1', status: 'active' },
+        { id: 'coord-other', sameContactAs: 'u-x', orgId: 'nao-1', status: 'active' },
+      ],
+    });
+    h.state.users.set('u-old', { email: 'old@example.org', subject: 's-old' });
+    for (const o of h.state.orgs) o.owner = 'u-old';
+    h.state.orgs.push({
+      id: 'nao-1',
+      type: 'aggregator',
+      slug: 'network-admin',
+      name: 'Network Team',
+      legalName: null,
+      kcGroupId: null,
+      owner: 'u-old',
+    });
+    const state = await reconcileRootOrganisations(config());
+    expect(state?.deactivatedCoordinators).toEqual(['coord-old']);
+    expect(h.state.coordinators?.map((c) => c.status)).toEqual(['inactive', 'active']);
+    expect(h.state.orgs.find((o) => o.id === 'nao-1')?.owner).toBe(state?.root.ownerUserId);
+    // Nothing to hand over on the next boot.
+    const again = await reconcileRootOrganisations(config());
+    expect(again?.deactivatedCoordinators).toEqual([]);
+  });
+
+  it('accepts a root owner whose only coordinator account is an inactive one in the home org (a former network admin)', async () => {
+    h.state = migratedState({
+      users: new Map([
+        ['u-ph', { email: PLACEHOLDER_OWNER_EMAIL, subject: null }],
+        [
+          'u-coord',
+          {
+            email: 'ops@example.org',
+            subject: null,
+            coordinator: true,
+            inHomeOrg: true,
+            inactive: true,
+          },
+        ],
+      ]),
+    });
+    const state = await reconcileRootOrganisations(config());
+    expect(state?.changed.rootOwner).toBe(true);
+    expect(state?.root.ownerEmail).toBe('ops@example.org');
+  });
+
+  it('refuses a root owner who is an active teammate in the home org', async () => {
+    h.state = migratedState({
+      users: new Map([
+        ['u-ph', { email: PLACEHOLDER_OWNER_EMAIL, subject: null }],
+        [
+          'u-coord',
+          { email: 'ops@example.org', subject: null, coordinator: true, inHomeOrg: true },
+        ],
+      ]),
+    });
+    const state = await reconcileRootOrganisations(config());
+    expect(state?.changed.rootOwner).toBe(false);
+    expect(state?.root.ownerEmail).toBe(PLACEHOLDER_OWNER_EMAIL);
+  });
+
+  it('keeps the network admin org with the current root owner when the configured one is refused', async () => {
+    h.state = migratedState({
+      users: new Map([
+        ['u-ph', { email: PLACEHOLDER_OWNER_EMAIL, subject: null }],
+        ['u-coord', { email: 'ops@example.org', subject: null, coordinator: true }],
+      ]),
+    });
+    h.state.orgs.push({
+      id: 'nao-1',
+      type: 'aggregator',
+      slug: 'network-admin',
+      name: 'Network Admin Organisation',
+      legalName: null,
+      kcGroupId: null,
+      owner: 'u-ph',
+    });
+    const state = await reconcileRootOrganisations(config());
+    expect(state?.changed.rootOwner).toBe(false);
+    expect(h.state.orgs.find((o) => o.slug === 'network-admin')?.owner).toBe('u-ph');
   });
 
   it('returns null when the Default org is missing', async () => {

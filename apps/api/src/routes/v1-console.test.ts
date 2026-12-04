@@ -18,6 +18,7 @@ import {
   OrganisationStoreFake,
   buildOrganisation,
   buildDefaultOrg,
+  buildNetworkAdminOrg,
   _setOrganisationStore,
 } from '../services/organisation-store/index.js';
 import type { Organisation } from '../services/organisation-store/index.js';
@@ -55,6 +56,9 @@ const cursorOf = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64
 
 const ROOT = '00000000-0000-4000-8000-000000000001';
 const DEFAULT = buildDefaultOrg().id;
+/** The network admin's home org, seeded only by the tests that use it. */
+const networkAdminOrg = () =>
+  buildNetworkAdminOrg({ parentId: ROOT, ownerUserId: NA, ownerEmail: 'na@net.org' });
 const ORG_A = '00000000-0000-4000-8000-00000000000a';
 const ORG_B = '00000000-0000-4000-8000-00000000000b';
 const ORG_P = '00000000-0000-4000-8000-00000000000c';
@@ -664,6 +668,142 @@ describe('console routes /v1/user, /v1/org', () => {
     });
   });
 
+  describe('POST /v1/org/home/setup', () => {
+    const consent = {
+      value: true,
+      given_at: '2026-11-19T00:00:00.000Z',
+      valid_till: '2099-01-01T00:00:00.000Z',
+    };
+    const form = (over: object = {}) => ({
+      display_name: 'Network Team',
+      state: 'Karnataka',
+      owner: { name: 'Nia Admin', phone: '+919000000177' },
+      consent,
+      team_consent: consent,
+      serves: ['seeker', 'provider'],
+      ...over,
+    });
+    const setup = (who: keyof typeof TOKENS, body: object = form()) =>
+      post('/v1/org/home/setup', who, body);
+    const codeOf = (res: { json: () => unknown }) =>
+      (res.json() as { error: { code: string } }).error.code;
+
+    beforeEach(() => _setConsentLedger(new ConsentLedgerFake()));
+    afterEach(() => _setConsentLedger(null));
+
+    it("creates the network admin's active home org and its coordinator account", async () => {
+      const res = await setup('na');
+
+      expect(res.statusCode).toBe(201);
+      const body = res.json() as { org_id: string; coordinator_id: string | null };
+      expect(body.coordinator_id).not.toBeNull();
+      const home = await orgs.findNetworkAdminOrg();
+      expect(home.ok && home.value).toMatchObject({
+        id: body.org_id,
+        displayName: 'Network Team',
+        status: 'active',
+        parentId: ROOT,
+        ownerUserId: NA,
+        ownerPhone: '+919000000177',
+        isNetworkAdminOrg: true,
+      });
+      const me = (await get('/v1/user/read/me', 'na')).json() as {
+        own_coordinator_account_id?: string | null;
+        orgs: Array<{ id: string; is_network_admin_org: boolean }>;
+      };
+      expect(me.own_coordinator_account_id).toBe(body.coordinator_id);
+      expect(me.orgs.find((o) => o.id === body.org_id)?.is_network_admin_org).toBe(true);
+      const account = await coordinators.findById(body.coordinator_id ?? '');
+      expect(account.ok && account.value).toMatchObject({
+        status: 'active',
+        parentOrgId: body.org_id,
+        serves: ['seeker', 'provider'],
+      });
+    });
+
+    it('answers 409 HOME_ORG_EXISTS to a second setup', async () => {
+      expect((await setup('na')).statusCode).toBe(201);
+      const again = await setup('na', form({ display_name: 'Another Team' }));
+      expect(again.statusCode).toBe(409);
+      expect(codeOf(again)).toBe('HOME_ORG_EXISTS');
+    });
+
+    it('is the network admin’s alone', async () => {
+      const res = await setup('a');
+      expect(res.statusCode).toBe(403);
+      const home = await orgs.findNetworkAdminOrg();
+      expect(home.ok && home.value).toBeNull();
+    });
+
+    it('answers 409 PHONE_EXISTS for a phone another person holds, creating nothing', async () => {
+      await setOrg(ORG_A, { ownerPhone: '+919000000188' });
+      const res = await setup('na', form({ owner: { name: 'Nia', phone: '+919000000188' } }));
+      expect(res.statusCode).toBe(409);
+      expect(codeOf(res)).toBe('PHONE_EXISTS');
+      const home = await orgs.findNetworkAdminOrg();
+      expect(home.ok && home.value).toBeNull();
+    });
+
+    it("leaves the network admin's phone unchanged when setup fails", async () => {
+      const r = await orgs.findRoot();
+      if (!r.ok || !r.value) throw new Error('seed');
+      await setOrg(ORG_A, { displayName: 'Taken Name' });
+      const before = r.value.ownerPhone;
+      const res = await setup('na', form({ display_name: 'Taken Name' }));
+      expect(res.statusCode).toBe(409);
+      const after = await orgs.findRoot();
+      expect(after.ok && after.value?.ownerPhone).toBe(before);
+      const home = await orgs.findNetworkAdminOrg();
+      expect(home.ok && home.value).toBeNull();
+    });
+
+    it('answers CONFLICT with reason contact_shared when the phone cannot be saved, removing the org', async () => {
+      const r = await orgs.findRoot();
+      if (!r.ok || !r.value) throw new Error('seed');
+      orgs.markCoordinator(r.value.contactId);
+      const res = await setup('na');
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({
+        error: { code: 'CONFLICT', fields: { reason: 'contact_shared' } },
+      });
+      const home = await orgs.findNetworkAdminOrg();
+      expect(home.ok && home.value).toBeNull();
+    });
+
+    it('replaces an abandoned pending home org, but not one still being set up', async () => {
+      const stale = networkAdminOrg();
+      orgs.seed([{ ...stale, status: 'pending', createdAt: new Date(Date.now() - 5 * 60_000) }]);
+      const res = await setup('na');
+      expect(res.statusCode).toBe(201);
+      const home = await orgs.findNetworkAdminOrg();
+      expect(home.ok && home.value?.status).toBe('active');
+      expect(home.ok && home.value?.id).not.toBe(stale.id);
+    });
+
+    it('answers 409 while another setup is still running', async () => {
+      orgs.seed([{ ...networkAdminOrg(), status: 'pending', createdAt: new Date() }]);
+      const res = await setup('na');
+      expect(res.statusCode).toBe(409);
+      expect(codeOf(res)).toBe('HOME_ORG_EXISTS');
+    });
+
+    it('keeps the org when the coordinator account cannot be added; self-add finishes it', async () => {
+      const res = await setup('na', form({ serves: ['not-a-domain'] }));
+      expect(res.statusCode).toBe(201);
+      const body = res.json() as { org_id: string; coordinator_id: string | null };
+      expect(body.coordinator_id).toBeNull();
+      const home = await orgs.findNetworkAdminOrg();
+      expect(home.ok && home.value?.status).toBe('active');
+      _setConsentLedger(new ConsentLedgerFake());
+      const added = await post('/v1/user/self/add', 'na', {
+        org_id: body.org_id,
+        serves: ['seeker'],
+        consent,
+      });
+      expect(added.statusCode).toBe(201);
+    });
+  });
+
   describe('POST /v1/user/self/add', () => {
     const OWNER_PHONE = '+919000000199';
     const consent = {
@@ -857,6 +997,26 @@ describe('console routes /v1/user, /v1/org', () => {
     it('answers 404 for an org out of reach', async () => {
       const res = await post('/v1/user/invite', 'a', {
         org_id: ORG_B,
+        recipients: [{ email: 'new@x.org' }],
+      });
+      expect(res.statusCode).toBe(404);
+    });
+
+    it('lets the network admin invite coordinators into the network admin org', async () => {
+      orgs.seed([networkAdminOrg()]);
+      const res = await post('/v1/user/invite', 'na', {
+        org_id: networkAdminOrg().id,
+        recipients: [{ email: 'new@x.org' }],
+      });
+      expect(res.statusCode).toBe(200);
+      expect((res.json() as { sent: number }).sent).toBe(1);
+      expect(mailer.outbox.at(-1)?.html).toContain('/register/coordinator?invite=');
+    });
+
+    it('answers 404 to another owner inviting into the network admin org', async () => {
+      orgs.seed([networkAdminOrg()]);
+      const res = await post('/v1/user/invite', 'a', {
+        org_id: networkAdminOrg().id,
         recipients: [{ email: 'new@x.org' }],
       });
       expect(res.statusCode).toBe(404);

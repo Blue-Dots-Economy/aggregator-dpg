@@ -775,6 +775,12 @@ describe('aggregator-orgs routes', () => {
       async findDefault(): Promise<OrgStoreResult<Organisation | null>> {
         return { ok: true, value: null };
       }
+      async findNetworkAdminOrg(): Promise<OrgStoreResult<Organisation | null>> {
+        return { ok: true, value: null };
+      }
+      async setOwnerPhone(): Promise<OrgStoreResult<void>> {
+        return { ok: true, value: undefined };
+      }
       async findRoot(): Promise<OrgStoreResult<Organisation | null>> {
         return {
           ok: true,

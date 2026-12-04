@@ -54,13 +54,13 @@ import { treeRules } from '../services/known-as.js';
  * The parent is the inviting org, never the body.
  */
 /** A consent block as the registration form sends it; the server stamps the dates. */
-const RegistrationConsentBodySchema = z.object({
+export const RegistrationConsentBodySchema = z.object({
   value: z.literal(true),
   given_at: z.string(),
   valid_till: z.string(),
 });
 
-const OrgInviteAcceptBodySchema = z
+export const OrgInviteAcceptBodySchema = z
   .object({
     invite: z.string().min(1).max(4096),
     display_name: z.string().min(1).max(200),
@@ -322,7 +322,7 @@ async function findOwnerContactClash(
  * @param groupId - Its Keycloak group id, or `null` when none was created.
  * @param log - Request logger.
  */
-async function discardHalfCreatedOrg(
+export async function discardHalfCreatedOrg(
   orgId: string,
   groupId: string | null,
   log: FastifyBaseLogger,
@@ -350,7 +350,7 @@ async function discardHalfCreatedOrg(
   }
 }
 
-type OrgForm = z.infer<typeof OrgInviteAcceptBodySchema>;
+export type OrgForm = z.infer<typeof OrgInviteAcceptBodySchema>;
 type RequestLog = ReturnType<FastifyRequest['log']['child']>;
 
 /**
@@ -359,7 +359,7 @@ type RequestLog = ReturnType<FastifyRequest['log']['child']>;
  * @returns The schema-checked field values and the E.164 phone.
  * @throws {HttpError} SCHEMA_VALIDATION or INVALID_PHONE.
  */
-async function checkOrgSubmission(
+export async function checkOrgSubmission(
   body: OrgForm,
 ): Promise<{ schemaValues: Record<string, unknown>; phoneE164: string }> {
   // The phone is cleaned first, so the schema checks the E.164 form, not the typed one.
@@ -386,19 +386,23 @@ async function checkOrgSubmission(
 }
 
 /**
- * Inserts a pending org and its consent row in one transaction, retrying on a slug collision.
+ * Inserts a pending org and its consent row in one transaction, retrying on a
+ * slug collision. A fixed `slug` is used as given and never retried.
  *
  * @throws {HttpError} ORG_NAME_TAKEN, ORG_SLUG_TAKEN, a tree limit, USER_EXISTS, PHONE_EXISTS, CONSENT_WRITE_FAILED or DB_UNAVAILABLE.
  */
-async function createOrgRecord(
+export async function createOrgRecord(
   orgStore: ReturnType<typeof getOrganisationStore>,
   body: OrgForm,
   input: {
-    phoneE164: string;
+    /** The owner's phone; `null` keeps an existing owner contact that has none. */
+    phoneE164: string | null;
     ownerEmail: string;
     schemaValues: Record<string, unknown>;
     parentId: string | undefined;
     log: RequestLog;
+    /** A fixed slug (the network admin's home org); generated from the name when absent. */
+    slug?: string;
   },
 ): Promise<{ org: Organisation; slug: string }> {
   const orgProfileRef = resolveProfileRef('org-registration.v1.json');
@@ -421,7 +425,7 @@ async function createOrgRecord(
   }
   const recordConsent = await orgConsentWriter({ consent: orgConsent, log: input.log });
   const rules = treeRules((await getNetworkConfig()).aggregator.organisation);
-  let slug = slugFromName(body.display_name);
+  let slug = input.slug ?? slugFromName(body.display_name);
   const createOnce = (s: string) =>
     orgStore.create(
       {
@@ -441,7 +445,7 @@ async function createOrgRecord(
     );
   const createWithRetry = async (attempt: number): ReturnType<typeof createOnce> => {
     const result = await createOnce(slug);
-    if (result.ok || result.error.code !== 'DUPLICATE_SLUG') return result;
+    if (result.ok || result.error.code !== 'DUPLICATE_SLUG' || input.slug) return result;
     if (attempt + 1 >= ORG_SLUG_RETRIES) return result;
     slug = slugFromName(body.display_name);
     return createWithRetry(attempt + 1);
@@ -459,7 +463,7 @@ async function createOrgRecord(
 function throwOrgCreateError(
   error: OrgStoreError,
   body: OrgForm,
-  input: { phoneE164: string; parentId: string | undefined; slug: string },
+  input: { phoneE164: string | null; parentId: string | undefined; slug: string },
 ): never {
   switch (error.code) {
     case 'DUPLICATE_NAME':

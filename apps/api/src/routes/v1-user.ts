@@ -57,9 +57,8 @@ import {
 import { mintInviteBatch } from '../services/invites/mint.js';
 import { searchOpenInvites } from './invite-shared.js';
 import { activateInvitedAccount } from '../services/invites/activate.js';
-import { ownerSelfAdd, type SelfAddError } from '../services/registration/owner-self-add.js';
+import { ownerSelfAdd } from '../services/registration/owner-self-add.js';
 import { stampConsent } from '../services/registration-consent.js';
-import type { ErrorCode } from '../errors/codes.js';
 import { authenticateAny } from '../services/auth/access-token.js';
 import { getRegistrationInvitesStore } from '../services/registration-invites-store/index.js';
 import { getSignalStackWriter } from '../services/signalstack.js';
@@ -76,6 +75,7 @@ import {
   guardWriteRate,
   notifyOwnerOfAdminAction,
   ownerContact,
+  selfAddHttpError,
   toWireUser,
 } from './console-shared.js';
 import {
@@ -148,16 +148,6 @@ async function coordinatorLoginForWrite(
   }
   return findCoordinatorLogin(userId, log);
 }
-
-/** HTTP error of each self-add refusal. */
-const SELF_ADD_ERRORS: Record<SelfAddError['code'], ErrorCode> = {
-  NOT_ORG_OWNER: 'NOT_ORG_OWNER',
-  ORG_NOT_ELIGIBLE: 'ORG_NOT_ELIGIBLE',
-  ALREADY_COORDINATOR: 'ALREADY_COORDINATOR',
-  NO_PROFILE_TYPES: 'SCHEMA_VALIDATION',
-  OWNER_PHONE_REQUIRED: 'OWNER_PHONE_REQUIRED',
-  UNAVAILABLE: 'SELF_ADD_UNAVAILABLE',
-};
 
 /**
  * Writes a coordinator's profile types to its multivalued `aggregator_type`
@@ -519,6 +509,7 @@ async function meOf(
     org_type: o.orgType,
     role: o.relation,
     is_default: found.isDefault,
+    is_network_admin_org: found.isNetworkAdminOrg,
     capabilities: capabilitiesByOrg ? (capabilitiesByOrg.get(o.id) ?? []) : null,
   }));
   // An admin's own contact is its orgs' owner contact (one person).
@@ -790,7 +781,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: 'Add the signed-in owner to the team of an organisation they own',
         description:
-          "Creates the owner's own coordinator account in `org_id` on the owner's contact and sign-in, and approves it at once. `serves` lists one or more network domain ids. `consent` is the coordinator Terms and Privacy consent, the same block as `POST /v1/user/invite/accept`; it is recorded in the consent ledger with the account. The owner's Keycloak user is not changed. Refused for the Default org, an org that is not active, an org the caller does not own, and any owner of the network root. One coordinator account per person: a second self-add answers 409, except that a deactivated account in the same org is reactivated, and so is the pending account an `auto` instance created at registration. 403 SELF_ADD_DISABLED when `OWNER_SELF_ADD_MODE` is `off`.",
+          "Creates the owner's own coordinator account in `org_id` on the owner's contact and sign-in, and approves it at once. `serves` lists one or more network domain ids. `consent` is the coordinator Terms and Privacy consent, the same block as `POST /v1/user/invite/accept`; it is recorded in the consent ledger with the account. The owner's Keycloak user is not changed. Refused for the Default org, an org that is not active and an org the caller does not own; the network admin (the root's owner) may add itself only to its home org. One coordinator account per person: a second self-add answers 409, except that a deactivated account in the same org is reactivated, and so is the pending account an `auto` instance created at registration. 403 SELF_ADD_DISABLED when `OWNER_SELF_ADD_MODE` is `off`.",
         body: SelfAddRequestSchema,
         response: { 201: UserSchema, ...errorResponses(400, 401, 403, 409, 429, 503) },
       },
@@ -814,14 +805,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         req.id,
       );
       if (!added.success) {
-        throw httpError(SELF_ADD_ERRORS[added.error.code], {
-          ...(added.error.code === 'NO_PROFILE_TYPES'
-            ? {
-                detail: 'serves lists a domain this network does not have.',
-                fields: { field: 'serves' },
-              }
-            : {}),
-        });
+        throw selfAddHttpError(added.error.code);
       }
       const row = added.value;
       return reply

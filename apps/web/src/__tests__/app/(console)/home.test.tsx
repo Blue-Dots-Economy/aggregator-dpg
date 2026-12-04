@@ -62,6 +62,7 @@ const row = (id: string, name: string, over: Partial<Row> = {}): Row => ({
   org_type: 'aggregator',
   status: 'active',
   is_default: false,
+  is_network_admin_org: false,
   url: null,
   locations: [],
   legal_name: null,
@@ -86,6 +87,7 @@ const meOrg = (id: string, name: string, over: Partial<MeOrg> = {}): MeOrg => ({
   org_type: 'aggregator',
   role: 'owner',
   is_default: false,
+  is_network_admin_org: false,
   capabilities: ['org.manage'],
   ...over,
 });

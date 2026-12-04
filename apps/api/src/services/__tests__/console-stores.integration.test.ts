@@ -17,7 +17,8 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import { _setDbClients, closeDb, getPool } from '../../db/client.js';
+import { _setDbClients, closeDb, getDb, getPool } from '../../db/client.js';
+import { reconcileRootOrganisations } from '../organisation-root.js';
 import { PostgresUserStore, buildCreateCoordinatorInput } from '../user-store/index.js';
 import { PostgresOrganisationStore } from '../organisation-store/index.js';
 import { permissiveTreeRules } from '../organisation-store/testing.js';
@@ -275,6 +276,112 @@ suite('console store methods (Postgres)', () => {
       expect(r.ok && r.value).toBe('deleted');
       const gone = await orgs.findById(ids.orgP);
       expect(gone.ok && gone.value).toBeNull();
+    });
+  });
+
+  describe('setOwnerPhone', () => {
+    it("sets the phone on the owner's contact, refusing another person's phone", async () => {
+      const made = await orgs.create(
+        {
+          slug: 'phoneless-org',
+          displayName: 'Phoneless',
+          ownerEmail: 'phoneless@x.test',
+          ownerPhone: null,
+          recordConsent: NO_CONSENT_WRITE,
+        },
+        permissiveTreeRules(),
+      );
+      if (!made.ok) throw new Error(`seed failed: ${made.error.code}`);
+      const owner = made.value.ownerUserId;
+
+      expect(await orgs.setOwnerPhone(owner, '+919100000999')).toEqual({
+        ok: true,
+        value: undefined,
+      });
+      const after = await orgs.findById(made.value.id);
+      expect(after.ok && after.value?.ownerPhone).toBe('+919100000999');
+      expect(after.ok && after.value?.ownerUserId).toBe(owner);
+      // Setting the same phone again is a no-op.
+      expect((await orgs.setOwnerPhone(owner, '+919100000999')).ok).toBe(true);
+
+      const a = await orgs.findById(ids.orgA);
+      if (!a.ok || !a.value?.ownerPhone) throw new Error('read failed');
+      const taken = await orgs.setOwnerPhone(owner, a.value.ownerPhone);
+      expect(!taken.ok && taken.error.code).toBe('DUPLICATE_PHONE');
+      expect(
+        !(await orgs.setOwnerPhone('00000000-0000-4000-8000-00000000dead', '+919100000998')).ok,
+      ).toBe(true);
+    });
+  });
+
+  describe('root handover of the home org', () => {
+    const cfg = (nfOwnerEmail: string) => ({
+      nfSlug: null,
+      nfName: null,
+      nfLegalName: null,
+      nfOwnerEmail,
+      defaultOwnerEmail: null,
+    });
+
+    it("moves the home org to the new root owner and deactivates the old owner's account there", async () => {
+      const first = await reconcileRootOrganisations(cfg('na1@x.test'), getDb());
+      if (!first) throw new Error('no root');
+      const na1 = first.root.ownerUserId;
+      expect((await orgs.setOwnerPhone(na1, '+919100000881')).ok).toBe(true);
+      const home = await orgs.create(
+        {
+          slug: 'network-admin',
+          displayName: 'Network Team',
+          ownerEmail: 'na1@x.test',
+          ownerPhone: '+919100000881',
+          recordConsent: NO_CONSENT_WRITE,
+        },
+        permissiveTreeRules(),
+      );
+      if (!home.ok) throw new Error(`home org seed failed: ${home.error.code}`);
+      expect(home.value).toMatchObject({ ownerUserId: na1, isNetworkAdminOrg: true });
+      const own = await coordinators.create(
+        buildCreateCoordinatorInput({
+          orgSlug: 'network-team-na1',
+          name: 'Network Team',
+          type: 'seeker',
+          orgId: home.value.id,
+          contact: { name: 'NA1', email: 'na1@x.test', phone: '+919100000881' },
+        }),
+      );
+      if (!own.ok) throw new Error(`coordinator seed failed: ${own.error.code}`);
+
+      const handed = await reconcileRootOrganisations(cfg('na2@x.test'), getDb());
+      expect(handed?.deactivatedCoordinators).toEqual([own.value.id]);
+      expect(handed?.networkAdminOrg?.ownerUserId).toBe(handed?.root.ownerUserId);
+      expect(handed?.networkAdminOrg?.ownerEmail).toBe('na2@x.test');
+      const old = await coordinators.findById(own.value.id);
+      expect(old.ok && old.value?.status).toBe('inactive');
+
+      const again = await reconcileRootOrganisations(cfg('na2@x.test'), getDb());
+      expect(again?.deactivatedCoordinators).toEqual([]);
+
+      // The former network admin can be named again: its deactivated account in
+      // the home org does not count as being a coordinator.
+      const back = await reconcileRootOrganisations(cfg('na1@x.test'), getDb());
+      expect(back?.changed.rootOwner).toBe(true);
+      expect(back?.root.ownerEmail).toBe('na1@x.test');
+      expect(back?.networkAdminOrg?.ownerEmail).toBe('na1@x.test');
+
+      // An active teammate in the home org is still refused as root owner.
+      const mate = await coordinators.create(
+        buildCreateCoordinatorInput({
+          orgSlug: 'network-team-mate',
+          name: 'Teammate',
+          type: 'seeker',
+          orgId: home.value.id,
+          contact: { name: 'Mate', email: 'mate@x.test', phone: '+919100000882' },
+        }),
+      );
+      if (!mate.ok) throw new Error(`teammate seed failed: ${mate.error.code}`);
+      const refused = await reconcileRootOrganisations(cfg('mate@x.test'), getDb());
+      expect(refused?.changed.rootOwner).toBe(false);
+      expect(refused?.root.ownerEmail).toBe('na1@x.test');
     });
   });
 });

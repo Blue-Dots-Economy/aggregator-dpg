@@ -16,6 +16,8 @@ export interface TreeNode {
   status: string;
   isRoot: boolean;
   isDefault: boolean;
+  /** The network admin's home org, which stays directly under the root. */
+  isNetworkAdminOrg: boolean;
 }
 
 /** A tree snapshot indexed by id and by parent. */
@@ -147,7 +149,7 @@ export function moveRefusal(
 ): TreeRefusal | null {
   const org = tree.byId.get(id);
   if (!org) return 'NOT_FOUND';
-  if (org.isRoot || !counts(org)) return 'NOT_MOVABLE';
+  if (org.isRoot || org.isNetworkAdminOrg || !counts(org)) return 'NOT_MOVABLE';
   if (org.parentId === parentId) return null;
   const parent = tree.byId.get(parentId);
   if (!parent || !canParent(parent)) return 'INVALID_PARENT';
