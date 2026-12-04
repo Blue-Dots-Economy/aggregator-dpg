@@ -5,14 +5,18 @@
  * @module apps/web/components/forms/custom-widgets/MapplsAttribution
  */
 
-/** Mappls attribution: the last item of the suggestion list on a Mappls deployment. */
+/**
+ * Mappls attribution, shown under the suggestion list on a Mappls deployment.
+ * It sits outside the scrolling listbox so it is always visible and the list
+ * holds only options.
+ */
 export function MapplsAttribution() {
   return (
-    <li
+    <div
       data-testid="map-attribution"
-      className="px-2 py-1 text-right text-[11px] text-(--bd-muted)"
+      className="border-t border-(--bd-border) px-2 py-1 text-right text-[11px] text-(--bd-muted)"
     >
       Powered by MapmyIndia
-    </li>
+    </div>
   );
 }

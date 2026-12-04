@@ -139,35 +139,33 @@ function RowCombobox({
         onBlur={onBlurClose}
       />
       {open && suggestions.length > 0 && (
-        <ul
-          id={listboxId}
-          role="listbox"
-          className="absolute z-50 mt-1 max-h-[280px] w-full overflow-y-auto rounded-[10px] border border-(--bd-border) bg-(--bd-card) p-1 shadow-lg"
-        >
-          {withStableKeys(suggestions, geoSuggestionKey).map(({ item: s, key }, si) => (
-            <li
-              key={key}
-              id={optionId(si)}
-              role="option"
-              aria-selected={si === activeIndex}
-              className={cn(
-                'cursor-pointer rounded-[8px] px-2 py-2 text-[14px] transition-colors',
-                si === activeIndex
-                  ? 'bg-(--bd-primary-50) text-(--bd-primary-600)'
-                  : 'hover:bg-(--bd-primary-50)',
-              )}
-              // onMouseDown runs before the input's blur; preventDefault keeps focus.
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onChoose(s);
-              }}
-              onMouseEnter={() => setActiveIndex(si)}
-            >
-              {s.label}
-            </li>
-          ))}
+        <div className="absolute z-50 mt-1 w-full rounded-[10px] border border-(--bd-border) bg-(--bd-card) shadow-lg">
+          <ul id={listboxId} role="listbox" className="max-h-[280px] overflow-y-auto p-1">
+            {withStableKeys(suggestions, geoSuggestionKey).map(({ item: s, key }, si) => (
+              <li
+                key={key}
+                id={optionId(si)}
+                role="option"
+                aria-selected={si === activeIndex}
+                className={cn(
+                  'cursor-pointer rounded-[8px] px-2 py-2 text-[14px] transition-colors',
+                  si === activeIndex
+                    ? 'bg-(--bd-primary-50) text-(--bd-primary-600)'
+                    : 'hover:bg-(--bd-primary-50)',
+                )}
+                // onMouseDown runs before the input's blur; preventDefault keeps focus.
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onChoose(s);
+                }}
+                onMouseEnter={() => setActiveIndex(si)}
+              >
+                {s.label}
+              </li>
+            ))}
+          </ul>
           {mappls && <MapplsAttribution />}
-        </ul>
+        </div>
       )}
     </div>
   );

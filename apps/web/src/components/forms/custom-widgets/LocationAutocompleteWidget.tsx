@@ -222,40 +222,40 @@ export function LocationAutocompleteWidget({
         }}
       />
       {open && suggestions.length > 0 && (
-        <ul
-          id={listboxId}
-          role="listbox"
+        <div
           className={cn(
-            'absolute left-0 z-50 max-h-[280px] w-full overflow-y-auto rounded-[10px] border border-(--bd-border) bg-(--bd-card) p-1 shadow-lg',
+            'absolute left-0 z-50 w-full rounded-[10px] border border-(--bd-border) bg-(--bd-card) shadow-lg',
             dropUp ? 'bottom-full mb-1' : 'top-full mt-1',
           )}
         >
-          {withStableKeys(suggestions, geoSuggestionKey).map(({ item: s, key }, i) => (
-            // `role="option"` so `aria-activedescendant` can point at it.
-            <li
-              key={key}
-              id={optionId(i)}
-              role="option"
-              aria-selected={i === activeIndex}
-              className={cn(
-                'cursor-pointer rounded-[8px] px-2 py-2 text-[14px] transition-colors',
-                i === activeIndex
-                  ? 'bg-(--bd-primary-50) text-(--bd-primary-600)'
-                  : 'hover:bg-(--bd-primary-50)',
-              )}
-              // onMouseDown runs before the input's blur; preventDefault keeps focus.
-              onMouseDown={(e) => {
-                e.preventDefault();
-                choose(s);
-              }}
-              // Hover moves the keyboard highlight too.
-              onMouseEnter={() => setActiveIndex(i)}
-            >
-              {s.label}
-            </li>
-          ))}
+          <ul id={listboxId} role="listbox" className="max-h-[280px] overflow-y-auto p-1">
+            {withStableKeys(suggestions, geoSuggestionKey).map(({ item: s, key }, i) => (
+              // `role="option"` so `aria-activedescendant` can point at it.
+              <li
+                key={key}
+                id={optionId(i)}
+                role="option"
+                aria-selected={i === activeIndex}
+                className={cn(
+                  'cursor-pointer rounded-[8px] px-2 py-2 text-[14px] transition-colors',
+                  i === activeIndex
+                    ? 'bg-(--bd-primary-50) text-(--bd-primary-600)'
+                    : 'hover:bg-(--bd-primary-50)',
+                )}
+                // onMouseDown runs before the input's blur; preventDefault keeps focus.
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  choose(s);
+                }}
+                // Hover moves the keyboard highlight too.
+                onMouseEnter={() => setActiveIndex(i)}
+              >
+                {s.label}
+              </li>
+            ))}
+          </ul>
           {config.geoSearch === 'mappls' && <MapplsAttribution />}
-        </ul>
+        </div>
       )}
     </div>
   );
