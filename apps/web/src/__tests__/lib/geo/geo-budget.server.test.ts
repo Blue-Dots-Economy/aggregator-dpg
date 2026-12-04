@@ -1,8 +1,13 @@
 /**
  * Unit tests for the place search per-IP limit and daily cap (#1232).
  */
-import { describe, it, expect } from 'vitest';
-import { admitGeoCall, type CounterStore } from '@/lib/geo/geo-budget.server';
+import { describe, it, expect, vi } from 'vitest';
+import {
+  _resetGeoBudgetWarning,
+  admitGeoCall,
+  type CounterStore,
+} from '@/lib/geo/geo-budget.server';
+import { logger } from '@/lib/logger';
 
 /** In-memory stand-in for the Redis counters. */
 class CounterFake implements CounterStore {
@@ -42,10 +47,19 @@ describe('admitGeoCall', () => {
     expect(await admitGeoCall(store, 'b', limits, NOW)).toBe('cap_reached');
   });
 
-  it('puts callers without a trusted IP in one shared bucket', async () => {
+  it('skips the per-IP limit without a trusted IP, warning once, but keeps the daily cap', async () => {
+    _resetGeoBudgetWarning();
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
     const store = new CounterFake();
-    await admitGeoCall(store, undefined, { perMinute: 5, dailyCap: 5 }, NOW);
-    expect([...store.counts.keys()].some((k) => k.startsWith('geo:rl:unknown:'))).toBe(true);
+    const limits = { perMinute: 1, dailyCap: 3 };
+
+    expect(await admitGeoCall(store, undefined, limits, NOW)).toBe('ok');
+    expect(await admitGeoCall(store, undefined, limits, NOW)).toBe('ok');
+    expect(await admitGeoCall(store, undefined, limits, NOW)).toBe('ok');
+    expect(await admitGeoCall(store, undefined, limits, NOW)).toBe('cap_reached');
+    expect([...store.counts.keys()].some((k) => k.startsWith('geo:rl:'))).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
   it('lets the call through when Redis fails', async () => {

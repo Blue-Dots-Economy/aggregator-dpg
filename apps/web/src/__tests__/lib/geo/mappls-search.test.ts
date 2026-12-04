@@ -29,7 +29,7 @@ let added: HTMLScriptElement[] = [];
 /** A plugin `search` stand-in that answers each query through `answer`. */
 function searchStub(answer: (query: string, cb: Callback) => void) {
   const calls: Array<{ query: string; options: unknown }> = [];
-  const search = function (this: unknown, query: string, options: unknown, cb: Callback) {
+  const search = (query: string, options: unknown, cb: Callback) => {
     calls.push({ query, options });
     answer(query, cb);
   };

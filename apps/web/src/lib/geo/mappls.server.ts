@@ -27,24 +27,42 @@ function toNumber(v: unknown): number | undefined {
   return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
 }
 
+/** Retries after a network error or 5xx, besides the first attempt. */
+const MAX_RETRIES = 1;
+
 /**
- * Calls Mappls with a deadline, retrying once after a network error or 5xx.
+ * Calls Mappls with a deadline, retrying after a network error or 5xx.
  *
- * @throws {UpstreamError} `UPSTREAM_TIMEOUT` past the deadline, or the network error after the retry.
+ * @param retriesLeft - Retries still allowed.
+ * @throws {UpstreamError} `UPSTREAM_TIMEOUT` past the deadline, or the network error once retries run out.
  */
-async function callMappls(url: URL, timeoutMs: number): Promise<Response> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
-      if (res.status < 500 || attempt > 0) return res;
-    } catch (err) {
-      if ((err instanceof Error || err instanceof DOMException) && err.name === 'TimeoutError') {
-        throw new UpstreamError('mappls timed out', { code: 'UPSTREAM_TIMEOUT', cause: err });
-      }
-      if (attempt > 0) throw new UpstreamError('mappls unreachable', { cause: err });
+async function callMappls(
+  url: URL,
+  timeoutMs: number,
+  retriesLeft: number = MAX_RETRIES,
+): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
+  } catch (err) {
+    if ((err instanceof Error || err instanceof DOMException) && err.name === 'TimeoutError') {
+      throw new UpstreamError('mappls timed out', { code: 'UPSTREAM_TIMEOUT', cause: err });
     }
-    await new Promise((r) => setTimeout(r, RETRY_BACKOFF_MS));
+    if (retriesLeft <= 0) throw new UpstreamError('mappls unreachable', { cause: err });
+    return retryAfterBackoff(url, timeoutMs, retriesLeft);
   }
+  if (res.status >= 500 && retriesLeft > 0) return retryAfterBackoff(url, timeoutMs, retriesLeft);
+  return res;
+}
+
+/** Waits the backoff, then makes the next attempt. */
+async function retryAfterBackoff(
+  url: URL,
+  timeoutMs: number,
+  retriesLeft: number,
+): Promise<Response> {
+  await new Promise((r) => setTimeout(r, RETRY_BACKOFF_MS));
+  return callMappls(url, timeoutMs, retriesLeft - 1);
 }
 
 /**

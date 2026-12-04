@@ -14,5 +14,6 @@ import type { GeoSuggestion } from '@/lib/geo/types';
  * @returns The base key to pass to `withStableKeys`.
  */
 export function geoSuggestionKey(suggestion: GeoSuggestion): string {
-  return `${suggestion.ref ?? `${suggestion.lat},${suggestion.lng}`},${suggestion.label}`;
+  const place = suggestion.ref ?? `${suggestion.lat},${suggestion.lng}`;
+  return `${place},${suggestion.label}`;
 }
