@@ -23,6 +23,8 @@ export interface GeoProviderConfig {
   geoSearch?: 'mappls';
   /** Mappls web (browser) key for the search plugin. */
   mapplsWebKey?: string;
+  /** Deadline for loading the Mappls plugin plus one search; absent means the default. */
+  mapplsSearchTimeoutMs?: number;
   googleMapsApiKey?: string;
   photonUrl?: string;
   /** ISO 3166-1 alpha-2 country that suggestions are restricted to. */
@@ -33,7 +35,9 @@ const cache = new Map<string, GeoProvider>();
 
 /** The uncached provider the configuration selects. */
 function createBaseProvider(config: GeoProviderConfig): GeoProvider {
-  if (config.geoSearch === 'mappls') return createMapplsPlaceSearch(config.mapplsWebKey);
+  if (config.geoSearch === 'mappls') {
+    return createMapplsPlaceSearch(config.mapplsWebKey, config.mapplsSearchTimeoutMs);
+  }
   if (config.googleMapsApiKey) {
     return createGooglePlacesProvider(config.googleMapsApiKey, config.country);
   }
@@ -50,7 +54,7 @@ function createBaseProvider(config: GeoProviderConfig): GeoProvider {
  * @returns A provider whose `suggest` is cached and PII-mask guarded.
  */
 export function getGeoProvider(config: GeoProviderConfig): GeoProvider {
-  const key = `${config.geoSearch ?? ''}|${config.mapplsWebKey ?? ''}|${config.googleMapsApiKey ?? ''}|${config.photonUrl ?? ''}|${config.country ?? ''}`;
+  const key = `${config.geoSearch ?? ''}|${config.mapplsWebKey ?? ''}|${config.mapplsSearchTimeoutMs ?? ''}|${config.googleMapsApiKey ?? ''}|${config.photonUrl ?? ''}|${config.country ?? ''}`;
   const existing = cache.get(key);
   if (existing) return existing;
 

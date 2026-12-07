@@ -237,10 +237,21 @@ describe('GET /api/geo/place', () => {
 
   it('never caches a timeout or a config error', async () => {
     fetchMock.mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'));
+    fetchMock.mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'));
     await place(get('/api/geo/place?ref=ABC123'));
     fetchMock.mockResolvedValueOnce(json(401, {}));
     await place(get('/api/geo/place?ref=ABC123'));
 
+    expect(stored.size).toBe(0);
+  });
+
+  it('answers 503 GEOCODER_UNAVAILABLE for a Mappls 400, and does not cache it', async () => {
+    fetchMock.mockResolvedValue(json(400, { message: 'Invalid eloc' }));
+
+    const res = await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: 'GEOCODER_UNAVAILABLE' });
     expect(stored.size).toBe(0);
   });
 

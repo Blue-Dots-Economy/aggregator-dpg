@@ -8,6 +8,7 @@
  */
 import { ConfigError, UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import { z } from 'zod';
+import { logger } from '../logger';
 import type { LatLng } from './types';
 
 const PLACE_DETAILS_URL = 'https://place.mappls.com/O2O/entity/place-details';
@@ -18,51 +19,54 @@ const ErrorBodySchema = z.object({ error: z.string() });
 /** A Mappls place-details body; only the coordinates are read. */
 const PlaceDetailsSchema = z.object({ latitude: z.unknown(), longitude: z.unknown() });
 
-/** Wait before the one retry of a transient failure. */
-const RETRY_BACKOFF_MS = 250;
-
 /** A number, or a numeric string, as a finite number. */
 function toNumber(v: unknown): number | undefined {
   const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
   return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
 }
 
-/** Retries after a network error or 5xx, besides the first attempt. */
-const MAX_RETRIES = 1;
+/** Calls per lookup, the first included. */
+const MAX_ATTEMPTS = 2;
 
-/**
- * Calls Mappls with a deadline, retrying after a network error or 5xx.
- *
- * @param retriesLeft - Retries still allowed.
- * @throws {UpstreamError} `UPSTREAM_TIMEOUT` past the deadline, or the network error once retries run out.
- */
-async function callMappls(
-  url: URL,
-  timeoutMs: number,
-  retriesLeft: number = MAX_RETRIES,
-): Promise<Response> {
-  let res: Response;
-  try {
-    res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
-  } catch (err) {
-    if ((err instanceof Error || err instanceof DOMException) && err.name === 'TimeoutError') {
-      throw new UpstreamError('mappls timed out', { code: 'UPSTREAM_TIMEOUT', cause: err });
-    }
-    if (retriesLeft <= 0) throw new UpstreamError('mappls unreachable', { cause: err });
-    return retryAfterBackoff(url, timeoutMs, retriesLeft);
-  }
-  if (res.status >= 500 && retriesLeft > 0) return retryAfterBackoff(url, timeoutMs, retriesLeft);
-  return res;
+/** Wait before the first retry; doubles for each later one. */
+const RETRY_BASE_BACKOFF_MS = 250;
+
+/** A rate limit or a server fault, worth another attempt. */
+function isTransientStatus(status: number): boolean {
+  return status === 429 || status >= 500;
 }
 
-/** Waits the backoff, then makes the next attempt. */
-async function retryAfterBackoff(
-  url: URL,
-  timeoutMs: number,
-  retriesLeft: number,
-): Promise<Response> {
-  await new Promise((r) => setTimeout(r, RETRY_BACKOFF_MS));
-  return callMappls(url, timeoutMs, retriesLeft - 1);
+/** A failed fetch as an `UpstreamError`, `UPSTREAM_TIMEOUT` past the deadline. */
+function fetchFailure(err: unknown): UpstreamError {
+  if ((err instanceof Error || err instanceof DOMException) && err.name === 'TimeoutError') {
+    return new UpstreamError('mappls timed out', { code: 'UPSTREAM_TIMEOUT', cause: err });
+  }
+  return new UpstreamError('mappls unreachable', { cause: err });
+}
+
+/**
+ * Calls Mappls with a deadline, retrying a timeout, network error, 429 or 5xx
+ * with exponential backoff.
+ *
+ * @returns The last response; a transient status is returned once attempts run out.
+ * @throws {UpstreamError} `UPSTREAM_TIMEOUT` or the network error once attempts run out.
+ */
+async function callMappls(url: URL, timeoutMs: number): Promise<Response> {
+  for (let attempt = 1; ; attempt += 1) {
+    const last = attempt >= MAX_ATTEMPTS;
+    let failure: string;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
+      if (last || !isTransientStatus(res.status)) return res;
+      failure = `http ${res.status}`;
+    } catch (err) {
+      const upstream = fetchFailure(err);
+      if (last) throw upstream;
+      failure = upstream.message;
+    }
+    logger.warn({ operation: 'mappls.call', status: 'failure', error: failure, attempt });
+    await new Promise((r) => setTimeout(r, RETRY_BASE_BACKOFF_MS * 2 ** (attempt - 1)));
+  }
 }
 
 /**
@@ -110,9 +114,9 @@ export function parseMapplsPlaceDetails(json: unknown): LatLng {
  * @param ref - The suggestion's eLoc.
  * @param apiKey - The Mappls cloud key.
  * @param timeoutMs - Deadline for one call.
- * @returns The point, or null when Mappls does not know the eLoc.
+ * @returns The point, or null when Mappls does not know the eLoc (204 or 404).
  * @throws {ConfigError} The key is refused or returns no coordinates.
- * @throws {UpstreamError} Timeout, network error or an unexpected status.
+ * @throws {UpstreamError} Timeout, network error, or any other status, a non-token 400 included.
  */
 export async function placeWithMappls(
   ref: string,
@@ -123,7 +127,7 @@ export async function placeWithMappls(
   url.searchParams.set('access_token', apiKey);
   const res = await callMappls(url, timeoutMs);
   await assertKeyAccepted(res, 'place details');
-  if (res.status === 204 || res.status === 400 || res.status === 404) return null;
+  if (res.status === 204 || res.status === 404) return null;
   if (!res.ok) throw new UpstreamError(`mappls place details http ${res.status}`);
   return parseMapplsPlaceDetails(await res.json());
 }

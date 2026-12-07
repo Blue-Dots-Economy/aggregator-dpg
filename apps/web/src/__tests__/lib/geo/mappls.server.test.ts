@@ -62,6 +62,20 @@ describe('Mappls calls', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('retries a 429 once and recovers when the retry succeeds', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(429, {}))
+      .mockResolvedValueOnce(json(200, { latitude: 1, longitude: 2 }));
+    expect(await placeWithMappls('ABC123', 'k', 1000)).toEqual({ lat: 1, lng: 2 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a 429 that persists as an upstream error', async () => {
+    fetchMock.mockResolvedValue(json(429, {}));
+    await expect(placeWithMappls('ABC123', 'k', 1000)).rejects.toBeInstanceOf(UpstreamError);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('recovers when the retry of a network error succeeds', async () => {
     fetchMock
       .mockRejectedValueOnce(new TypeError('fetch failed'))
@@ -69,18 +83,32 @@ describe('Mappls calls', () => {
     expect(await placeWithMappls('ABC123', 'k', 1000)).toEqual({ lat: 1, lng: 2 });
   });
 
-  it('reports a timeout as UPSTREAM_TIMEOUT without a retry', async () => {
+  it('retries a timeout once, then reports UPSTREAM_TIMEOUT', async () => {
     fetchMock.mockRejectedValue(new DOMException('timed out', 'TimeoutError'));
     await expect(placeWithMappls('ABC123', 'k', 1000)).rejects.toMatchObject({
       code: 'UPSTREAM_TIMEOUT',
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('reads 204 and a plain 400 from place details as not found', async () => {
+  it('recovers when the retry of a timeout succeeds', async () => {
+    fetchMock
+      .mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'))
+      .mockResolvedValueOnce(json(200, { latitude: 1, longitude: 2 }));
+    expect(await placeWithMappls('ABC123', 'k', 1000)).toEqual({ lat: 1, lng: 2 });
+  });
+
+  it('reads 204 and 404 from place details as not found, without a retry', async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
     expect(await placeWithMappls('ABC123', 'k', 1000)).toBeNull();
-    fetchMock.mockResolvedValueOnce(json(400, { message: 'Invalid eloc' }));
+    fetchMock.mockResolvedValueOnce(json(404, {}));
     expect(await placeWithMappls('ABC123', 'k', 1000)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a non-token 400 as an upstream error, not as not found, without a retry', async () => {
+    fetchMock.mockResolvedValue(json(400, { message: 'Invalid eloc' }));
+    await expect(placeWithMappls('ABC123', 'k', 1000)).rejects.toBeInstanceOf(UpstreamError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

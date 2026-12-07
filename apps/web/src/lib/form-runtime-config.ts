@@ -35,6 +35,11 @@ export interface FormRuntimeConfig {
    */
   mapplsWebKey?: string;
   /**
+   * Deadline in ms for loading the Mappls search plugin plus one search, from
+   * `MAPPLS_SEARCH_TIMEOUT_MS`; set only on a Mappls deployment. Absent means 8000.
+   */
+  mapplsSearchTimeoutMs?: number;
+  /**
    * Google Maps JS API browser key. Absent means Photon is used. Restrict it
    * by HTTP referrer in the Google console.
    */
@@ -126,6 +131,15 @@ export function getFormRuntimeConfig(): FormRuntimeConfig {
   }
   const phoneCountries = phoneCheck.ok ? configured : undefined;
   const mapplsWebKey = mapProvider === 'mappls' ? cleaned(process.env.MAPPLS_WEB_KEY) : undefined;
+  const rawSearchTimeout = cleaned(process.env.MAPPLS_SEARCH_TIMEOUT_MS);
+  const searchTimeout = Number(rawSearchTimeout);
+  const mapplsSearchTimeoutMs =
+    mapProvider === 'mappls' && Number.isInteger(searchTimeout) && searchTimeout > 0
+      ? searchTimeout
+      : undefined;
+  if (mapProvider === 'mappls' && rawSearchTimeout && !mapplsSearchTimeoutMs) {
+    console.error('[formRuntimeConfig] MAPPLS_SEARCH_TIMEOUT_MS ignored: not a positive integer');
+  }
   if (mapProvider === 'mappls' && !mapplsWebKey && !warnedNoMapplsWebKey) {
     warnedNoMapplsWebKey = true;
     console.warn('[formRuntimeConfig] MAP_PROVIDER=mappls but MAPPLS_WEB_KEY is not set');
@@ -133,6 +147,7 @@ export function getFormRuntimeConfig(): FormRuntimeConfig {
   return {
     ...(mapProvider === 'mappls' ? { geoSearch: 'mappls' as const } : {}),
     ...(mapplsWebKey ? { mapplsWebKey } : {}),
+    ...(mapplsSearchTimeoutMs ? { mapplsSearchTimeoutMs } : {}),
     ...(googleMapsApiKey ? { googleMapsApiKey } : {}),
     ...(photonUrl ? { photonUrl } : {}),
     ...(geoCountry ? { geoCountry } : {}),

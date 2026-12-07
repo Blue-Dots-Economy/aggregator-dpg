@@ -169,6 +169,24 @@ describe('createMapplsPlaceSearch', () => {
     expect(await pending).toEqual([]);
   });
 
+  it('gives up on the search after the configured deadline', async () => {
+    vi.useFakeTimers();
+    (window as unknown as Win).mappls = { search: searchStub(() => {}).search };
+    const { createMapplsPlaceSearch } = await freshModule();
+    let settled = false;
+    const pending = createMapplsPlaceSearch('k', 2000)
+      .suggest('x')
+      .then((r) => {
+        settled = true;
+        return r;
+      });
+
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toEqual([]);
+  });
+
   it('resolves a picked suggestion to its point', async () => {
     const { createMapplsPlaceSearch } = await freshModule();
     fetchMock.mockResolvedValue(json(200, { lat: 12.9, lng: 77.5 }));
@@ -188,6 +206,10 @@ describe('createMapplsPlaceSearch', () => {
     expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toBeNull();
     fetchMock.mockRejectedValueOnce(new TypeError('offline'));
     expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toBeNull();
+    expect(console.error).toHaveBeenCalledWith(
+      'Mappls place lookup failed; keeping the pick without a point:',
+      expect.any(TypeError),
+    );
   });
 
   it('logs a misconfiguration and keeps the pick without a point', async () => {

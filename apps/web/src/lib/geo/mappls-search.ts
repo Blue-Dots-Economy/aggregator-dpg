@@ -14,8 +14,8 @@ import type { GeoProvider, GeoSuggestion, LatLng } from './types';
 
 const PLUGINS_URL = 'https://sdk.mappls.com/map/sdk/plugins?v=3.0&libraries=search';
 
-/** How long loading the plugin plus one search may take before it counts as no suggestions. */
-const PLUGIN_SEARCH_TIMEOUT_MS = 8000;
+/** Default for how long loading the plugin plus one search may take before it counts as no suggestions. */
+export const DEFAULT_PLUGIN_SEARCH_TIMEOUT_MS = 8000;
 
 /** The search plugin: called with a query, answers through `callback`. */
 type MapplsSearch = (
@@ -107,6 +107,7 @@ export function toMapplsSuggestions(result: unknown): GeoSuggestion[] {
 function pluginSearch(
   webKey: string,
   query: string,
+  timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<GeoSuggestion[]> {
   return new Promise<GeoSuggestion[]>((resolve, reject) => {
@@ -119,7 +120,7 @@ function pluginSearch(
       resolve(value);
     };
     const onAbort = () => finish([]);
-    const timer = window.setTimeout(() => finish([]), PLUGIN_SEARCH_TIMEOUT_MS);
+    const timer = window.setTimeout(() => finish([]), timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
     loadMapplsSearchPlugin(webKey)
       .then((search) => {
@@ -140,9 +141,13 @@ function pluginSearch(
  * `resolve` gives null on any failure; failures are logged.
  *
  * @param webKey - The Mappls web (browser) key; absent means no suggestions.
+ * @param searchTimeoutMs - Deadline for loading the plugin plus one search.
  * @returns The provider.
  */
-export function createMapplsPlaceSearch(webKey?: string): GeoProvider {
+export function createMapplsPlaceSearch(
+  webKey?: string,
+  searchTimeoutMs: number = DEFAULT_PLUGIN_SEARCH_TIMEOUT_MS,
+): GeoProvider {
   return {
     async suggest(query: string, signal?: AbortSignal): Promise<GeoSuggestion[]> {
       const q = query.trim();
@@ -152,7 +157,7 @@ export function createMapplsPlaceSearch(webKey?: string): GeoProvider {
         return [];
       }
       try {
-        return await pluginSearch(webKey, q, signal);
+        return await pluginSearch(webKey, q, searchTimeoutMs, signal);
       } catch (err) {
         console.error('Mappls search plugin unavailable:', err);
         return [];
@@ -170,7 +175,8 @@ export function createMapplsPlaceSearch(webKey?: string): GeoProvider {
           return null;
         }
         return res.ok && lat !== undefined && lng !== undefined ? { lat, lng } : null;
-      } catch {
+      } catch (err) {
+        console.error('Mappls place lookup failed; keeping the pick without a point:', err);
         return null;
       }
     },

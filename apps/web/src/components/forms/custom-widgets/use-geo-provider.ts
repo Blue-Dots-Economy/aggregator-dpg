@@ -15,18 +15,25 @@ import type { GeoProvider } from '@/lib/geo/types';
  * @returns The provider and whether it is Mappls (which needs its attribution shown).
  */
 export function useGeoProvider(): { provider: GeoProvider; mappls: boolean } {
-  const { geoSearch, mapplsWebKey, googleMapsApiKey, photonUrl, geoCountry } =
-    useFormRuntimeConfig();
+  const {
+    geoSearch,
+    mapplsWebKey,
+    mapplsSearchTimeoutMs,
+    googleMapsApiKey,
+    photonUrl,
+    geoCountry,
+  } = useFormRuntimeConfig();
   const provider = React.useMemo(
     () =>
       getGeoProvider({
         ...(geoSearch ? { geoSearch } : {}),
         ...(mapplsWebKey ? { mapplsWebKey } : {}),
+        ...(mapplsSearchTimeoutMs ? { mapplsSearchTimeoutMs } : {}),
         ...(googleMapsApiKey ? { googleMapsApiKey } : {}),
         ...(photonUrl ? { photonUrl } : {}),
         ...(geoCountry ? { country: geoCountry } : {}),
       }),
-    [geoSearch, mapplsWebKey, googleMapsApiKey, photonUrl, geoCountry],
+    [geoSearch, mapplsWebKey, mapplsSearchTimeoutMs, googleMapsApiKey, photonUrl, geoCountry],
   );
   return { provider, mappls: geoSearch === 'mappls' };
 }

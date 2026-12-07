@@ -23,6 +23,7 @@ const KEYS = [
   'PHONE_COUNTRIES',
   'MAP_PROVIDER',
   'MAPPLS_WEB_KEY',
+  'MAPPLS_SEARCH_TIMEOUT_MS',
 ] as const;
 
 afterEach(() => {
@@ -123,6 +124,20 @@ describe('getFormRuntimeConfig', () => {
 
     expect(config).toMatchObject({ geoSearch: 'mappls', mapplsWebKey: 'web-key' });
     expect(config).not.toHaveProperty('googleMapsApiKey');
+  });
+
+  it('publishes MAPPLS_SEARCH_TIMEOUT_MS on Mappls only, and ignores a bad value', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.env.MAPPLS_SEARCH_TIMEOUT_MS = ' 12000 ';
+    expect(getFormRuntimeConfig()).not.toHaveProperty('mapplsSearchTimeoutMs');
+    process.env.MAP_PROVIDER = 'mappls';
+    expect(getFormRuntimeConfig().mapplsSearchTimeoutMs).toBe(12000);
+    process.env.MAPPLS_SEARCH_TIMEOUT_MS = 'soon';
+    expect(getFormRuntimeConfig()).not.toHaveProperty('mapplsSearchTimeoutMs');
+    expect(error).toHaveBeenCalledWith(
+      '[formRuntimeConfig] MAPPLS_SEARCH_TIMEOUT_MS ignored: not a positive integer',
+    );
+    error.mockRestore();
   });
 
   it('does not publish the Mappls web key off Mappls', () => {
