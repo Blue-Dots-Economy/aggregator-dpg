@@ -16,8 +16,7 @@ import { useTranslations } from 'next-intl';
 import { X } from 'lucide-react';
 import { Input } from '../../ui/Input';
 import { cn } from '../../../lib/cn';
-import { getGeoProvider } from '../../../lib/geo/provider';
-import { useFormRuntimeConfig } from '../../../lib/FormRuntimeConfigProvider';
+import { useGeoProvider } from './use-geo-provider';
 import { useSuggestionKeyboard } from './use-suggestion-keyboard';
 import { geoSuggestionKey } from './geo-suggestion-key';
 import { withStableKeys } from '@/lib/list-keys';
@@ -211,24 +210,7 @@ export function MultiLocationAutocompleteWidget({
     rowsRef.current = rows;
   }, [rows]);
 
-  const config = useFormRuntimeConfig();
-  const provider = React.useMemo(
-    () =>
-      getGeoProvider({
-        ...(config.geoSearch ? { geoSearch: config.geoSearch } : {}),
-        ...(config.mapplsWebKey ? { mapplsWebKey: config.mapplsWebKey } : {}),
-        ...(config.googleMapsApiKey ? { googleMapsApiKey: config.googleMapsApiKey } : {}),
-        ...(config.photonUrl ? { photonUrl: config.photonUrl } : {}),
-        ...(config.geoCountry ? { country: config.geoCountry } : {}),
-      }),
-    [
-      config.geoSearch,
-      config.mapplsWebKey,
-      config.googleMapsApiKey,
-      config.photonUrl,
-      config.geoCountry,
-    ],
-  );
+  const { provider, mappls } = useGeoProvider();
 
   function ensureRefs(count: number) {
     while (refsArray.current.length < count) {
@@ -420,7 +402,7 @@ export function MultiLocationAutocompleteWidget({
                 }
               }}
               onChoose={(suggestion) => choose(index, suggestion)}
-              mappls={config.geoSearch === 'mappls'}
+              mappls={mappls}
             />
             <button
               type="button"
