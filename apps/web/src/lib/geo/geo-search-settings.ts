@@ -61,7 +61,7 @@ function positiveInt(raw: string | undefined, fallback: number): number {
 /** A whole number, 0 or more, from `raw`, else `fallback`. */
 function nonNegativeInt(raw: string | undefined, fallback: number): number {
   const value = cleaned(raw);
-  const n = value === undefined ? NaN : Number(value);
+  const n = value === undefined ? Number.NaN : Number(value);
   return Number.isInteger(n) && n >= 0 ? n : fallback;
 }
 
