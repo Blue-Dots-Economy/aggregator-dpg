@@ -127,6 +127,38 @@ function filterChips(
 }
 
 /**
+ * Checks the viewer may use the page and returns the network admin's team org,
+ * the only org its list shows. A network admin without a team goes to setup;
+ * a viewer who cannot see coordinators gets a missing page.
+ *
+ * @param viewer - The viewer, from `read/me`; when it could not be read, nothing is checked here.
+ * @returns The team org id for the network admin; `null` for an owner.
+ */
+function teamOrgOf(viewer: ConsoleActorResult): string | null {
+  if (!viewer.ok) return null;
+  if (needsHomeOrgSetup(viewer.me)) redirect('/console/team/setup');
+  if (!canViewCoordinators(viewer.me)) notFound();
+  return viewer.me.is_network_admin ? networkAdminOrgId(viewer.me) : null;
+}
+
+/**
+ * The org filter: the one in the URL for an owner, ignored for the network
+ * admin, whose list and counts always use its team org.
+ *
+ * @param teamOrgId - The network admin's team org, or `null`.
+ * @param requested - The URL's `org_id`, if any.
+ * @returns `orgId` for the filter controls and `searchOrgId` for the search and counts.
+ */
+function orgScope(
+  teamOrgId: string | null,
+  requested: string | undefined,
+): { orgId: string | undefined; searchOrgId: string | undefined } {
+  if (teamOrgId) return { orgId: undefined, searchOrgId: teamOrgId };
+  const orgId = requested && UUID_RE.test(requested) ? requested : undefined;
+  return { orgId, searchOrgId: orgId };
+}
+
+/**
  * The orgs the viewer owns, what it may do on the page, and which row is theirs.
  *
  * @param actor - The viewer, from `read/me`; nothing is offered when it could not be read.
@@ -161,17 +193,10 @@ export default async function ConsoleCoordinatorsPage({
   searchParams: Promise<{ status?: string; org_id?: string; serves?: string; cursor?: string }>;
 }>) {
   const t = await getTranslations('console');
-  // The network admin's users page lists its own team only.
-  const viewer = await getConsoleActor();
-  if (viewer.ok && needsHomeOrgSetup(viewer.me)) redirect('/console/team/setup');
-  if (viewer.ok && !canViewCoordinators(viewer.me)) notFound();
-  const teamOrgId = viewer.ok && viewer.me.is_network_admin ? networkAdminOrgId(viewer.me) : null;
+  const teamOrgId = teamOrgOf(await getConsoleActor());
   const params = await searchParams;
   const status = STATUSES.find((s) => s === params.status);
-  const requestedOrgId = params.org_id && UUID_RE.test(params.org_id) ? params.org_id : undefined;
-  // The network admin's list is always its team org, whatever the URL asks.
-  const orgId = teamOrgId ? undefined : requestedOrgId;
-  const searchOrgId = teamOrgId ?? orgId;
+  const { orgId, searchOrgId } = orgScope(teamOrgId, params.org_id);
   // The search needs the network's domains to check `serves`; it still runs
   // alongside the organisation and actor reads.
   const searchAfterDomains = async () => {

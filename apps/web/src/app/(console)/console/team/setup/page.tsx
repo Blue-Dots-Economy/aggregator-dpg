@@ -30,6 +30,7 @@ export default async function ConsoleTeamSetupPage() {
     networkDomains(),
   ]);
   if (!org) notFound();
+  const consentProps = consent ? { orgConsent: consent.org, teamConsent: consent.aggregator } : {};
   return (
     <>
       <Topbar title={t('home_setup.title')} subtitle={t('home_setup.subtitle')} />
@@ -44,7 +45,7 @@ export default async function ConsoleTeamSetupPage() {
             ownerEmail={me.user.contact.email}
             ownerPhone={me.user.contact.phone}
             domains={domains}
-            {...(consent ? { orgConsent: consent.org, teamConsent: consent.aggregator } : {})}
+            {...consentProps}
           />
         )}
       </ConsoleSection>
