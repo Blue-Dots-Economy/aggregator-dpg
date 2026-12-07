@@ -25,6 +25,7 @@ import { withStableKeys } from '@/lib/list-keys';
 import type { GeoComponents, GeoSuggestion } from '../../../lib/geo/types';
 import { errorAria } from '../error-aria';
 import { MapplsAttribution } from './MapplsAttribution';
+import { shouldDropUp } from './drop-up';
 
 /**
  * A selected place reported to the page.
@@ -42,8 +43,6 @@ export interface LocationFormContext {
   onLocationResolved?: (place: ResolvedPlace | null) => void;
 }
 
-/** How close to the viewport bottom the input may sit before the list flips up. */
-const DROP_UP_THRESHOLD_PX = 260;
 /** Shortest query worth sending to a geocoder. */
 const MIN_QUERY_LENGTH = 3;
 const DEBOUNCE_MS = 300;
@@ -123,8 +122,7 @@ export function LocationAutocompleteWidget({
     setSuggestions(results);
     setOpen(results.length > 0);
     if (results.length > 0) {
-      const rect = inputRef.current?.getBoundingClientRect();
-      setDropUp(!!rect && window.innerHeight - rect.bottom < DROP_UP_THRESHOLD_PX);
+      setDropUp(shouldDropUp(inputRef.current));
     }
   }
 

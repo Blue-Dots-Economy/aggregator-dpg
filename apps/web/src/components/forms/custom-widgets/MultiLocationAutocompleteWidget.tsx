@@ -23,6 +23,7 @@ import { withStableKeys } from '@/lib/list-keys';
 import type { GeoSuggestion } from '../../../lib/geo/types';
 import { errorAria } from '../error-aria';
 import { MapplsAttribution } from './MapplsAttribution';
+import { shouldDropUp } from './drop-up';
 
 export interface ResolvedCoord {
   lat: number;
@@ -117,9 +118,15 @@ function RowCombobox({
       },
       idPrefix: id,
     });
+  const wrapperRef = React.useRef<HTMLDivElement>(null);
+  const showList = open && suggestions.length > 0;
+  const [dropUp, setDropUp] = React.useState(false);
+  React.useLayoutEffect(() => {
+    if (showList) setDropUp(shouldDropUp(wrapperRef.current));
+  }, [showList]);
 
   return (
-    <div className="relative flex-1">
+    <div ref={wrapperRef} className="relative flex-1">
       <Input
         id={id}
         value={value}
@@ -137,8 +144,13 @@ function RowCombobox({
         onFocus={() => onOpenChange(suggestions.length > 0)}
         onBlur={onBlurClose}
       />
-      {open && suggestions.length > 0 && (
-        <div className="absolute z-50 mt-1 w-full rounded-[10px] border border-(--bd-border) bg-(--bd-card) shadow-lg">
+      {showList && (
+        <div
+          className={cn(
+            'absolute z-50 w-full rounded-[10px] border border-(--bd-border) bg-(--bd-card) shadow-lg',
+            dropUp ? 'bottom-full mb-1' : 'top-full mt-1',
+          )}
+        >
           <ul id={listboxId} role="listbox" className="max-h-[280px] overflow-y-auto p-1">
             {withStableKeys(suggestions, geoSuggestionKey).map(({ item: s, key }, si) => (
               <li

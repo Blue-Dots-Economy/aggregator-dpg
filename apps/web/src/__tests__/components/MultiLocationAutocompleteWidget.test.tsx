@@ -114,6 +114,44 @@ describe('MultiLocationAutocompleteWidget', () => {
     expect(screen.getByRole('option', { name: BENGALURU.label })).toBe(rowBefore);
   });
 
+  it('opens the list upward when the row is near the bottom of the viewport', async () => {
+    suggestMock.mockResolvedValueOnce([MYSURU, BENGALURU]);
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ bottom: window.innerHeight - 40 } as DOMRect);
+    try {
+      render(
+        <Wrapper>
+          <MultiLocationAutocompleteWidget {...(makeProps() as never)} />
+        </Wrapper>,
+      );
+      await typeInRow(0, 'karnataka');
+      const list = await screen.findByRole('listbox');
+      expect(list.parentElement?.className).toContain('bottom-full');
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('opens the list downward when there is room below the row', async () => {
+    suggestMock.mockResolvedValueOnce([MYSURU, BENGALURU]);
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ bottom: 100 } as DOMRect);
+    try {
+      render(
+        <Wrapper>
+          <MultiLocationAutocompleteWidget {...(makeProps() as never)} />
+        </Wrapper>,
+      );
+      await typeInRow(0, 'karnataka');
+      const list = await screen.findByRole('listbox');
+      expect(list.parentElement?.className).toContain('top-full');
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   it('renders one row per existing value', () => {
     render(
       <Wrapper>
