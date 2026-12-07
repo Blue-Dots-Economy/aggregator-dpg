@@ -6,20 +6,31 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import { _resetGeoSearchSettings } from '@/lib/geo/geo-search-settings';
+import { logger } from '@/lib/logger';
 
 const counts = new Map<string, number>();
-vi.mock('@/lib/session/redis-client', () => ({
-  getRedisClient: () => ({
-    incr: (key: string) => {
-      const next = (counts.get(key) ?? 0) + 1;
-      counts.set(key, next);
-      return Promise.resolve(next);
-    },
-    expire: () => Promise.resolve(1),
-  }),
-}));
+const stored = new Map<string, { value: string; ttl: number }>();
+const memoryRedis = {
+  incr: (key: string) => {
+    const next = (counts.get(key) ?? 0) + 1;
+    counts.set(key, next);
+    return Promise.resolve(next);
+  },
+  expire: () => Promise.resolve(1),
+  get: (key: string) => Promise.resolve(stored.get(key)?.value ?? null),
+  set: (key: string, value: string, _mode: 'EX', ttl: number) => {
+    stored.set(key, { value, ttl });
+    return Promise.resolve('OK');
+  },
+};
+const redis = { client: (): unknown => memoryRedis };
+vi.mock('@/lib/session/redis-client', () => ({ getRedisClient: () => redis.client() }));
 
 import { GET as place } from '@/app/api/geo/place/route';
+import { _resetGeoPlaceConfigLog } from '@/lib/geo/geo-search.server';
+
+const KEY = 'geo:place-ref:v1:mappls:ABC123';
+const hang = () => new Promise<never>(() => {});
 
 const ENV = {
   MAP_PROVIDER: 'mappls',
@@ -40,7 +51,10 @@ describe('GET /api/geo/place', () => {
   beforeEach(() => {
     for (const [k, v] of Object.entries(ENV)) vi.stubEnv(k, v);
     _resetGeoSearchSettings();
+    _resetGeoPlaceConfigLog();
     counts.clear();
+    stored.clear();
+    redis.client = () => memoryRedis;
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
   });
@@ -48,6 +62,7 @@ describe('GET /api/geo/place', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     _resetGeoSearchSettings();
   });
 
@@ -93,13 +108,13 @@ describe('GET /api/geo/place', () => {
   it('answers 429 RATE_LIMITED past the per-IP limit', async () => {
     fetchMock.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
 
-    await place(get('/api/geo/place?ref=ABC123'));
-    await place(get('/api/geo/place?ref=ABC123'));
-    const res = await place(get('/api/geo/place?ref=ABC123'));
+    await place(get('/api/geo/place?ref=ABC001'));
+    await place(get('/api/geo/place?ref=ABC002'));
+    const res = await place(get('/api/geo/place?ref=ABC003'));
 
     expect(res.status).toBe(429);
     expect(await res.json()).toMatchObject({ error: 'RATE_LIMITED' });
-    expect((await place(get('/api/geo/place?ref=ABC123', '5.6.7.8'))).status).toBe(404);
+    expect((await place(get('/api/geo/place?ref=ABC004', '5.6.7.8'))).status).toBe(404);
   });
 
   it('answers 503 GEOCODER_UNAVAILABLE once the daily cap is spent', async () => {
@@ -107,8 +122,8 @@ describe('GET /api/geo/place', () => {
     _resetGeoSearchSettings();
     fetchMock.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
 
-    await place(get('/api/geo/place?ref=ABC123'));
-    const res = await place(get('/api/geo/place?ref=ABC123', '5.6.7.8'));
+    await place(get('/api/geo/place?ref=ABC001'));
+    const res = await place(get('/api/geo/place?ref=ABC002', '5.6.7.8'));
 
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ error: 'GEOCODER_UNAVAILABLE' });
@@ -147,5 +162,116 @@ describe('GET /api/geo/place', () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ error: 'LOCATION_NOT_RESOLVED' });
+  });
+
+  it('logs a missing cloud key once, and answers 503 GEO_CONFIG_ERROR every time', async () => {
+    vi.stubEnv('MAP_PROVIDER_API_KEY', '');
+    _resetGeoSearchSettings();
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+
+    const first = await place(get('/api/geo/place?ref=ABC123'));
+    const second = await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(first.status).toBe(503);
+    expect(await second.json()).toMatchObject({ error: 'GEO_CONFIG_ERROR' });
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails open when the Redis client cannot be had', async () => {
+    redis.client = () => {
+      throw new Error('Redis client is shutting down');
+    };
+    fetchMock.mockResolvedValue(json(200, { latitude: 12.9, longitude: 77.5 }));
+
+    const res = await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ lat: 12.9, lng: 77.5 });
+  });
+
+  it('fails open past the Redis deadline when Redis hangs, and warns', async () => {
+    redis.client = () => ({ incr: hang, expire: hang, get: hang, set: hang });
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    fetchMock.mockResolvedValue(json(200, { latitude: 12.9, longitude: 77.5 }));
+
+    const res = await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(res.status).toBe(200);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: 'geo.admitGeoCall', status: 'skipped' }),
+    );
+  });
+
+  it('answers a cached point without calling Mappls or counting against the limits', async () => {
+    stored.set(KEY, { value: JSON.stringify({ lat: 1, lng: 2 }), ttl: 60 });
+
+    const res = await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(await res.json()).toEqual({ lat: 1, lng: 2 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(counts.size).toBe(0);
+  });
+
+  it('caches a resolved point with the long TTL', async () => {
+    fetchMock.mockResolvedValue(json(200, { latitude: 12.9, longitude: 77.5 }));
+
+    await place(get('/api/geo/place?ref=ABC123'));
+    const again = await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(stored.get(KEY)).toEqual({ value: '{"lat":12.9,"lng":77.5}', ttl: 2_592_000 });
+    expect(await again.json()).toEqual({ lat: 12.9, lng: 77.5 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('caches an unknown eLoc briefly and answers the same 404 from the cache', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
+    await place(get('/api/geo/place?ref=ABC123'));
+    const again = await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(stored.get(KEY)).toEqual({ value: 'none', ttl: 3_600 });
+    expect(again.status).toBe(404);
+    expect(await again.json()).toMatchObject({ error: 'LOCATION_NOT_RESOLVED' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('never caches a timeout or a config error', async () => {
+    fetchMock.mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'));
+    await place(get('/api/geo/place?ref=ABC123'));
+    fetchMock.mockResolvedValueOnce(json(401, {}));
+    await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(stored.size).toBe(0);
+  });
+
+  it('skips caching when both TTLs are 0', async () => {
+    vi.stubEnv('GEO_PLACE_CACHE_TTL_SECONDS', '0');
+    vi.stubEnv('GEO_PLACE_NEGATIVE_TTL_SECONDS', '0');
+    _resetGeoSearchSettings();
+    fetchMock.mockResolvedValue(json(200, { latitude: 12.9, longitude: 77.5 }));
+
+    await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(stored.size).toBe(0);
+  });
+
+  it('tolerates Redis errors on the cache read and write', async () => {
+    redis.client = () => ({
+      ...memoryRedis,
+      get: () => Promise.reject(new Error('read failed')),
+      set: () => Promise.reject(new Error('write failed')),
+    });
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    fetchMock.mockResolvedValue(json(200, { latitude: 12.9, longitude: 77.5 }));
+
+    const res = await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(res.status).toBe(200);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: 'geo.place.cacheRead' }),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: 'geo.place.cacheWrite' }),
+    );
   });
 });

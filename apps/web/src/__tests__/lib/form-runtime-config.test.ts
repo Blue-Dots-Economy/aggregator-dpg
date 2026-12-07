@@ -8,7 +8,11 @@
  * graceful fallback to a plain text input.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { getFormRuntimeConfig, DEFAULT_COLLEGE_DATASET } from '@/lib/form-runtime-config';
+import {
+  getFormRuntimeConfig,
+  DEFAULT_COLLEGE_DATASET,
+  _resetFormRuntimeConfigWarnings,
+} from '@/lib/form-runtime-config';
 
 const KEYS = [
   'GOOGLE_MAPS_API_KEY',
@@ -143,5 +147,18 @@ describe('getFormRuntimeConfig', () => {
     expect(getFormRuntimeConfig()).not.toHaveProperty('geoSearch');
     expect(error).toHaveBeenCalled();
     error.mockRestore();
+  });
+
+  it('warns once on the server when MAP_PROVIDER=mappls has no MAPPLS_WEB_KEY', () => {
+    _resetFormRuntimeConfigWarnings();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env.MAP_PROVIDER = 'mappls';
+    process.env.MAPPLS_WEB_KEY = ' ';
+
+    expect(getFormRuntimeConfig()).not.toHaveProperty('mapplsWebKey');
+    getFormRuntimeConfig();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });

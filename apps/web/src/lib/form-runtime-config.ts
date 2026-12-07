@@ -68,6 +68,13 @@ export interface FormRuntimeConfig {
 /** Region used when `COLLEGE_DATASET` is unset. Must match the Helm chart default. */
 export const DEFAULT_COLLEGE_DATASET = 'ka';
 
+let warnedNoMapplsWebKey = false;
+
+/** Test-only: re-arms the one-time missing `MAPPLS_WEB_KEY` warning. */
+export function _resetFormRuntimeConfigWarnings(): void {
+  warnedNoMapplsWebKey = false;
+}
+
 /**
  * Trims an environment value and treats blank as absent.
  *
@@ -119,6 +126,10 @@ export function getFormRuntimeConfig(): FormRuntimeConfig {
   }
   const phoneCountries = phoneCheck.ok ? configured : undefined;
   const mapplsWebKey = mapProvider === 'mappls' ? cleaned(process.env.MAPPLS_WEB_KEY) : undefined;
+  if (mapProvider === 'mappls' && !mapplsWebKey && !warnedNoMapplsWebKey) {
+    warnedNoMapplsWebKey = true;
+    console.warn('[formRuntimeConfig] MAP_PROVIDER=mappls but MAPPLS_WEB_KEY is not set');
+  }
   return {
     ...(mapProvider === 'mappls' ? { geoSearch: 'mappls' as const } : {}),
     ...(mapplsWebKey ? { mapplsWebKey } : {}),

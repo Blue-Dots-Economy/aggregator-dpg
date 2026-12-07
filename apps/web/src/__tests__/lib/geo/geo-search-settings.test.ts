@@ -41,7 +41,24 @@ describe('readGeoSearchSettings', () => {
       perMinute: 10,
       dailyCap: 500,
       timeoutMs: 2000,
+      placeCacheTtlSec: GEO_SEARCH_DEFAULTS.placeCacheTtlSec,
+      placeNegativeTtlSec: GEO_SEARCH_DEFAULTS.placeNegativeTtlSec,
     });
+  });
+
+  it('reads the place cache TTLs, with 0 turning caching off', () => {
+    const s = readGeoSearchSettings({
+      GEO_PLACE_CACHE_TTL_SECONDS: '0',
+      GEO_PLACE_NEGATIVE_TTL_SECONDS: '120',
+    });
+    expect(s.placeCacheTtlSec).toBe(0);
+    expect(s.placeNegativeTtlSec).toBe(120);
+    const bad = readGeoSearchSettings({
+      GEO_PLACE_CACHE_TTL_SECONDS: '-1',
+      GEO_PLACE_NEGATIVE_TTL_SECONDS: ' ',
+    });
+    expect(bad.placeCacheTtlSec).toBe(GEO_SEARCH_DEFAULTS.placeCacheTtlSec);
+    expect(bad.placeNegativeTtlSec).toBe(GEO_SEARCH_DEFAULTS.placeNegativeTtlSec);
   });
 
   it('names the problem when the key is missing', () => {

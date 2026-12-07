@@ -351,6 +351,8 @@ services:
       GEO_PLACE_PER_MINUTE: ${GEO_PLACE_PER_MINUTE:-}
       GEO_PLACE_DAILY_CAP: ${GEO_PLACE_DAILY_CAP:-}
       GEO_PLACE_TIMEOUT_MS: ${GEO_PLACE_TIMEOUT_MS:-}
+      GEO_PLACE_CACHE_TTL_SECONDS: ${GEO_PLACE_CACHE_TTL_SECONDS:-}
+      GEO_PLACE_NEGATIVE_TTL_SECONDS: ${GEO_PLACE_NEGATIVE_TTL_SECONDS:-}
       PHONE_COUNTRIES: ${PHONE_COUNTRIES:-}
       # ─── OIDC (Authorization Code + PKCE) ────────────────────────────
       # OIDC_ISSUER must resolve identically from the browser AND the web

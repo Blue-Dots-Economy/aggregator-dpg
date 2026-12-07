@@ -17,6 +17,8 @@ const MAP_PROVIDERS: readonly MapProvider[] = ['leaflet', 'google-maps', 'mappls
 export const GEO_SEARCH_DEFAULTS = {
   perMinute: 60,
   timeoutMs: 4_000,
+  placeCacheTtlSec: 2_592_000,
+  placeNegativeTtlSec: 3_600,
 } as const;
 
 /** Settings the `/api/geo/place` route reads. */
@@ -33,6 +35,10 @@ export interface GeoSearchSettings {
   dailyCap?: number | undefined;
   /** Deadline for one provider call. */
   timeoutMs: number;
+  /** Seconds a resolved point stays cached; 0 disables. */
+  placeCacheTtlSec: number;
+  /** Seconds an unknown ref stays cached as not-found; 0 disables. */
+  placeNegativeTtlSec: number;
 }
 
 /** Trims a value and treats blank as absent (Helm renders unset as `""`). */
@@ -50,6 +56,13 @@ function optionalPositiveInt(raw: string | undefined): number | undefined {
 function positiveInt(raw: string | undefined, fallback: number): number {
   const n = Number(cleaned(raw));
   return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
+/** A whole number, 0 or more, from `raw`, else `fallback`. */
+function nonNegativeInt(raw: string | undefined, fallback: number): number {
+  const value = cleaned(raw);
+  const n = value === undefined ? NaN : Number(value);
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
 }
 
 /**
@@ -82,6 +95,14 @@ export function readGeoSearchSettings(
     perMinute: positiveInt(env.GEO_PLACE_PER_MINUTE, GEO_SEARCH_DEFAULTS.perMinute),
     dailyCap: optionalPositiveInt(env.GEO_PLACE_DAILY_CAP),
     timeoutMs: positiveInt(env.GEO_PLACE_TIMEOUT_MS, GEO_SEARCH_DEFAULTS.timeoutMs),
+    placeCacheTtlSec: nonNegativeInt(
+      env.GEO_PLACE_CACHE_TTL_SECONDS,
+      GEO_SEARCH_DEFAULTS.placeCacheTtlSec,
+    ),
+    placeNegativeTtlSec: nonNegativeInt(
+      env.GEO_PLACE_NEGATIVE_TTL_SECONDS,
+      GEO_SEARCH_DEFAULTS.placeNegativeTtlSec,
+    ),
   };
 }
 
