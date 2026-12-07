@@ -57,6 +57,6 @@ describe('readGeoSearchSettings', () => {
   it('falls back to the defaults for invalid limits', () => {
     const s = readGeoSearchSettings({ GEO_PLACE_PER_MINUTE: '0', GEO_PLACE_DAILY_CAP: 'x' });
     expect(s.perMinute).toBe(GEO_SEARCH_DEFAULTS.perMinute);
-    expect(s.dailyCap).toBe(GEO_SEARCH_DEFAULTS.dailyCap);
+    expect(s.dailyCap).toBeUndefined();
   });
 });

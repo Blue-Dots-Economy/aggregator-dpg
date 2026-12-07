@@ -50,14 +50,14 @@ async function bump(store: CounterStore, key: string, ttlSec: number): Promise<n
  *
  * @param store - The Redis client.
  * @param ip - The caller's IP; without one only the daily cap applies.
- * @param limits - `perMinute` per IP and `dailyCap` per UTC day.
+ * @param limits - `perMinute` per IP, and `dailyCap` per UTC day when set (unset = no cap).
  * @param now - The current time.
  * @returns `ok`, `rate_limited` or `cap_reached`.
  */
 export async function admitGeoCall(
   store: CounterStore,
   ip: string | undefined,
-  limits: Readonly<{ perMinute: number; dailyCap: number }>,
+  limits: Readonly<{ perMinute: number; dailyCap?: number | undefined }>,
   now: Date = new Date(),
 ): Promise<GeoBudgetVerdict> {
   try {
@@ -68,6 +68,7 @@ export async function admitGeoCall(
     } else {
       warnNoIpOnce();
     }
+    if (limits.dailyCap === undefined) return 'ok';
     const day = now.toISOString().slice(0, 10);
     const total = await bump(store, `geo:cap:${day}`, 2 * 86_400);
     return total > limits.dailyCap ? 'cap_reached' : 'ok';
