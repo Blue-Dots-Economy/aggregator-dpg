@@ -24,7 +24,6 @@ import { GET as place } from '@/app/api/geo/place/route';
 const ENV = {
   MAP_PROVIDER: 'mappls',
   MAP_PROVIDER_API_KEY: 'cloud-key',
-  MAPPLS_PLAN: 'premium',
   GEO_PLACE_PER_MINUTE: '2',
   GEO_PLACE_DAILY_CAP: '100',
 } as const;
@@ -72,8 +71,8 @@ describe('GET /api/geo/place', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('fails closed with 503 GEO_CONFIG_ERROR when the plan is not premium', async () => {
-    vi.stubEnv('MAPPLS_PLAN', 'free');
+  it('fails closed with 503 GEO_CONFIG_ERROR when the cloud key is unset', async () => {
+    vi.stubEnv('MAP_PROVIDER_API_KEY', '');
     _resetGeoSearchSettings();
 
     const res = await place(get('/api/geo/place?ref=ABC123'));

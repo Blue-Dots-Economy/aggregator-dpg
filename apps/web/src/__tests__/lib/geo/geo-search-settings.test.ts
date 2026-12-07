@@ -27,11 +27,10 @@ describe('readGeoSearchSettings', () => {
     expect(readGeoSearchSettings({})).toEqual({ mappls: false, ...GEO_SEARCH_DEFAULTS });
   });
 
-  it('is ready with a key and the premium plan', () => {
+  it('is ready with a key', () => {
     const s = readGeoSearchSettings({
       MAP_PROVIDER: 'mappls',
       MAP_PROVIDER_API_KEY: ' key ',
-      MAPPLS_PLAN: 'Premium',
       GEO_PLACE_PER_MINUTE: '10',
       GEO_PLACE_DAILY_CAP: '500',
       GEO_PLACE_TIMEOUT_MS: '2000',
@@ -45,13 +44,10 @@ describe('readGeoSearchSettings', () => {
     });
   });
 
-  it('names the problem when the key is missing or the plan is not premium', () => {
-    expect(
-      readGeoSearchSettings({ MAP_PROVIDER: 'mappls', MAPPLS_PLAN: 'premium' }).configProblem,
-    ).toBe('MAP_PROVIDER_API_KEY is not set');
-    expect(
-      readGeoSearchSettings({ MAP_PROVIDER: 'mappls', MAP_PROVIDER_API_KEY: 'k' }).configProblem,
-    ).toBe('MAPPLS_PLAN must be premium');
+  it('names the problem when the key is missing', () => {
+    expect(readGeoSearchSettings({ MAP_PROVIDER: 'mappls' }).configProblem).toBe(
+      'MAP_PROVIDER_API_KEY is not set',
+    );
   });
 
   it('falls back to the defaults for invalid limits', () => {

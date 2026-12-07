@@ -3,7 +3,7 @@
  * route (`/api/geo/place`). Part of `apps/web`.
  *
  * Has no `next/*` imports, so it is unit-testable. Names match the Signals
- * API's `MAP_PROVIDER` / `MAP_PROVIDER_API_KEY` / `MAPPLS_PLAN`.
+ * API's `MAP_PROVIDER` / `MAP_PROVIDER_API_KEY`.
  *
  * @module apps/web/lib/geo/geo-search-settings
  */
@@ -74,11 +74,7 @@ export function readGeoSearchSettings(
 ): GeoSearchSettings {
   const mappls = parseMapProvider(env.MAP_PROVIDER) === 'mappls';
   const apiKey = cleaned(env.MAP_PROVIDER_API_KEY);
-  let configProblem: string | undefined;
-  if (mappls && !apiKey) configProblem = 'MAP_PROVIDER_API_KEY is not set';
-  else if (mappls && cleaned(env.MAPPLS_PLAN)?.toLowerCase() !== 'premium') {
-    configProblem = 'MAPPLS_PLAN must be premium';
-  }
+  const configProblem = mappls && !apiKey ? 'MAP_PROVIDER_API_KEY is not set' : undefined;
   return {
     mappls,
     ...(apiKey ? { apiKey } : {}),
