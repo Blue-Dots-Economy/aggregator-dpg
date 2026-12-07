@@ -369,7 +369,7 @@ describe('MultiLocationAutocompleteWidget', () => {
       );
 
       await typeInRow(0, 'bengaluru');
-      expect(await screen.findByAltText('Mappls MapmyIndia')).toBeInTheDocument();
+      expect(await screen.findByText('Powered by Mappls')).toBeInTheDocument();
       // Outside the scrolling listbox: always visible, and the listbox holds only options.
       expect(screen.getByRole('listbox')).not.toContainElement(
         screen.getByTestId('map-attribution'),
