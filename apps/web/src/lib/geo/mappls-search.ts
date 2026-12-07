@@ -40,6 +40,15 @@ const PlaceBodySchema = z.object({
 
 const loading = new Map<string, Promise<MapplsSearch>>();
 
+let warnedRefused = false;
+
+/** Warns once per page load that place lookup refused this caller (signed out or cross-site). */
+function warnRefusedOnce(): void {
+  if (warnedRefused) return;
+  warnedRefused = true;
+  console.warn('Place lookup needs a signed-in session; keeping picks without a point');
+}
+
 /** The plugin's part of the shared `mappls` global, once loaded. */
 function searchFunction(): MapplsSearch | undefined {
   const search: unknown = (window as unknown as { mappls?: { search?: unknown } }).mappls?.search;
@@ -167,6 +176,10 @@ export function createMapplsPlaceSearch(
       if (!suggestion.ref) return null;
       try {
         const res = await fetch(`/api/geo/place?ref=${encodeURIComponent(suggestion.ref)}`);
+        if (res.status === 401 || res.status === 403) {
+          warnRefusedOnce();
+          return null;
+        }
         const parsed = PlaceBodySchema.safeParse(await res.json());
         if (!parsed.success) return null;
         const { lat, lng, error } = parsed.data;

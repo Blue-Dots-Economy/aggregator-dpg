@@ -212,6 +212,21 @@ describe('createMapplsPlaceSearch', () => {
     );
   });
 
+  it('gives no point for a 401 or 403, warning once and without an error', async () => {
+    const { createMapplsPlaceSearch } = await freshModule();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const provider = createMapplsPlaceSearch('k');
+    fetchMock.mockResolvedValueOnce(json(401, { code: 'NO_ACTIVE_SESSION' }));
+    fetchMock.mockResolvedValueOnce(json(403, { error: 'CROSS_SITE_REJECTED' }));
+    fetchMock.mockResolvedValueOnce(json(401, { code: 'NO_ACTIVE_SESSION' }));
+
+    expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toBeNull();
+    expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toBeNull();
+    expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
   it('logs a misconfiguration and keeps the pick without a point', async () => {
     const { createMapplsPlaceSearch } = await freshModule();
     fetchMock.mockResolvedValue(json(503, { error: 'GEO_CONFIG_ERROR', message: 'x' }));

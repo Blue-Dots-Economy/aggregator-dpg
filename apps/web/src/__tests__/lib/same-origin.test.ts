@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
-import { expectedOrigin, rejectCrossSite } from '@/lib/same-origin';
+import { expectedOrigin, isCrossSiteRead, rejectCrossSite } from '@/lib/same-origin';
 
 function req(headers: Record<string, string>): NextRequest {
   return new NextRequest('http://portal.test/api/console/user/invite', {
@@ -68,5 +68,27 @@ describe('rejectCrossSite (C11)', () => {
   it('treats a missing content-type as non-JSON (415)', () => {
     const r = req({ origin: 'http://portal.test' });
     expect(rejectCrossSite(r)?.status).toBe(415);
+  });
+});
+
+describe('isCrossSiteRead', () => {
+  const read = (headers: Record<string, string>) =>
+    new NextRequest('http://portal.test/api/geo/place', { headers });
+
+  it('admits same-origin and same-site reads, and reads with neither header', () => {
+    delete process.env.PUBLIC_PORTAL_URL;
+    expect(isCrossSiteRead(read({ 'sec-fetch-site': 'same-origin' }))).toBe(false);
+    expect(isCrossSiteRead(read({ 'sec-fetch-site': 'same-site' }))).toBe(false);
+    expect(isCrossSiteRead(read({ origin: 'http://portal.test' }))).toBe(false);
+    expect(isCrossSiteRead(read({}))).toBe(false);
+  });
+
+  it('refuses a cross-site fetch site or a foreign Origin', () => {
+    delete process.env.PUBLIC_PORTAL_URL;
+    expect(isCrossSiteRead(read({ 'sec-fetch-site': 'cross-site' }))).toBe(true);
+    expect(isCrossSiteRead(read({ 'sec-fetch-site': 'none' }))).toBe(true);
+    expect(
+      isCrossSiteRead(read({ 'sec-fetch-site': 'same-origin', origin: 'https://evil.example' })),
+    ).toBe(true);
   });
 });

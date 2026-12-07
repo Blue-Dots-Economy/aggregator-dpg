@@ -1,5 +1,5 @@
 /**
- * Redis cache of resolved Mappls refs for the anonymous `/api/geo/place`
+ * Redis cache of resolved Mappls refs for the `/api/geo/place`
  * route, so a repeated pick costs no provider call and no budget. Part of
  * `apps/web`; server-only.
  *

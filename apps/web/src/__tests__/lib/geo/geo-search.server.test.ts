@@ -1,12 +1,15 @@
 /**
  * Route tests for GET /api/geo/place (#1232).
  *
- * Mappls is stubbed at `fetch`; the Redis counters use an in-memory stand-in.
+ * Mappls is stubbed at `fetch`; the Redis counters use an in-memory stand-in
+ * and the session store its fake.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import { _resetGeoSearchSettings } from '@/lib/geo/geo-search-settings';
 import { logger } from '@/lib/logger';
+import { SESSION_COOKIE } from '@/lib/cookies';
+import { SessionStoreFake, buildSessionData } from '@/lib/session/testing';
 
 const counts = new Map<string, number>();
 const stored = new Map<string, { value: string; ttl: number }>();
@@ -25,6 +28,8 @@ const memoryRedis = {
 };
 const redis = { client: (): unknown => memoryRedis };
 vi.mock('@/lib/session/redis-client', () => ({ getRedisClient: () => redis.client() }));
+const sessions = new SessionStoreFake({ ttlSec: 60 });
+vi.mock('@/lib/session', () => ({ getSessionStore: () => sessions }));
 
 import { GET as place } from '@/app/api/geo/place/route';
 import { _resetGeoPlaceConfigLog } from '@/lib/geo/geo-search.server';
@@ -42,8 +47,15 @@ const ENV = {
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-const get = (path: string, ip = '1.2.3.4') =>
-  new NextRequest(`http://localhost${path}`, { headers: { 'x-forwarded-for': ip } });
+const SID = 'sess-geo';
+
+const get = (path: string, ip = '1.2.3.4', headers: Record<string, string> = {}) =>
+  new NextRequest(`http://localhost${path}`, {
+    headers: { 'x-forwarded-for': ip, cookie: `${SESSION_COOKIE}=${SID}`, ...headers },
+  });
+
+const anonymous = (path: string) =>
+  new NextRequest(`http://localhost${path}`, { headers: { 'x-forwarded-for': '1.2.3.4' } });
 
 describe('GET /api/geo/place', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
@@ -55,6 +67,7 @@ describe('GET /api/geo/place', () => {
     counts.clear();
     stored.clear();
     redis.client = () => memoryRedis;
+    sessions.seed([{ sid: SID, data: buildSessionData() }]);
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
   });
@@ -177,29 +190,93 @@ describe('GET /api/geo/place', () => {
     expect(error).toHaveBeenCalledTimes(1);
   });
 
-  it('fails open when the Redis client cannot be had', async () => {
+  it('fails closed with 503 when the Redis client cannot be had, without calling Mappls', async () => {
     redis.client = () => {
       throw new Error('Redis client is shutting down');
     };
-    fetchMock.mockResolvedValue(json(200, { latitude: 12.9, longitude: 77.5 }));
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 
     const res = await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: 'GEOCODER_UNAVAILABLE' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: 'geo.admitGeoCall', status: 'failure' }),
+    );
+  });
+
+  it('fails closed with 503 when admission errors, without calling Mappls', async () => {
+    redis.client = () => ({ ...memoryRedis, incr: () => Promise.reject(new Error('down')) });
+    vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+    const res = await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: 'GEOCODER_UNAVAILABLE' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('fails closed with 503 past the Redis deadline when Redis hangs, and warns', async () => {
+    redis.client = () => ({ incr: hang, expire: hang, get: hang, set: hang });
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+    const res = await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: 'GEOCODER_UNAVAILABLE' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: 'geo.place.cacheRead', status: 'skipped' }),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: 'geo.admitGeoCall', status: 'failure' }),
+    );
+  });
+
+  it('answers 401 without a session, before Redis or Mappls', async () => {
+    const touched = vi.fn(() => memoryRedis);
+    redis.client = touched;
+
+    const res = await place(anonymous('/api/geo/place?ref=ABC123'));
+    const expired = await place(
+      get('/api/geo/place?ref=ABC123', '1.2.3.4', { cookie: `${SESSION_COOKIE}=gone` }),
+    );
+
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ code: 'NO_ACTIVE_SESSION' });
+    expect(expired.status).toBe(401);
+    expect(touched).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 CROSS_SITE_REJECTED for a cross-site Origin or fetch site', async () => {
+    const byOrigin = await place(
+      get('/api/geo/place?ref=ABC123', '1.2.3.4', { origin: 'https://evil.example' }),
+    );
+    const bySite = await place(
+      get('/api/geo/place?ref=ABC123', '1.2.3.4', { 'sec-fetch-site': 'cross-site' }),
+    );
+
+    expect(byOrigin.status).toBe(403);
+    expect(await byOrigin.json()).toMatchObject({ error: 'CROSS_SITE_REJECTED' });
+    expect(bySite.status).toBe(403);
+    expect(counts.size).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('admits a signed-in same-origin browser request', async () => {
+    fetchMock.mockResolvedValue(json(200, { latitude: 12.9, longitude: 77.5 }));
+
+    const res = await place(
+      get('/api/geo/place?ref=ABC123', '1.2.3.4', {
+        origin: 'http://localhost',
+        'sec-fetch-site': 'same-origin',
+      }),
+    );
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ lat: 12.9, lng: 77.5 });
-  });
-
-  it('fails open past the Redis deadline when Redis hangs, and warns', async () => {
-    redis.client = () => ({ incr: hang, expire: hang, get: hang, set: hang });
-    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-    fetchMock.mockResolvedValue(json(200, { latitude: 12.9, longitude: 77.5 }));
-
-    const res = await place(get('/api/geo/place?ref=ABC123'));
-
-    expect(res.status).toBe(200);
-    expect(warn).toHaveBeenCalledWith(
-      expect.objectContaining({ operation: 'geo.admitGeoCall', status: 'skipped' }),
-    );
   });
 
   it('answers a cached point without calling Mappls or counting against the limits', async () => {

@@ -70,6 +70,12 @@ describe('readGeoSearchSettings', () => {
   it('falls back to the defaults for invalid limits', () => {
     const s = readGeoSearchSettings({ GEO_PLACE_PER_MINUTE: '0', GEO_PLACE_DAILY_CAP: 'x' });
     expect(s.perMinute).toBe(GEO_SEARCH_DEFAULTS.perMinute);
-    expect(s.dailyCap).toBeUndefined();
+    expect(s.dailyCap).toBe(GEO_SEARCH_DEFAULTS.dailyCap);
+  });
+
+  it('defaults the daily cap to 20000 when unset or blank', () => {
+    expect(readGeoSearchSettings({}).dailyCap).toBe(20_000);
+    expect(readGeoSearchSettings({ GEO_PLACE_DAILY_CAP: ' ' }).dailyCap).toBe(20_000);
+    expect(readGeoSearchSettings({ GEO_PLACE_DAILY_CAP: '-5' }).dailyCap).toBe(20_000);
   });
 });

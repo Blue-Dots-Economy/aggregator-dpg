@@ -59,3 +59,17 @@ export function rejectCrossSite(req: NextRequest): NextResponse | null {
   }
   return null;
 }
+
+/**
+ * Tells whether a read was sent by another site.
+ *
+ * @param req - The incoming request.
+ * @returns True when `Sec-Fetch-Site` is neither `same-origin` nor `same-site`,
+ *   or `Origin` is not the portal's origin; false when both are absent.
+ */
+export function isCrossSiteRead(req: NextRequest): boolean {
+  const site = req.headers.get('sec-fetch-site');
+  if (site && site !== 'same-origin' && site !== 'same-site') return true;
+  const origin = req.headers.get('origin');
+  return origin !== null && origin !== expectedOrigin(req);
+}

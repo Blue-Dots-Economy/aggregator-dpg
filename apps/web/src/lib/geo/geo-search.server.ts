@@ -1,6 +1,6 @@
 /**
  * Handler behind `GET /api/geo/place`: the point of a picked Mappls
- * suggestion, for the anonymous address widgets. Part of `apps/web`;
+ * suggestion, for signed-in, same-site callers. Part of `apps/web`;
  * server-only.
  *
  * Mirrors the Signals API's `/v1/geo/place` contract.
@@ -14,9 +14,13 @@ import {
   errorMessage,
   errorType,
 } from '@aggregator-dpg/shared-primitives/errors';
+import { unauthorizedResponse } from '../bff-errors';
 import { invalidQueryResponse } from '../bff-input';
 import { clientIp } from '../client-ip';
+import { SESSION_COOKIE } from '../cookies';
 import { logger, pickRequestId } from '../logger';
+import { isCrossSiteRead } from '../same-origin';
+import { getSessionStore } from '../session';
 import { getRedisClient } from '../session/redis-client';
 import { admitGeoCall, type GeoBudgetVerdict } from './geo-budget.server';
 import { cachePlace, readCachedPlace, type CachedPlace } from './geo-place-cache.server';
@@ -26,7 +30,7 @@ import type { LatLng } from './types';
 
 const ELOC_RE = /^[A-Za-z0-9]{6,10}$/;
 
-/** Deadline for one Redis step (cache read, admission, cache write); past it the step is skipped. */
+/** Deadline for one Redis step (cache read, admission, cache write); past it the step counts as a Redis failure. */
 export const GEO_REDIS_DEADLINE_MS = 500;
 
 let loggedConfigProblem = false;
@@ -38,7 +42,7 @@ export function _resetGeoPlaceConfigLog(): void {
 
 /** A refusal sent as `{ error, message }`. */
 interface Fail {
-  status: 404 | 429 | 503;
+  status: 403 | 404 | 429 | 503;
   error: string;
   message: string;
 }
@@ -47,6 +51,11 @@ const NOT_AVAILABLE: Fail = {
   status: 404,
   error: 'GEO_PLACE_NOT_AVAILABLE',
   message: 'Place lookup through this app is not used by this deployment',
+};
+const CROSS_SITE: Fail = {
+  status: 403,
+  error: 'CROSS_SITE_REJECTED',
+  message: 'Place lookup is only available to this site',
 };
 const CONFIG_ERROR: Fail = {
   status: 503,
@@ -72,9 +81,8 @@ function ok(body: unknown): NextResponse {
   return NextResponse.json(body, { headers: { 'cache-control': 'no-store' } });
 }
 
-/** Checks the deployment uses Mappls and is configured for it; logs a misconfiguration once per process. */
+/** Checks the Mappls deployment is configured; logs a misconfiguration once per process. */
 function readiness(settings: GeoSearchSettings): Fail | null {
-  if (!settings.mappls) return NOT_AVAILABLE;
   if (settings.configProblem || !settings.apiKey) {
     if (loggedConfigProblem) return CONFIG_ERROR;
     loggedConfigProblem = true;
@@ -130,13 +138,26 @@ async function redisStep<T>(
   }
 }
 
-/** Counts the call against the caller's limit and the daily cap. */
+/** True when the request carries a live session cookie. */
+async function signedIn(req: NextRequest): Promise<boolean> {
+  const sid = req.cookies.get(SESSION_COOKIE)?.value;
+  return sid !== undefined && (await getSessionStore().get(sid)).ok;
+}
+
+/** Counts the call against the caller's limit and the daily cap; refuses when Redis cannot count it. */
 async function admit(req: NextRequest, settings: GeoSearchSettings): Promise<Fail | null> {
-  const verdict = await redisStep<GeoBudgetVerdict>(
-    'geo.admitGeoCall',
-    (redis) => admitGeoCall(redis, clientIp(req.headers), settings),
-    'ok',
-  );
+  let verdict: GeoBudgetVerdict;
+  try {
+    verdict = await withinDeadline(admitGeoCall(getRedisClient(), clientIp(req.headers), settings));
+  } catch (err) {
+    logger.warn({
+      operation: 'geo.admitGeoCall',
+      status: 'failure',
+      error: errorMessage(err),
+      error_type: errorType(err),
+    });
+    return UNAVAILABLE;
+  }
   if (verdict === 'rate_limited') {
     return {
       status: 429,
@@ -157,10 +178,13 @@ function placeResponse(point: LatLng | null): NextResponse {
  * `GET /api/geo/place?ref=`: the point `{ lat, lng }` of a suggestion's eLoc.
  *
  * @param req - The request.
- * @returns 200, 400 for a bad ref, or a `{ error, message }` refusal.
+ * @returns 200, 400 for a bad ref, 401 without a session, or a `{ error, message }` refusal.
  */
 export async function geoPlaceResponse(req: NextRequest): Promise<NextResponse> {
   const settings = getGeoSearchSettings();
+  if (!settings.mappls) return send(NOT_AVAILABLE);
+  if (isCrossSiteRead(req)) return send(CROSS_SITE);
+  if (!(await signedIn(req))) return unauthorizedResponse();
   const notReady = readiness(settings);
   if (notReady) return send(notReady);
   const ref = req.nextUrl.searchParams.get('ref') ?? '';

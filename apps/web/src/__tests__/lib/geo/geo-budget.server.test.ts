@@ -62,18 +62,13 @@ describe('admitGeoCall', () => {
     warn.mockRestore();
   });
 
-  it('lets the call through when Redis fails', async () => {
+  it('throws when Redis fails, so the caller can refuse the call', async () => {
     const broken: CounterStore = {
       incr: () => Promise.reject(new Error('down')),
       expire: () => Promise.resolve(0),
     };
-    expect(await admitGeoCall(broken, 'a', { perMinute: 1, dailyCap: 1 }, NOW)).toBe('ok');
-  });
-
-  it('applies no daily cap when dailyCap is unset', async () => {
-    const store = new CounterFake();
-    for (let i = 0; i < 5; i++) {
-      expect(await admitGeoCall(store, `ip-${i}`, { perMinute: 10 }, NOW)).toBe('ok');
-    }
+    await expect(admitGeoCall(broken, 'a', { perMinute: 1, dailyCap: 1 }, NOW)).rejects.toThrow(
+      'down',
+    );
   });
 });
