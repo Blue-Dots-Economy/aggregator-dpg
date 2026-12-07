@@ -608,6 +608,33 @@ describe('console routes /v1/user, /v1/org', () => {
         .map((u) => u.id)
         .sort((a, b) => a.localeCompare(b));
 
+    it("leaves a former network admin's inactive account out of the network admin's team list and counts", async () => {
+      const team = networkAdminOrg();
+      orgs.seed([team]);
+      const C5 = '00000000-0000-4000-8000-0000000000c5';
+      const C6 = '00000000-0000-4000-8000-0000000000c6';
+      const C7 = '00000000-0000-4000-8000-0000000000c7';
+      coordinators.seed([
+        coordinator(C5, team.id, 'active', 5),
+        coordinator(C6, team.id, 'inactive', 6),
+        coordinator(C7, ORG_A, 'inactive', 7),
+      ]);
+
+      expect(ids(await post('/v1/user/search', 'na', { filter: { org_id: team.id } }))).toEqual([
+        C5,
+      ]);
+      const read = (await get(`/v1/org/read/${team.id}`, 'na')).json() as {
+        coordinator_count: number;
+      };
+      expect(read.coordinator_count).toBe(1);
+      const listed = (await post('/v1/org/search', 'na', {})).json() as {
+        orgs: Array<{ id: string; coordinator_count: number }>;
+      };
+      expect(listed.orgs.find((o) => o.id === team.id)?.coordinator_count).toBe(1);
+      // An inactive account in an ordinary org still shows to its owner.
+      expect(ids(await post('/v1/user/search', 'a', {}))).toContain(C7);
+    });
+
     it('scopes an owner to its org, and the network admin to the orgs it owns', async () => {
       expect(ids(await post('/v1/user/search', 'a', {}))).toEqual(
         [C1, C3].sort((a, b) => a.localeCompare(b)),

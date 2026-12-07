@@ -3819,7 +3819,7 @@
         "tags": [
           "console"
         ],
-        "description": "Filters by org, status and served domain; an org outside reach yields an empty page. An owner sees the coordinators of the organisations it owns only, not those of their child organisations. Keyset paged by an opaque cursor.",
+        "description": "Filters by org, status and served domain; an org outside reach yields an empty page. An owner sees the coordinators of the organisations it owns only, not those of their child organisations. For the network admin, inactive accounts in its home org (a former network admin's own) are left out, as they are from that org's coordinator_count. Keyset paged by an opaque cursor.",
         "requestBody": {
           "required": true,
           "content": {

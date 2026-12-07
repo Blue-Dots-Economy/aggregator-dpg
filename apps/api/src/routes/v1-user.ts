@@ -98,6 +98,20 @@ function dbDown(subOperation: string, message: string): never {
 }
 
 /**
+ * The network admin's team org, whose inactive accounts (a former network
+ * admin's own) the network admin's lists leave out. Empty for anyone else,
+ * who cannot see that org.
+ *
+ * @throws {HttpError} DB_UNAVAILABLE.
+ */
+async function networkTeamOf(actor: Actor): Promise<string[]> {
+  if (!isNetworkAdmin(actor)) return [];
+  const team = await getOrganisationStore().findNetworkAdminOrg();
+  if (!team.ok) dbDown('orgStore.findNetworkAdminOrg', team.error.message);
+  return team.value ? [team.value.id] : [];
+}
+
+/**
  * The Keycloak user id of a coordinator's login.
  *
  * @param userId - The coordinator's `users.id`.
@@ -589,7 +603,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: 'Coordinators within reach, newest first',
         description:
-          'Filters by org, status and served domain; an org outside reach yields an empty page. An owner sees the coordinators of the organisations it owns only, not those of their child organisations. Keyset paged by an opaque cursor.',
+          "Filters by org, status and served domain; an org outside reach yields an empty page. An owner sees the coordinators of the organisations it owns only, not those of their child organisations. For the network admin, inactive accounts in its home org (a former network admin's own) are left out, as they are from that org's coordinator_count. Keyset paged by an opaque cursor.",
         body: UserSearchRequestSchema,
         response: { 200: UserSearchResponseSchema, ...errorResponses(400, 401, 403, 503) },
       },
@@ -601,6 +615,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         orgIds: narrowOrgFilter(await manageScope(req, actor, 'view'), body.filter.org_id),
         ...(body.filter.status ? { status: body.filter.status } : {}),
         ...(body.filter.serves ? { serves: body.filter.serves } : {}),
+        hideInactiveIn: await networkTeamOf(actor),
         ...(body.cursor ? { cursor: decodeUserCursor(body.cursor) } : {}),
         ...(body.limit ? { limit: body.limit } : {}),
       });

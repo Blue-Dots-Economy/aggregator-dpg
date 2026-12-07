@@ -183,6 +183,29 @@ suite('console store methods (Postgres)', () => {
         [ids.orgB]: { total: 1, pending: 1 },
       });
     });
+
+    it('leaves inactive accounts of the hideInactiveIn orgs out of search and counts', async () => {
+      await pool.query(`UPDATE users SET status = 'inactive' WHERE id = $1`, [ids.c3]);
+      try {
+        const hidden = await coordinators.search({ orgIds: null, hideInactiveIn: [ids.orgB] });
+        expect(hidden.ok && hidden.value.rows.map((r) => r.id)).not.toContain(ids.c3);
+        expect(hidden.ok && hidden.value.rows.map((r) => r.id)).toEqual(
+          expect.arrayContaining([ids.c1, ids.c2]),
+        );
+        const shown = await coordinators.search({ orgIds: null, hideInactiveIn: [ids.orgA] });
+        expect(shown.ok && shown.value.rows.map((r) => r.id)).toContain(ids.c3);
+
+        const counts = await coordinators.countByOrg([ids.orgA, ids.orgB], [ids.orgB]);
+        expect(counts.ok && counts.value).toMatchObject({
+          [ids.orgA]: { total: 2, pending: 1 },
+          [ids.orgB]: { total: 0, pending: 0 },
+        });
+        const all = await coordinators.countByOrg([ids.orgB]);
+        expect(all.ok && all.value[ids.orgB]).toEqual({ total: 1, pending: 0 });
+      } finally {
+        await pool.query(`UPDATE users SET status = 'pending' WHERE id = $1`, [ids.c3]);
+      }
+    });
   });
 
   describe('org search and ownership', () => {
