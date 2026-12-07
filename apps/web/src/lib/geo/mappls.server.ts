@@ -65,7 +65,7 @@ async function callMappls(url: URL, timeoutMs: number): Promise<Response> {
       failure = upstream.message;
     }
     logger.warn({ operation: 'mappls.call', status: 'failure', error: failure, attempt });
-    await new Promise((r) => setTimeout(r, RETRY_BASE_BACKOFF_MS * 2 ** (attempt - 1)));
+    await new Promise((r) => setTimeout(r, RETRY_BASE_BACKOFF_MS * 2 ** (attempt - 1))); // NOSONAR typescript:S9382 — retries wait their backoff in turn
   }
 }
 

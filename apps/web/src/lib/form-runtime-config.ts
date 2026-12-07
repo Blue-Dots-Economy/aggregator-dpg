@@ -105,6 +105,49 @@ function countryCode(raw: string | undefined): string | undefined {
 }
 
 /**
+ * `PHONE_COUNTRIES`, or `undefined` when unset or invalid (logged; the portal falls back to India).
+ *
+ * @returns The configured list, unchanged, when it parses.
+ */
+function readPhoneCountriesSetting(): string | undefined {
+  const configured = cleaned(process.env.PHONE_COUNTRIES);
+  const phoneCheck = readPhoneCountries(configured);
+  if (!phoneCheck.ok) {
+    // The api and worker refuse to start on this; the portal falls back to India.
+    console.error('[formRuntimeConfig] PHONE_COUNTRIES ignored:', phoneCheck.error.message);
+  }
+  return phoneCheck.ok ? configured : undefined;
+}
+
+/**
+ * The Mappls browser settings, read only on a Mappls deployment; invalid values are logged.
+ *
+ * @param mapProvider - The deployment's map provider.
+ * @returns The web key and plugin search timeout, each when set and valid.
+ */
+function readMapplsSettings(mapProvider: ReturnType<typeof parseMapProvider>): {
+  mapplsWebKey?: string;
+  mapplsSearchTimeoutMs?: number;
+} {
+  if (mapProvider !== 'mappls') return {};
+  const mapplsWebKey = cleaned(process.env.MAPPLS_WEB_KEY);
+  if (!mapplsWebKey && !warnedNoMapplsWebKey) {
+    warnedNoMapplsWebKey = true;
+    console.warn('[formRuntimeConfig] MAP_PROVIDER=mappls but MAPPLS_WEB_KEY is not set');
+  }
+  const rawSearchTimeout = cleaned(process.env.MAPPLS_SEARCH_TIMEOUT_MS);
+  const searchTimeout = Number(rawSearchTimeout);
+  const validTimeout = Number.isInteger(searchTimeout) && searchTimeout > 0;
+  if (rawSearchTimeout && !validTimeout) {
+    console.error('[formRuntimeConfig] MAPPLS_SEARCH_TIMEOUT_MS ignored: not a positive integer');
+  }
+  return {
+    ...(mapplsWebKey ? { mapplsWebKey } : {}),
+    ...(validTimeout ? { mapplsSearchTimeoutMs: searchTimeout } : {}),
+  };
+}
+
+/**
  * Resolves the form widgets' runtime configuration from the environment.
  *
  * Server-only. Publish the result through {@link FormRuntimeConfigProvider}.
@@ -123,27 +166,8 @@ export function getFormRuntimeConfig(): FormRuntimeConfig {
   const photonUrl = cleaned(process.env.PHOTON_URL);
   const geoCountry = countryCode(process.env.GEO_COUNTRY);
   const referenceBaseUrl = cleaned(process.env.REFERENCE_BASE_URL);
-  const configured = cleaned(process.env.PHONE_COUNTRIES);
-  const phoneCheck = readPhoneCountries(configured);
-  if (!phoneCheck.ok) {
-    // The api and worker refuse to start on this; the portal falls back to India.
-    console.error('[formRuntimeConfig] PHONE_COUNTRIES ignored:', phoneCheck.error.message);
-  }
-  const phoneCountries = phoneCheck.ok ? configured : undefined;
-  const mapplsWebKey = mapProvider === 'mappls' ? cleaned(process.env.MAPPLS_WEB_KEY) : undefined;
-  const rawSearchTimeout = cleaned(process.env.MAPPLS_SEARCH_TIMEOUT_MS);
-  const searchTimeout = Number(rawSearchTimeout);
-  const mapplsSearchTimeoutMs =
-    mapProvider === 'mappls' && Number.isInteger(searchTimeout) && searchTimeout > 0
-      ? searchTimeout
-      : undefined;
-  if (mapProvider === 'mappls' && rawSearchTimeout && !mapplsSearchTimeoutMs) {
-    console.error('[formRuntimeConfig] MAPPLS_SEARCH_TIMEOUT_MS ignored: not a positive integer');
-  }
-  if (mapProvider === 'mappls' && !mapplsWebKey && !warnedNoMapplsWebKey) {
-    warnedNoMapplsWebKey = true;
-    console.warn('[formRuntimeConfig] MAP_PROVIDER=mappls but MAPPLS_WEB_KEY is not set');
-  }
+  const phoneCountries = readPhoneCountriesSetting();
+  const { mapplsWebKey, mapplsSearchTimeoutMs } = readMapplsSettings(mapProvider);
   return {
     ...(mapProvider === 'mappls' ? { geoSearch: 'mappls' as const } : {}),
     ...(mapplsWebKey ? { mapplsWebKey } : {}),
