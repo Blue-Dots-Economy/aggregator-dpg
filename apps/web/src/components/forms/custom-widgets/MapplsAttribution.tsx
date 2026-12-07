@@ -1,9 +1,10 @@
 /**
- * The "Powered by MapmyIndia" line Mappls' branding terms require under its
- * search results. Kept in English: it stands in for the provider's logo.
+ * The Mappls logo Mappls' branding guidelines require under its search
+ * results, in an approved position (bottom centre of the suggestion list).
  *
  * @module apps/web/components/forms/custom-widgets/MapplsAttribution
  */
+import Image from 'next/image';
 
 /**
  * Mappls attribution, shown under the suggestion list on a Mappls deployment.
@@ -14,9 +15,15 @@ export function MapplsAttribution() {
   return (
     <div
       data-testid="map-attribution"
-      className="border-t border-(--bd-border) px-2 py-1 text-right text-[11px] text-(--bd-muted)"
+      className="border-t border-(--bd-border) px-2 py-1 text-center"
     >
-      Powered by MapmyIndia
+      <Image
+        src="/map-providers/mappls-logo.png"
+        alt="Mappls MapmyIndia"
+        width={55}
+        height={24}
+        className="inline-block h-6 w-auto"
+      />
     </div>
   );
 }
