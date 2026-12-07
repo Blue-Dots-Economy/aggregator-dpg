@@ -28,6 +28,8 @@ interface AuthContextValue {
   acting: boolean;
   /** The acting account's organisation name; null when not acting or not known. */
   actingOrgName: string | null;
+  /** True when the acting account belongs to the network admin's team org. */
+  actingInNetworkTeam: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -47,9 +49,10 @@ export interface AuthProviderProps {
   capabilities?: readonly string[] | null;
   /**
    * Set when an org owner acts as their own coordinator account, with that
-   * account's organisation name (null when not known). Null or absent otherwise.
+   * account's organisation name (null when not known) and whether that org is
+   * the network admin's team. Null or absent otherwise.
    */
-  acting?: { orgName: string | null } | null;
+  acting?: { orgName: string | null; networkTeam?: boolean } | null;
 }
 
 /**
@@ -79,6 +82,7 @@ export function AuthProvider({
       can: (capability: string) => canWith(capabilities, capability),
       acting: acting !== null,
       actingOrgName: acting?.orgName ?? null,
+      actingInNetworkTeam: acting?.networkTeam === true,
     }),
     [initialUser, signOut, supportEnabled, capabilities, acting],
   );

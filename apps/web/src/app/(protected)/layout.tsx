@@ -61,7 +61,12 @@ export default async function ProtectedLayout({ children }: { children: ReactNod
   const capabilities = actor.ok ? (actor.me.capabilities ?? null) : null;
   const user = acting && actor.ok ? accountUser(actor.me) : sessionUser(session);
   // Acting mode stays visible on a transient `/me` failure; only the org name is missing then.
-  const actingInfo = acting ? { orgName: actor.ok ? coordinatorOrgName(actor.me) : null } : null;
+  const actingInfo = acting
+    ? {
+        orgName: actor.ok ? coordinatorOrgName(actor.me) : null,
+        networkTeam: actor.ok && inNetworkTeam(actor.me),
+      }
+    : null;
 
   return (
     <AuthProvider
@@ -118,4 +123,9 @@ function actingActorUsable(actor: ConsoleActorResult): boolean {
 /** The coordinator account's organisation name, for the shell and the onboarding banner; null when unknown. */
 function coordinatorOrgName(me: MeResponse): string | null {
   return (me.orgs.find((o) => o.org_type === 'aggregator') ?? me.orgs[0])?.name || null;
+}
+
+/** Whether the coordinator account belongs to the network admin's team org. */
+function inNetworkTeam(me: MeResponse): boolean {
+  return me.orgs.some((o) => o.is_network_admin_org);
 }
