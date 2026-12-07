@@ -114,15 +114,9 @@ async function selfAdd(
   log: FastifyBaseLogger,
   requestId: string | undefined,
 ): Promise<SelfAddResult<Coordinator>> {
-  if (actor.userType !== 'admin') return refuse('NOT_ORG_OWNER', 'caller is not an org owner');
-  const found = await getOrganisationStore().findById(input.org_id);
-  if (!found.ok) return refuse('UNAVAILABLE', 'organisation store');
-  const org = found.value;
-  if (org?.ownerUserId !== actor.userId) {
-    return refuse('NOT_ORG_OWNER', 'caller does not own the organisation');
-  }
-  const eligible = orgEligibility(actor, org);
-  if (eligible !== null) return refuse('ORG_NOT_ELIGIBLE', eligible);
+  const owned = await ownedEligibleOrg(actor, input.org_id);
+  if (!owned.success) return owned;
+  const org = owned.value;
   const newPhone = org.ownerPhone ? null : parsePhoneInput(input.phone);
   if (newPhone && !newPhone.success) return newPhone;
 
@@ -160,6 +154,27 @@ async function selfAdd(
   if (!prepared.success) return prepared;
 
   return approve(prepared.value, actor.userId, log, requestId);
+}
+
+/**
+ * The org the caller adds itself to: it must be an admin that owns the org,
+ * and the org must take a self-add.
+ *
+ * @param actor - The caller.
+ * @param orgId - The requested org.
+ * @returns The org, or why it cannot be used.
+ */
+async function ownedEligibleOrg(actor: Actor, orgId: string): Promise<SelfAddResult<Organisation>> {
+  if (actor.userType !== 'admin') return refuse('NOT_ORG_OWNER', 'caller is not an org owner');
+  const found = await getOrganisationStore().findById(orgId);
+  if (!found.ok) return refuse('UNAVAILABLE', 'organisation store');
+  const org = found.value;
+  if (org?.ownerUserId !== actor.userId) {
+    return refuse('NOT_ORG_OWNER', 'caller does not own the organisation');
+  }
+  const eligible = orgEligibility(actor, org);
+  if (eligible !== null) return refuse('ORG_NOT_ELIGIBLE', eligible);
+  return ok(org);
 }
 
 /**

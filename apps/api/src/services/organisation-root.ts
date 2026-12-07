@@ -282,6 +282,35 @@ async function followRootOwner(
   return { changed: true, deactivated };
 }
 
+/**
+ * Releases the home org's former owner once it owns no org, unless it still
+ * owns the root or the Default org (their own release covers that case).
+ *
+ * @param tx - The caller's transaction.
+ * @param nao - The home org as read before the handover, or `null`.
+ * @param changed - Whether the handover moved the home org.
+ * @param root - The root as read before the handover.
+ * @param dflt - The Default org as read before the handover.
+ * @returns The released account id, or `null`.
+ */
+async function releaseFormerTeamOwner(
+  tx: DbExecutor,
+  nao: RootOrgState | null,
+  changed: boolean,
+  root: RootOrgState,
+  dflt: RootOrgState,
+): Promise<string | null> {
+  if (
+    !changed ||
+    !nao ||
+    nao.ownerUserId === root.ownerUserId ||
+    nao.ownerUserId === dflt.ownerUserId
+  ) {
+    return null;
+  }
+  return (await releaseIfUnowned(tx, nao.ownerUserId)) ? nao.ownerUserId : null;
+}
+
 /** What {@link reconcileRootOrganisations} changed. */
 type Changed = RootState['changed'];
 
@@ -372,30 +401,23 @@ async function applyOwners( // NOSONAR typescript:S3776 — inherently branchy d
   const handover = await followRootOwner(tx, nao, rootOwner);
   const naoChanged = handover.changed;
   const released = new Set<string>();
-  if (
-    nao &&
-    naoChanged &&
-    nao.ownerUserId !== root.ownerUserId &&
-    nao.ownerUserId !== dflt.ownerUserId &&
-    (await releaseIfUnowned(tx, nao.ownerUserId))
-  ) {
-    released.add(nao.ownerUserId);
-  }
+  const formerTeamOwner = await releaseFormerTeamOwner(tx, nao, naoChanged, root, dflt);
+  if (formerTeamOwner) released.add(formerTeamOwner);
   if (changed.rootOwner && (await releaseIfUnowned(tx, root.ownerUserId))) {
     released.add(root.ownerUserId);
   }
   if (changed.defaultOwner && (await releaseIfUnowned(tx, dflt.ownerUserId))) {
     released.add(dflt.ownerUserId);
   }
-  const replaced = (org: RootOrgState, didChange: boolean): ReplacedOwner[] =>
-    didChange && org.ownerSubject
+  const replaced = (org: RootOrgState | null, didChange: boolean): ReplacedOwner[] =>
+    didChange && org?.ownerSubject
       ? [{ orgId: org.id, subject: org.ownerSubject, released: released.has(org.ownerUserId) }]
       : [];
   return {
     replaced: [
       ...replaced(root, changed.rootOwner),
       ...replaced(dflt, changed.defaultOwner),
-      ...(nao ? replaced(nao, naoChanged) : []),
+      ...replaced(nao, naoChanged),
     ],
     deactivated: handover.deactivated,
   };
