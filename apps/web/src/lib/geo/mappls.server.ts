@@ -70,13 +70,19 @@ async function callMappls(url: URL, timeoutMs: number): Promise<Response> {
 }
 
 /**
- * Rejects a refused key: a configuration fault, never retried or read as not-found.
+ * Rejects a refused key or a spent quota; neither is retried or read as not-found.
  *
- * @throws {ConfigError} On 401/403, or a 400 whose body names the token.
+ * @throws {ConfigError} On 401, or a 400 whose body names the token.
+ * @throws {UpstreamError} `UPSTREAM_QUOTA` on 403, Mappls' hourly/daily transaction limit.
  */
 async function assertKeyAccepted(res: Response, api: string): Promise<void> {
-  if (res.status === 401 || res.status === 403) {
-    throw new ConfigError(`mappls ${api}: key refused (http ${res.status})`);
+  if (res.status === 401) {
+    throw new ConfigError(`mappls ${api}: key refused (http 401)`);
+  }
+  if (res.status === 403) {
+    throw new UpstreamError(`mappls ${api}: hourly/daily transaction limit reached (http 403)`, {
+      code: 'UPSTREAM_QUOTA',
+    });
   }
   if (res.status === 400) {
     const body = ErrorBodySchema.safeParse(

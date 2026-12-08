@@ -1,5 +1,5 @@
 /**
- * Mappls point lookup for a picked address suggestion, for signed-in, same-site callers.
+ * Mappls point lookup for a picked address suggestion, for same-site callers (signed in or not).
  *
  *   GET /api/geo/place?ref=
  *

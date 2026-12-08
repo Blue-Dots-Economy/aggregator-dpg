@@ -1,6 +1,6 @@
 /**
  * Per-IP minute limit and per-deployment daily cap for Mappls calls made by
- * the signed-in `/api/geo/place` route. Part of `apps/web`; server-only.
+ * the same-site `/api/geo/place` route. Part of `apps/web`; server-only.
  *
  * Both are fixed-window counters in the web app's Redis. A Redis failure is
  * thrown to the caller, which refuses the call (fails closed).

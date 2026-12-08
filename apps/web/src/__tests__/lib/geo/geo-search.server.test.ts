@@ -234,20 +234,25 @@ describe('GET /api/geo/place', () => {
     );
   });
 
-  it('answers 401 without a session, before Redis or Mappls', async () => {
-    const touched = vi.fn(() => memoryRedis);
-    redis.client = touched;
+  it('serves a same-site caller without a session (the public registration forms)', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { latitude: 12.9, longitude: 77.6 }));
 
     const res = await place(anonymous('/api/geo/place?ref=ABC123'));
-    const expired = await place(
-      get('/api/geo/place?ref=ABC123', '1.2.3.4', { cookie: `${SESSION_COOKIE}=gone` }),
-    );
 
-    expect(res.status).toBe(401);
-    expect(await res.json()).toMatchObject({ code: 'NO_ACTIVE_SESSION' });
-    expect(expired.status).toBe(401);
-    expect(touched).not.toHaveBeenCalled();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ lat: 12.9, lng: 77.6 });
+  });
+
+  it('maps a spent Mappls quota (403) to 503 GEOCODER_UNAVAILABLE and does not cache it', async () => {
+    fetchMock.mockResolvedValue(json(403, {}));
+
+    const res = await place(get('/api/geo/place?ref=ABC123'));
+    const again = await place(get('/api/geo/place?ref=ABC123'));
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: 'GEOCODER_UNAVAILABLE' });
+    expect(again.status).toBe(503);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('answers 403 CROSS_SITE_REJECTED for a cross-site Origin or fetch site', async () => {

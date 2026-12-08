@@ -48,6 +48,15 @@ describe('Mappls calls', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('reads a 403 as a spent hourly/daily quota, not a refused key, without a retry', async () => {
+    fetchMock.mockResolvedValue(json(403, {}));
+    const err = await placeWithMappls('ABC123', 'k', 1000).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(UpstreamError);
+    expect(err).not.toBeInstanceOf(ConfigError);
+    expect((err as UpstreamError).code).toBe('UPSTREAM_QUOTA');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('reads a refused key as a configuration error, without a retry', async () => {
     fetchMock.mockResolvedValue(json(401, {}));
     await expect(placeWithMappls('ABC123', 'k', 1000)).rejects.toBeInstanceOf(ConfigError);

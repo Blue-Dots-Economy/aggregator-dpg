@@ -1,6 +1,6 @@
 /**
  * Handler behind `GET /api/geo/place`: the point of a picked Mappls
- * suggestion, for signed-in, same-site callers. Part of `apps/web`;
+ * suggestion, for same-site callers (signed in or not). Part of `apps/web`;
  * server-only.
  *
  * Mirrors the Signals API's `/v1/geo/place` contract.
@@ -14,13 +14,10 @@ import {
   errorMessage,
   errorType,
 } from '@aggregator-dpg/shared-primitives/errors';
-import { unauthorizedResponse } from '../bff-errors';
 import { invalidQueryResponse } from '../bff-input';
 import { clientIp } from '../client-ip';
-import { SESSION_COOKIE } from '../cookies';
 import { logger, pickRequestId } from '../logger';
 import { isCrossSiteRead } from '../same-origin';
-import { getSessionStore } from '../session';
 import { getRedisClient } from '../session/redis-client';
 import { admitGeoCall, type GeoBudgetVerdict } from './geo-budget.server';
 import { cachePlace, readCachedPlace, type CachedPlace } from './geo-place-cache.server';
@@ -138,12 +135,6 @@ async function redisStep<T>(
   }
 }
 
-/** True when the request carries a live session cookie. */
-async function signedIn(req: NextRequest): Promise<boolean> {
-  const sid = req.cookies.get(SESSION_COOKIE)?.value;
-  return sid !== undefined && (await getSessionStore().get(sid)).ok;
-}
-
 /** Counts the call against the caller's limit and the daily cap; refuses when Redis cannot count it. */
 async function admit(req: NextRequest, settings: GeoSearchSettings): Promise<Fail | null> {
   let verdict: GeoBudgetVerdict;
@@ -178,13 +169,12 @@ function placeResponse(point: LatLng | null): NextResponse {
  * `GET /api/geo/place?ref=`: the point `{ lat, lng }` of a suggestion's eLoc.
  *
  * @param req - The request.
- * @returns 200, 400 for a bad ref, 401 without a session, or a `{ error, message }` refusal.
+ * @returns 200, 400 for a bad ref, or a `{ error, message }` refusal.
  */
 export async function geoPlaceResponse(req: NextRequest): Promise<NextResponse> {
   const settings = getGeoSearchSettings();
   if (!settings.mappls) return send(NOT_AVAILABLE);
   if (isCrossSiteRead(req)) return send(CROSS_SITE);
-  if (!(await signedIn(req))) return unauthorizedResponse();
   const notReady = readiness(settings);
   if (notReady) return send(notReady);
   const ref = req.nextUrl.searchParams.get('ref') ?? '';
