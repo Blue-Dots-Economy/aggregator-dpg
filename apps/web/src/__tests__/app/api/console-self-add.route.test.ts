@@ -68,13 +68,24 @@ describe('POST /api/console/user/self-add', () => {
 
   it('passes a refusal through and keeps the cached actor', async () => {
     vi.mocked(callApi).mockResolvedValue(
+      json({ error: { code: 'INVALID_PHONE', title: 'Invalid phone number' } }, 400),
+    );
+    const res = await post();
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: 'INVALID_PHONE' } });
+    const session = await store.get(SID);
+    expect(session.ok && session.value.consoleActor?.me).toEqual(me);
+  });
+
+  it('drops the cached actor on a 409: the accounts changed elsewhere', async () => {
+    vi.mocked(callApi).mockResolvedValue(
       json({ error: { code: 'ALREADY_COORDINATOR', title: 'Conflict' } }, 409),
     );
     const res = await post();
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ error: { code: 'ALREADY_COORDINATOR' } });
     const session = await store.get(SID);
-    expect(session.ok && session.value.consoleActor?.me).toEqual(me);
+    expect(session.ok && session.value.consoleActor).toBeUndefined();
   });
 
   it('refuses a cross-site request without calling the API', async () => {

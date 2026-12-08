@@ -53,7 +53,9 @@ vi.mock('@/components/console/KnownAsPicker', () => ({
     <div data-testid="known-as-picker" data-parent-values={JSON.stringify(parentValues)} />
   ),
 }));
-vi.mock('@/components/console/OrgMoveDialog', () => ({ OrgMoveDialog: () => null }));
+vi.mock('@/components/console/OrgMoveDialog', () => ({
+  OrgMoveDialog: () => <div data-testid="org-move" />,
+}));
 vi.mock('@/components/console/ChildOrgsTree', () => ({ ChildOrgsTree: () => null }));
 vi.mock('@/components/console/RolesPanel', () => ({ RolesPanel: () => null }));
 vi.mock('@/components/console/OwnerAccessRepair', () => ({
@@ -322,5 +324,73 @@ describe('console org detail — repair owner access', () => {
     });
     await show();
     expect(screen.queryByTestId('owner-access-repair')).not.toBeInTheDocument();
+  });
+});
+
+describe("console org detail — the network admin's team org", () => {
+  const TEAM_ID = '00000000-0000-4000-8000-0000000000aa';
+
+  /** The network admin, owning its team org (`teamId`). */
+  const networkAdmin = (teamId: string): MeResponse => ({
+    kind: 'admin',
+    user: { id: 'na', contact: { name: null, email: 'na@net.org', phone: null } },
+    capabilities: ['network.administer'],
+    orgs: [
+      {
+        id: teamId,
+        name: 'Network Team',
+        slug: 'network-admin',
+        org_type: 'aggregator',
+        role: 'owner',
+        is_default: false,
+        is_network_admin_org: true,
+        capabilities: ['org.manage'],
+      },
+    ],
+    is_network_admin: true,
+  });
+
+  function mockNetworkAdminPage(target: Org, teamId: string) {
+    vi.mocked(getConsoleActor).mockResolvedValue({ ok: true, me: networkAdmin(teamId) } as never);
+    vi.mocked(consoleRead).mockImplementation(async (path: string) => {
+      if (path === `/v1/org/read/${ORG_ID}?fields=parent.known_as_values`) {
+        return {
+          org: { ...target, parent: null },
+          owner: {
+            id: target.is_network_admin_org ? 'na' : 'owner',
+            contact: { name: null, email: 'o@a.org', phone: null },
+          },
+          coordinator_count: 2,
+          child_count: 0,
+          pending_count: 0,
+        } satisfies OrgReadResponse as never;
+      }
+      if (path === '/v1/org/hierarchy') {
+        return {
+          network: { id: 'root', name: 'The Network' },
+          limits: { max_depth: 3, max_children: null, max_total_orgs: 100 },
+          total_orgs: 2,
+        };
+      }
+      throw new Error(`unexpected read ${path}`);
+    });
+  }
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('shows the network admin its team org with its users, and never offers to move it', async () => {
+    mockNetworkAdminPage(org({ slug: 'network-admin', is_network_admin_org: true }), ORG_ID);
+    await show();
+    expect(screen.getByText('console.org.view_coordinators')).toBeInTheDocument();
+    expect(screen.getByText('console.org.tile.coordinators')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-move')).toBeNull();
+  });
+
+  it("hides another org's users from the network admin, which may move that org", async () => {
+    mockNetworkAdminPage(org(), TEAM_ID);
+    await show();
+    expect(screen.queryByText('console.org.view_coordinators')).toBeNull();
+    expect(screen.queryByText('console.org.tile.coordinators')).toBeNull();
+    expect(screen.getByTestId('org-move')).toBeInTheDocument();
   });
 });

@@ -371,6 +371,28 @@ describe('console coordinators page — adding the owner to My Team', () => {
     expect(addMyself()).toBeNull();
   });
 
+  it('offers it to the network admin for its team even when the deployment turns self-add off', async () => {
+    const NAO = '00000000-0000-4000-8000-0000000000e0';
+    vi.mocked(ownerSelfAddMode).mockResolvedValueOnce('off');
+    vi.mocked(getConsoleActor).mockResolvedValue({
+      ok: true,
+      me: me({
+        is_network_admin: true,
+        capabilities: ['network.administer', 'org.manage'],
+        orgs: [
+          org({
+            id: 'root',
+            org_type: 'network_facilitator',
+            capabilities: ['network.administer'],
+          }),
+          org({ id: NAO, name: 'Network Team', is_network_admin_org: true }),
+        ],
+      }),
+    });
+    show(await renderPage());
+    expect(addMyself()).toBeInTheDocument();
+  });
+
   it('does not offer it for the Default organisation alone', async () => {
     vi.mocked(getConsoleActor).mockResolvedValue({
       ok: true,

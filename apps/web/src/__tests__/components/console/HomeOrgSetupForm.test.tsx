@@ -122,7 +122,7 @@ describe('<HomeOrgSetupForm />', () => {
     });
   });
 
-  it('shows the refusal when the team already exists', async () => {
+  it('opens My Team when the team was set up meanwhile, with no error', async () => {
     globalThis.fetch = vi.fn(async () =>
       Response.json(
         { error: { code: 'HOME_ORG_EXISTS', title: 'Team already set up', status: 409 } },
@@ -136,7 +136,26 @@ describe('<HomeOrgSetupForm />', () => {
     await act(async () => {
       accept?.();
     });
-    expect(await screen.findByText(/already set up/)).toBeTruthy();
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/console/coordinators'));
+    expect(refresh).toHaveBeenCalled();
+    expect(screen.queryByText(/already set up/)).toBeNull();
+  });
+
+  it('shows any other refusal and stays on the form', async () => {
+    globalThis.fetch = vi.fn(async () =>
+      Response.json(
+        { error: { code: 'ORG_NAME_TAKEN', title: 'Name taken', detail: 'Pick another name.' } },
+        { status: 409 },
+      ),
+    ) as unknown as typeof fetch;
+    renderForm();
+    fireEvent.click(screen.getByLabelText('Seekers'));
+    fireEvent.submit(screen.getByTestId('rjsf-shim'));
+    await screen.findByRole('dialog');
+    await act(async () => {
+      accept?.();
+    });
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(push).not.toHaveBeenCalled();
   });
 });

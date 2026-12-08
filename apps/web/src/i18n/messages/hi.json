@@ -105,8 +105,7 @@
     "error_org_name_taken": "इस नाम का [[org]] पहले से मौजूद है।",
     "error_cooling": "इन विवरणों वाला पंजीकरण हाल ही में अस्वीकार किया गया था। कृपया बाद में फिर से प्रयास करें।",
     "error_org_inactive": "चयनित [[org]] पंजीकरण स्वीकार नहीं कर रहा है।",
-    "error_invite_used": "यह आमंत्रण पहले ही इस्तेमाल हो चुका है।",
-    "error_home_org_exists": "Your team is already set up. Open My Team to manage it."
+    "error_invite_used": "यह आमंत्रण पहले ही इस्तेमाल हो चुका है।"
   },
   "dashboard": {
     "buckets": {
@@ -1109,9 +1108,9 @@
       "org_not_eligible": "आप स्वयं को इस [[org]] में नहीं जोड़ सकते।",
       "not_org_owner": "केवल [[org]] के स्वामी ही स्वयं को जोड़ सकते हैं।",
       "owner_phone_required": "पहले अपने खाते में फ़ोन नंबर जोड़ें।",
-      "phone_invalid": "Enter a valid mobile number.",
-      "phone_exists": "This mobile number belongs to another account. Use a different number.",
-      "contact_shared": "Your contact details are also used by another account, so they cannot be changed here."
+      "phone_invalid": "मान्य मोबाइल नंबर दर्ज करें।",
+      "phone_exists": "यह मोबाइल नंबर किसी दूसरे खाते का है। कोई दूसरा नंबर उपयोग करें।",
+      "contact_shared": "आपके संपर्क विवरण किसी दूसरे खाते में भी उपयोग होते हैं, इसलिए उन्हें यहाँ बदला नहीं जा सकता।"
     },
     "roles": {
       "title": "भूमिकाएँ",
@@ -1269,21 +1268,20 @@
       "org": "[[Org]]",
       "org_placeholder": "एक चुनें",
       "serves": "प्रोफ़ाइल प्रकार",
-      "phone": "Your mobile number",
-      "phone_hint": "It is saved as your phone and used for your coordinator account.",
+      "phone": "आपका मोबाइल नंबर",
+      "phone_hint": "यह आपके फ़ोन के रूप में सहेजा जाता है और आपके समन्वयक खाते के लिए उपयोग होता है।",
       "cancel": "रद्द करें",
       "submit": "आगे बढ़ें"
     },
     "home_setup": {
-      "nav": "Set up my team",
-      "title": "Set up my team",
-      "subtitle": "Your own [[org]], directly under the network",
-      "intro": "Your team works like any other [[org]]: you invite coordinators into it and see them in My Team. You also get your own coordinator account in it, so you can onboard participants yourself.",
-      "serves": "Profile types you onboard",
-      "serves_hint": "Your own coordinator account serves these.",
-      "submit": "Set up my team",
-      "submitting": "Setting up…",
-      "no_domains": "This network has no profile types yet, so your team can't be set up. Contact support."
+      "title": "मेरी टीम सेट अप करें",
+      "subtitle": "आपका अपना [[org]], सीधे नेटवर्क के अंतर्गत",
+      "intro": "आपकी टीम किसी भी दूसरे [[org]] की तरह काम करती है: आप इसमें समन्वयकों को आमंत्रित करते हैं और उन्हें मेरी टीम में देखते हैं। इसमें आपको अपना समन्वयक खाता भी मिलता है, ताकि आप स्वयं प्रतिभागियों को ऑनबोर्ड कर सकें।",
+      "serves": "आप जिन प्रोफ़ाइल प्रकारों को ऑनबोर्ड करते हैं",
+      "serves_hint": "आपका अपना समन्वयक खाता इन्हें सेवा देता है।",
+      "submit": "मेरी टीम सेट अप करें",
+      "submitting": "सेट अप हो रहा है…",
+      "no_domains": "इस नेटवर्क में अभी कोई प्रोफ़ाइल प्रकार नहीं है, इसलिए आपकी टीम सेट अप नहीं की जा सकती। सहायता से संपर्क करें।"
     },
     "page_error": {
       "title": "यह पेज लोड नहीं हो सका",

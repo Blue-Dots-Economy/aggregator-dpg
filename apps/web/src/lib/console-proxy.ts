@@ -78,7 +78,8 @@ export async function consoleMutation(
  * {@link consoleMutation} for a change to the caller's own accounts (an owner
  * adding itself to its team, the network admin setting up its team). On
  * success the cached console actor is dropped, so the next page shows the new
- * accounts without waiting for the cache.
+ * accounts without waiting for the cache. A 409 drops it too: the accounts
+ * changed elsewhere (a team set up in another tab), so the cache is stale.
  *
  * @param req - The incoming request.
  * @param opts - Method, upstream path, service label.
@@ -90,6 +91,7 @@ export async function consoleMutationRefreshingActor(
 ): Promise<NextResponse> {
   const res = await consoleMutation(req, opts);
   const sid = req.cookies.get(SESSION_COOKIE)?.value;
-  if (res.ok && sid) await getSessionStore().update(sid, { consoleActor: undefined });
+  const stale = res.ok || res.status === 409;
+  if (stale && sid) await getSessionStore().update(sid, { consoleActor: undefined });
   return res;
 }

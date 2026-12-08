@@ -218,7 +218,8 @@ export default async function ConsoleCoordinatorsPage({
     readReachableOrgs(),
     getConsoleActor(),
   ]);
-  const selfAddOn = (await ownerSelfAddMode()) !== 'off';
+  // The network admin's team takes its own account whatever the mode, as the API allows.
+  const selfAddOn = teamOrgId !== null || (await ownerSelfAddMode()) !== 'off';
   const { ownedIds, showInvite, addSelfOrgs, ownAccountId } = viewerOf(
     actor,
     selfAddOn && domains.length > 0,

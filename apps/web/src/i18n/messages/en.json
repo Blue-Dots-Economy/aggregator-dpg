@@ -105,8 +105,7 @@
     "error_org_name_taken": "An [[org]] with this name already exists.",
     "error_cooling": "A registration with these details was declined recently. Please try again later.",
     "error_org_inactive": "The selected [[org]] is not accepting registrations.",
-    "error_invite_used": "This invitation has already been used.",
-    "error_home_org_exists": "Your team is already set up. Open My Team to manage it."
+    "error_invite_used": "This invitation has already been used."
   },
   "dashboard": {
     "buckets": {
@@ -1275,7 +1274,6 @@
       "submit": "Continue"
     },
     "home_setup": {
-      "nav": "Set up my team",
       "title": "Set up my team",
       "subtitle": "Your own [[org]], directly under the network",
       "intro": "Your team works like any other [[org]]: you invite coordinators into it and see them in My Team. You also get your own coordinator account in it, so you can onboard participants yourself.",

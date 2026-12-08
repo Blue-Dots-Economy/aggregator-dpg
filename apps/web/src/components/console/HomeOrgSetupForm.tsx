@@ -46,6 +46,12 @@ import { withPhoneWidget } from '@/lib/phone-ui-schema';
 /** The BFF route the form posts to. */
 const SETUP_ENDPOINT = '/api/console/org/home/setup';
 
+/** Where the network admin manages its team once it is set up. */
+const MY_TEAM_HREF = '/console/coordinators';
+
+/** The API's code for a team that is already set up. */
+const HOME_ORG_EXISTS = 'HOME_ORG_EXISTS';
+
 /** A network domain offered as a profile type. */
 export interface HomeOrgSetupDomain {
   id: string;
@@ -110,11 +116,11 @@ export function HomeOrgSetupForm({
   );
   const customValidate = useMemo(() => gstinCustomValidate(formSchema), [formSchema]);
   const fieldErrors = useFieldErrors(formSchema);
-  const registrationError = useRegistrationError(
-    fieldErrors,
-    { email: 'owner.email', phone: 'owner.phone', name: 'display_name' },
-    { HOME_ORG_EXISTS: 'error_home_org_exists' },
-  );
+  const registrationError = useRegistrationError(fieldErrors, {
+    email: 'owner.email',
+    phone: 'owner.phone',
+    name: 'display_name',
+  });
   const copy = useFieldErrorCopy();
   const servesErrors = useHandFieldErrors<'serves'>('home-setup', {
     serves:
@@ -146,11 +152,13 @@ export function HomeOrgSetupForm({
       SETUP_ENDPOINT,
       withOrgCoordinates(body, resolvedPlace),
     );
-    if (!result.ok) {
+    // A team set up meanwhile (another tab, a double submit) is not an error:
+    // My Team shows it.
+    if (!result.ok && result.error.code !== HOME_ORG_EXISTS) {
       setState(registrationError(result.error));
       return;
     }
-    router.push('/console/coordinators');
+    router.push(MY_TEAM_HREF);
     router.refresh();
   };
 

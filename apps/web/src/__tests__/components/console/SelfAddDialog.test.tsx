@@ -195,6 +195,29 @@ describe('<AddMyselfButton />', () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    ['PHONE_EXISTS', 409, messages.console.errors.phone_exists],
+    ['INVALID_PHONE', 400, messages.console.errors.phone_invalid],
+  ])(
+    'shows %s under the phone field, and clears it when the phone changes',
+    async (code, status, text) => {
+      global.fetch = vi.fn(async () => json({ error: { code, title: 'Refused' } }, status));
+      renderIt(undefined, CONSENT, true);
+      const phone = screen.getByLabelText(t.phone);
+      fireEvent.change(phone, { target: { value: '9000000555' } });
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Seekers' }));
+      submit();
+      await acceptConsent();
+      const message = await screen.findByText(text);
+      expect(phone).toHaveAttribute('aria-invalid', 'true');
+      expect(phone.getAttribute('aria-describedby')).toContain(message.id);
+      expect(message.closest('output')).toBeNull();
+      fireEvent.change(phone, { target: { value: '9000000556' } });
+      expect(screen.queryByText(text)).toBeNull();
+      expect(refresh).not.toHaveBeenCalled();
+    },
+  );
+
   it('shows ORG_NOT_ELIGIBLE inline', async () => {
     global.fetch = vi.fn(async () =>
       json({ error: { code: 'ORG_NOT_ELIGIBLE', title: 'Forbidden' } }, 403),

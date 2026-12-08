@@ -30,6 +30,13 @@ import { addMyself, errorKey, RESPONSE_SHAPE_CODE } from '@/lib/console-client';
 import { stampConsent } from '@/app/(public)/register/registration-shared';
 import { I } from '@/icons';
 
+/** API codes about the phone the dialog asked for; shown under the phone field. */
+const PHONE_ERROR_CODES: ReadonlySet<string> = new Set([
+  'OWNER_PHONE_REQUIRED',
+  'INVALID_PHONE',
+  'PHONE_EXISTS',
+]);
+
 /** An organisation the owner may add themselves to. */
 export interface SelfAddOrg {
   id: string;
@@ -172,6 +179,10 @@ function SelfAddDialog({
     }
     // The account may have been added: reload the page's copy.
     if (r.error.code === RESPONSE_SHAPE_CODE) router.refresh();
+    if (askPhone && PHONE_ERROR_CODES.has(r.error.code ?? '')) {
+      fe.setServerErrors({ phone: t(errorKey(r)) });
+      return;
+    }
     setMessage(t(errorKey(r)));
   }
 
@@ -217,6 +228,7 @@ function SelfAddDialog({
               onChange={(v) => {
                 setPhone(v);
                 setMessage(null);
+                fe.clearServer('phone');
               }}
               inputProps={fe.controlProps('phone')}
             />
