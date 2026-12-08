@@ -808,26 +808,191 @@ describe('console routes /v1/user, /v1/org', () => {
     });
 
     it('answers 409 while another setup is still running', async () => {
-      orgs.seed([{ ...networkAdminOrg(), status: 'pending', createdAt: new Date() }]);
+      const now = new Date();
+      orgs.seed([{ ...networkAdminOrg(), status: 'pending', createdAt: now, updatedAt: now }]);
       const res = await setup('na');
       expect(res.statusCode).toBe(409);
       expect(codeOf(res)).toBe('HOME_ORG_EXISTS');
     });
 
-    it('keeps the org when the coordinator account cannot be added; self-add finishes it', async () => {
+    describe('with an abandoned pending home org', () => {
+      const old = new Date(Date.now() - 5 * 60_000);
+      const stale = () => ({
+        ...networkAdminOrg(),
+        status: 'pending' as const,
+        kcGroupId: 'g-stale',
+        createdAt: old,
+        updatedAt: old,
+      });
+      afterEach(() => vi.restoreAllMocks());
+
+      it('removes its Keycloak group with it', async () => {
+        orgs.seed([stale()]);
+        const deleteGroup = vi.spyOn(idp, 'deleteGroup');
+        expect((await setup('na')).statusCode).toBe(201);
+        expect(deleteGroup).toHaveBeenCalledWith('g-stale');
+      });
+
+      it('stops with 503 and keeps the org when its group cannot be removed', async () => {
+        orgs.seed([stale()]);
+        vi.spyOn(idp, 'deleteGroup').mockResolvedValueOnce({
+          ok: false,
+          error: { code: 'IDP_UNAVAILABLE', message: 'down' },
+        });
+        const res = await setup('na');
+        expect(res.statusCode).toBe(503);
+        expect(codeOf(res)).toBe('IDP_UNAVAILABLE');
+        const home = await orgs.findNetworkAdminOrg();
+        expect(home.ok && home.value?.id).toBe(stale().id);
+      });
+
+      it('stops with 503 when the delete fails', async () => {
+        orgs.seed([stale()]);
+        vi.spyOn(orgs, 'deleteIfPending').mockResolvedValueOnce({
+          ok: false,
+          error: { code: 'DB_UNAVAILABLE', message: 'down' },
+        });
+        const create = vi.spyOn(orgs, 'create');
+        const res = await setup('na');
+        expect(res.statusCode).toBe(503);
+        expect(create).not.toHaveBeenCalled();
+      });
+
+      it('answers 409 when the org stopped being pending before the delete', async () => {
+        orgs.seed([stale()]);
+        vi.spyOn(orgs, 'deleteIfPending').mockResolvedValueOnce({ ok: true, value: 'not_pending' });
+        const res = await setup('na');
+        expect(res.statusCode).toBe(409);
+        expect(codeOf(res)).toBe('HOME_ORG_EXISTS');
+      });
+    });
+
+    it('answers 400 for a profile type the network does not have, creating nothing', async () => {
       const res = await setup('na', form({ serves: ['not-a-domain'] }));
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({
+        error: { code: 'SCHEMA_VALIDATION', fields: { field: 'serves' } },
+      });
+      const home = await orgs.findNetworkAdminOrg();
+      expect(home.ok && home.value).toBeNull();
+    });
+
+    it('answers CONFLICT contact_shared before creating anything when its contact has a coordinator account', async () => {
+      coordinators.seed([{ ...coordinator(C4, ORG_A, 'active', 4), contactEmail: 'na@net.org' }]);
+      const create = vi.spyOn(orgs, 'create');
+      const res = await setup('na');
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({
+        error: { code: 'CONFLICT', fields: { reason: 'contact_shared' } },
+      });
+      expect(create).not.toHaveBeenCalled();
+      vi.restoreAllMocks();
+    });
+
+    it("answers 409 PHONE_EXISTS for a coordinator's phone before creating anything", async () => {
+      coordinators.seed([coordinator(C4, ORG_A, 'active', 4)]);
+      const create = vi.spyOn(orgs, 'create');
+      const res = await setup('na', form({ owner: { name: 'Nia', phone: '+919000000104' } }));
+      expect(res.statusCode).toBe(409);
+      expect(codeOf(res)).toBe('PHONE_EXISTS');
+      expect(create).not.toHaveBeenCalled();
+      vi.restoreAllMocks();
+    });
+
+    describe('when a step fails part-way', () => {
+      afterEach(() => vi.restoreAllMocks());
+
+      it('removes the org and its group when the approval fails', async () => {
+        vi.spyOn(orgs, 'approve').mockResolvedValueOnce({
+          ok: false,
+          error: { code: 'DB_UNAVAILABLE', message: 'down' },
+        });
+        const deleteGroup = vi.spyOn(idp, 'deleteGroup');
+        const res = await setup('na');
+        expect(res.statusCode).toBe(503);
+        expect(deleteGroup).toHaveBeenCalledTimes(1);
+        const home = await orgs.findNetworkAdminOrg();
+        expect(home.ok && home.value).toBeNull();
+      });
+
+      it('answers 409 and leaves the org alone when another request decided it', async () => {
+        vi.spyOn(orgs, 'approve').mockResolvedValueOnce({ ok: true, value: null });
+        const deleteById = vi.spyOn(orgs, 'deleteById');
+        const res = await setup('na');
+        expect(res.statusCode).toBe(409);
+        expect(codeOf(res)).toBe('CONFLICT');
+        expect(deleteById).not.toHaveBeenCalled();
+      });
+
+      it('carries on without a group when Keycloak refuses it', async () => {
+        vi.spyOn(idp, 'createGroup').mockResolvedValueOnce({
+          ok: false,
+          error: { code: 'IDP_UNAVAILABLE', message: 'down' },
+        });
+        const res = await setup('na');
+        expect(res.statusCode).toBe(201);
+        const home = await orgs.findNetworkAdminOrg();
+        expect(home.ok && home.value).toMatchObject({ status: 'active', kcGroupId: null });
+      });
+
+      it('still removes the group on rollback when recording its id failed', async () => {
+        const update = orgs.update.bind(orgs);
+        vi.spyOn(orgs, 'update').mockImplementation((id, patch) =>
+          'kcGroupId' in patch
+            ? Promise.resolve({ ok: false, error: { code: 'DB_UNAVAILABLE', message: 'down' } })
+            : update(id, patch),
+        );
+        vi.spyOn(orgs, 'approve').mockResolvedValueOnce({
+          ok: false,
+          error: { code: 'DB_UNAVAILABLE', message: 'down' },
+        });
+        const deleteGroup = vi.spyOn(idp, 'deleteGroup');
+        expect((await setup('na')).statusCode).toBe(503);
+        expect(deleteGroup).toHaveBeenCalledTimes(1);
+      });
+
+      it('answers 503 even when the rollback itself fails', async () => {
+        vi.spyOn(orgs, 'approve').mockResolvedValueOnce({
+          ok: false,
+          error: { code: 'DB_UNAVAILABLE', message: 'down' },
+        });
+        vi.spyOn(orgs, 'deleteById').mockResolvedValueOnce({
+          ok: false,
+          error: { code: 'DB_UNAVAILABLE', message: 'down' },
+        });
+        const res = await setup('na');
+        expect(res.statusCode).toBe(503);
+        // The leftover is pending, so a later setup removes it once it is stale.
+        const home = await orgs.findNetworkAdminOrg();
+        expect(home.ok && home.value?.status).toBe('pending');
+      });
+    });
+
+    it('keeps the org when the coordinator account cannot be added; self-add finishes it even with self-add off', async () => {
+      vi.spyOn(getIdentityStore(), 'accountsOf').mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'DB_UNAVAILABLE', message: 'down' },
+      });
+      const res = await setup('na');
+      vi.restoreAllMocks();
       expect(res.statusCode).toBe(201);
       const body = res.json() as { org_id: string; coordinator_id: string | null };
       expect(body.coordinator_id).toBeNull();
       const home = await orgs.findNetworkAdminOrg();
       expect(home.ok && home.value?.status).toBe('active');
-      _setConsentLedger(new ConsentLedgerFake());
-      const added = await post('/v1/user/self/add', 'na', {
-        org_id: body.org_id,
-        serves: ['seeker'],
-        consent,
-      });
-      expect(added.statusCode).toBe(201);
+      const prev = config.OWNER_SELF_ADD_MODE;
+      config.OWNER_SELF_ADD_MODE = 'off';
+      try {
+        _setConsentLedger(new ConsentLedgerFake());
+        const added = await post('/v1/user/self/add', 'na', {
+          org_id: body.org_id,
+          serves: ['seeker'],
+          consent,
+        });
+        expect(added.statusCode).toBe(201);
+      } finally {
+        config.OWNER_SELF_ADD_MODE = prev;
+      }
     });
   });
 

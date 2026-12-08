@@ -23,6 +23,7 @@ import {
   OrganisationStoreBase,
   DEFAULT_ORG_SLUG,
   NETWORK_ADMIN_ORG_SLUG,
+  LIVE_HOME_ORG_STATUSES,
   type Organisation,
   type CreateOrgInput,
   type OrgStoreError,
@@ -315,7 +316,9 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
     return Promise.resolve({
       ok: true,
       value: this.viewOrNull(
-        [...this.byId.values()].find((o) => o.slug === NETWORK_ADMIN_ORG_SLUG),
+        [...this.byId.values()].find(
+          (o) => o.slug === NETWORK_ADMIN_ORG_SLUG && LIVE_HOME_ORG_STATUSES.includes(o.status),
+        ),
       ),
     });
   }

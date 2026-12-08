@@ -338,13 +338,15 @@ suite('console store methods (Postgres)', () => {
   });
 
   describe('root handover of the home org', () => {
-    const cfg = (nfOwnerEmail: string) => ({
+    const cfg = (nfOwnerEmail: string, defaultOwnerEmail: string | null = null) => ({
       nfSlug: null,
       nfName: null,
       nfLegalName: null,
       nfOwnerEmail,
-      defaultOwnerEmail: null,
+      defaultOwnerEmail,
     });
+    /** The home org; set by the first test, which the others build on. */
+    let homeId = '';
 
     it("moves the home org to the new root owner and deactivates the old owner's account there", async () => {
       const first = await reconcileRootOrganisations(cfg('na1@x.test'), getDb());
@@ -363,6 +365,17 @@ suite('console store methods (Postgres)', () => {
       );
       if (!home.ok) throw new Error(`home org seed failed: ${home.error.code}`);
       expect(home.value).toMatchObject({ ownerUserId: na1, isNetworkAdminOrg: true });
+      homeId = home.value.id;
+
+      // A setup still pending is not handed over; the next setup removes it.
+      const pending = await reconcileRootOrganisations(cfg('na2@x.test'), getDb());
+      expect(pending?.networkAdminOrg).toBeNull();
+      const stillNa1 = await orgs.findById(home.value.id);
+      expect(stillNa1.ok && stillNa1.value?.ownerUserId).toBe(na1);
+      // Hand the root back to na1 before the team is set up.
+      await reconcileRootOrganisations(cfg('na1@x.test'), getDb());
+      const approved = await orgs.approve(home.value.id, 'test');
+      if (!approved.ok || !approved.value) throw new Error('home org approve failed');
       const own = await coordinators.create(
         buildCreateCoordinatorInput({
           orgSlug: 'network-team-na1',
@@ -405,6 +418,44 @@ suite('console store methods (Postgres)', () => {
       const refused = await reconcileRootOrganisations(cfg('mate@x.test'), getDb());
       expect(refused?.changed.rootOwner).toBe(false);
       expect(refused?.root.ownerEmail).toBe('na1@x.test');
+    });
+
+    it('moves the Default org with the root owner when no Default owner is configured', async () => {
+      const handed = await reconcileRootOrganisations(cfg('na3@x.test'), getDb());
+      expect(handed?.root.ownerEmail).toBe('na3@x.test');
+      expect(handed?.defaultOrg.ownerEmail).toBe('na3@x.test');
+      expect(handed?.networkAdminOrg?.ownerEmail).toBe('na3@x.test');
+      expect(handed?.changed).toMatchObject({ rootOwner: true, defaultOwner: true });
+      // na1 owns nothing now: its admin account is released, its coordinator
+      // account in the home org stays, inactive.
+      const na1Admin = await pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM users u JOIN contact c ON c.id = u.contact_id
+          WHERE c.email = 'na1@x.test' AND u.user_type = 'admin'`,
+      );
+      expect(na1Admin.rows[0]?.n).toBe(0);
+      const na1Coordinator = await coordinators.findByContactEmail('na1@x.test');
+      expect(na1Coordinator.ok && na1Coordinator.value?.status).toBe('inactive');
+      expect(na1Coordinator.ok && na1Coordinator.value?.parentOrgId).toBe(homeId);
+    });
+
+    it('applies the Default owner rules to the home org', async () => {
+      // An active teammate in the home org is refused as Default owner.
+      const mate = await reconcileRootOrganisations(cfg('na3@x.test', 'mate@x.test'), getDb());
+      expect(mate?.changed.defaultOwner).toBe(false);
+      expect(mate?.defaultOrg.ownerEmail).toBe('na3@x.test');
+      // So is a coordinator of an ordinary org, and the owner of another org.
+      const coord = await reconcileRootOrganisations(cfg('na3@x.test', 'c2@x.test'), getDb());
+      expect(coord?.defaultOrg.ownerEmail).toBe('na3@x.test');
+      const owner = await reconcileRootOrganisations(cfg('na3@x.test', 'owner.a@x.test'), getDb());
+      expect(owner?.defaultOrg.ownerEmail).toBe('na3@x.test');
+      // A former network admin, whose only coordinator account is the inactive
+      // one in the home org, may own the Default org.
+      const former = await reconcileRootOrganisations(cfg('na3@x.test', 'na1@x.test'), getDb());
+      expect(former?.changed.defaultOwner).toBe(true);
+      expect(former?.defaultOrg.ownerEmail).toBe('na1@x.test');
+      // Owning the home org does not count as owning another org.
+      const back = await reconcileRootOrganisations(cfg('na3@x.test', 'na3@x.test'), getDb());
+      expect(back?.defaultOrg.ownerEmail).toBe('na3@x.test');
     });
   });
 });

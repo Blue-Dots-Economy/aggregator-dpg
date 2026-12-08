@@ -48,7 +48,7 @@ import { getIdentityStore } from './identity-store/index.js';
 import { revokeRolesOnLeave } from './authz/roles.js';
 import { requestTokenRolesSync } from './authz/token-roles.js';
 import { errorType } from '@aggregator-dpg/shared-primitives/errors';
-import { NETWORK_ADMIN_ORG_SLUG } from './organisation-store/interface.js';
+import { DEFAULT_ORG_SLUG, NETWORK_ADMIN_ORG_SLUG } from './organisation-store/interface.js';
 
 /** The placeholder owner address 0028 seeds; never mirrored to the IdP. */
 export const PLACEHOLDER_OWNER_EMAIL = 'network-admin@nf.invalid';
@@ -205,13 +205,17 @@ function warnRefused(which: 'root' | 'default', reason: string): void {
 /** Which fixed org {@link readOrg} reads. */
 type FixedOrg = 'root' | 'default' | 'network_admin';
 
-/** Reads the root, the Default org or the network admin org with its owner. */
+/**
+ * Reads the root, the Default org or the network admin org with its owner.
+ * The network admin org is read only once set up (active); a setup still
+ * pending is left to the next setup, which removes it.
+ */
 async function readOrg(tx: DbExecutor, where: FixedOrg): Promise<RootOrgState | null> {
-  const slugOf = { default: 'default', network_admin: NETWORK_ADMIN_ORG_SLUG } as const;
-  const filter =
-    where === 'root'
-      ? sql`o.org_type = 'network_facilitator'`
-      : sql`o.org_type = 'aggregator' AND o.slug = ${slugOf[where]}`;
+  const filter = {
+    root: sql`o.org_type = 'network_facilitator'`,
+    default: sql`o.org_type = 'aggregator' AND o.slug = ${DEFAULT_ORG_SLUG}`,
+    network_admin: sql`o.org_type = 'aggregator' AND o.status = 'active' AND o.slug = ${NETWORK_ADMIN_ORG_SLUG}`,
+  }[where];
   const rows = await tx.execute<{
     id: string;
     slug: string;

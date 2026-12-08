@@ -24,6 +24,12 @@ export const DEFAULT_ORG_SLUG = 'default';
 /** Slug of the fixed network admin org, which holds the network admin's own coordinators. */
 export const NETWORK_ADMIN_ORG_SLUG = 'network-admin';
 
+/**
+ * Statuses of a home org that is set up or being set up. Only these count as
+ * the network admin's team; any other row with the slug is a leftover.
+ */
+export const LIVE_HOME_ORG_STATUSES: readonly AggregatorStatus[] = ['pending', 'active'];
+
 export interface Organisation {
   id: string;
   slug: string;
@@ -317,9 +323,10 @@ export abstract class OrganisationStoreBase {
    */
   abstract setOwnerPhone(ownerUserId: string, phone: string): Promise<OrgStoreResult<void>>;
   /**
-   * Finds the fixed network admin org.
+   * Finds the network admin's home org while it is pending (a setup in
+   * progress) or active.
    *
-   * @returns The network admin org, or `null` when it is not seeded.
+   * @returns The home org, or `null` when it is not set up.
    */
   abstract findNetworkAdminOrg(): Promise<OrgStoreResult<Organisation | null>>;
   /**

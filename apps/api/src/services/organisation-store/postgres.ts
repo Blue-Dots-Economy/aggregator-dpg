@@ -61,6 +61,7 @@ import {
   OrganisationStoreBase,
   DEFAULT_ORG_SLUG,
   NETWORK_ADMIN_ORG_SLUG,
+  LIVE_HOME_ORG_STATUSES,
   type Organisation,
   type CreateOrgInput,
   type OrgStoreError,
@@ -409,7 +410,12 @@ export class PostgresOrganisationStore extends OrganisationStoreBase {
   }
 
   async findNetworkAdminOrg(): Promise<OrgStoreResult<Organisation | null>> {
-    return this.findOne(eq(organisations.slug, NETWORK_ADMIN_ORG_SLUG));
+    return this.findOne(
+      and(
+        eq(organisations.slug, NETWORK_ADMIN_ORG_SLUG),
+        inArray(organisations.status, LIVE_HOME_ORG_STATUSES),
+      )!,
+    );
   }
 
   async findRoot(): Promise<OrgStoreResult<Organisation | null>> {
