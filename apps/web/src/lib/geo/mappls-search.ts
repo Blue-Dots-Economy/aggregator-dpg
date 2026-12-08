@@ -1,11 +1,6 @@
 /**
- * Mappls place search for the address widgets. Suggestions come from the
- * official Mappls browser search plugin (web key); a picked suggestion's point
- * comes from this app's `/api/geo/place` route, since Mappls gives coordinates
- * only to the server-only cloud key. Suggestions carry an eLoc `ref` but no point.
- *
- * Matches Signals-DPG `apps/ui/src/lib/geo/mappls-search.ts` and the plugin
- * loader in `apps/ui/src/lib/mappls-sdk.ts`.
+ * Mappls place search for the address widgets: suggestions from the browser plugin (web key),
+ * the picked point from `/api/geo/place`, since only the server-side cloud key gets coordinates.
  *
  * @module apps/web/lib/geo/mappls-search
  */
@@ -56,9 +51,8 @@ function searchFunction(): MapplsSearch | undefined {
 }
 
 /**
- * Loads the Mappls search plugin once per page. Waits for `mappls.search`
- * itself, not just the `mappls` global; a failed load is forgotten so the
- * next call retries.
+ * Loads the Mappls search plugin once per page, waiting for `mappls.search` itself.
+ * A failed load is forgotten so the next call retries.
  *
  * @param webKey - The Mappls web (browser) key.
  * @returns The plugin's search function.

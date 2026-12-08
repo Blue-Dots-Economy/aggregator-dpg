@@ -1,15 +1,13 @@
 /**
- * The "Powered by Mappls" line Mappls' branding terms require under its search
- * results, centred (an approved position in the Mappls branding guidelines).
+ * The "Powered by Mappls" line Mappls' branding terms require under its results.
  * Kept in English: it stands in for the provider's logo.
  *
  * @module apps/web/components/forms/custom-widgets/MapplsAttribution
  */
 
 /**
- * Mappls attribution, shown under the suggestion list on a Mappls deployment.
- * It sits outside the scrolling listbox so it is always visible and the list
- * holds only options.
+ * Mappls attribution under the suggestion list; outside the scrolling listbox
+ * so it stays visible and the list holds only options.
  */
 export function MapplsAttribution() {
   return (

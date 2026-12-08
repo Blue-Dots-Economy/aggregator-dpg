@@ -1,9 +1,6 @@
 /**
- * Per-IP minute limit and per-deployment daily cap for Mappls calls made by
- * the same-site `/api/geo/place` route. Part of `apps/web`; server-only.
- *
- * Both are fixed-window counters in the web app's Redis. A Redis failure is
- * thrown to the caller, which refuses the call (fails closed).
+ * Per-IP minute limit and daily cap on `/api/geo/place` Mappls calls (`apps/web`, server-only).
+ * Redis fixed-window counters; a Redis failure throws and the call is refused (fails closed).
  *
  * @module apps/web/lib/geo/geo-budget.server
  */

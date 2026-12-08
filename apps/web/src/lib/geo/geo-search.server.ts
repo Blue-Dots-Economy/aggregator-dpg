@@ -1,8 +1,5 @@
 /**
- * Handler behind `GET /api/geo/place`: the point of a picked Mappls
- * suggestion, for same-site callers (signed in or not). Part of `apps/web`;
- * server-only.
- *
+ * Handler behind `GET /api/geo/place` (`apps/web`, server-only): a picked Mappls suggestion's point.
  * Mirrors the Signals API's `/v1/geo/place` contract.
  *
  * @module apps/web/lib/geo/geo-search.server

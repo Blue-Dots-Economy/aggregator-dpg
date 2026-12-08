@@ -29,9 +29,8 @@ export interface FormRuntimeConfig {
    */
   geoSearch?: 'mappls';
   /**
-   * Mappls web (browser) key from `MAPPLS_WEB_KEY`, set only on a Mappls
-   * deployment. Served to the browser by design; restrict it by domain in the
-   * Mappls console. The cloud key never comes here.
+   * Mappls browser key (`MAPPLS_WEB_KEY`); public by design, so domain-restrict it.
+   * The cloud key never comes here.
    */
   mapplsWebKey?: string;
   /**

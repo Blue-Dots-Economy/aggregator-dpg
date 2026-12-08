@@ -1,7 +1,5 @@
 /**
- * Mappls (MapmyIndia) coordinates lookup for the `/api/geo/place` route. Part
- * of `apps/web`; server-only, since it needs the cloud key.
- *
+ * Mappls coordinates lookup for `/api/geo/place` (`apps/web`); server-only, as it needs the cloud key.
  * Ported from the Signals API's `services/geocoding/mappls.ts`.
  *
  * @module apps/web/lib/geo/mappls.server

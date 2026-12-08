@@ -1,9 +1,6 @@
 /**
- * Server-side settings for the map provider and the Mappls coordinates
- * route (`/api/geo/place`). Part of `apps/web`.
- *
- * Has no `next/*` imports, so it is unit-testable. Names match the Signals
- * API's `MAP_PROVIDER` / `MAP_PROVIDER_API_KEY`.
+ * Server-side map-provider settings for `/api/geo/place` (`apps/web`); no `next/*` imports.
+ * Env names match the Signals API's `MAP_PROVIDER` / `MAP_PROVIDER_API_KEY`.
  *
  * @module apps/web/lib/geo/geo-search-settings
  */

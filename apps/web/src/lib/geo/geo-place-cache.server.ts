@@ -1,7 +1,6 @@
 /**
- * Redis cache of resolved Mappls refs for the `/api/geo/place`
- * route, so a repeated pick costs no provider call and no budget. Part of
- * `apps/web`; server-only.
+ * Redis cache of resolved Mappls refs for `/api/geo/place` (`apps/web`, server-only),
+ * so a repeated pick costs no provider call and no budget.
  *
  * @module apps/web/lib/geo/geo-place-cache.server
  */
