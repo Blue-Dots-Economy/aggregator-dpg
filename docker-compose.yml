@@ -342,6 +342,11 @@ services:
       REFERENCE_BASE_URL: ${REFERENCE_BASE_URL:-}
       PHOTON_URL: ${PHOTON_URL:-}
       GEO_COUNTRY: ${GEO_COUNTRY:-}
+      # MAP_PROVIDER=mappls: suggestions and picked points from the Mappls
+      # browser plugin (MAPPLS_WEB_KEY, #1232); see infra/env.template.
+      MAP_PROVIDER: ${MAP_PROVIDER:-}
+      MAPPLS_WEB_KEY: ${MAPPLS_WEB_KEY:-}
+      MAPPLS_SEARCH_TIMEOUT_MS: ${MAPPLS_SEARCH_TIMEOUT_MS:-}
       PHONE_COUNTRIES: ${PHONE_COUNTRIES:-}
       # ─── OIDC (Authorization Code + PKCE) ────────────────────────────
       # OIDC_ISSUER must resolve identically from the browser AND the web

@@ -22,6 +22,7 @@ describe('getGeoProvider', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('uses the key-less Photon geocoder when no Maps key is configured', async () => {
@@ -63,5 +64,28 @@ describe('getGeoProvider', () => {
     const b = getGeoProvider({ googleMapsApiKey: 'key-123' });
 
     expect(a).not.toBe(b);
+  });
+
+  it('uses Mappls on a Mappls deployment, ignoring the Google key, and passes resolve through (#1232)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const w = window as unknown as { mappls?: Record<string, unknown> };
+    w.mappls = {
+      search: () => undefined,
+      getPinDetails: (o: { pin: string }, cb: (d: unknown) => void) =>
+        cb({ data: { eloc: o.pin, latitude: 1, longitude: 2 } }),
+    };
+    const provider = getGeoProvider({
+      geoSearch: 'mappls',
+      googleMapsApiKey: 'ignored',
+      mapplsWebKey: 'web',
+    });
+
+    expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toEqual({ lat: 1, lng: 2 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    delete w.mappls;
+  });
+
+  it('gives Google and Photon providers no resolve', () => {
+    expect(getGeoProvider({ photonUrl: 'https://photon.test' }).resolve).toBeUndefined();
   });
 });
