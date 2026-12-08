@@ -68,13 +68,21 @@ describe('getGeoProvider', () => {
 
   it('uses Mappls on a Mappls deployment, ignoring the Google key, and passes resolve through (#1232)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    fetchMock.mockResolvedValue({ status: 200, ok: true, json: async () => ({ lat: 1, lng: 2 }) });
-    const provider = getGeoProvider({ geoSearch: 'mappls', googleMapsApiKey: 'ignored' });
+    const w = window as unknown as { mappls?: Record<string, unknown> };
+    w.mappls = {
+      search: () => undefined,
+      getPinDetails: (o: { pin: string }, cb: (d: unknown) => void) =>
+        cb({ data: { eloc: o.pin, latitude: 1, longitude: 2 } }),
+    };
+    const provider = getGeoProvider({
+      geoSearch: 'mappls',
+      googleMapsApiKey: 'ignored',
+      mapplsWebKey: 'web',
+    });
 
-    expect(await provider.suggest('jayanagar')).toEqual([]);
-    expect(fetchMock).not.toHaveBeenCalled();
     expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toEqual({ lat: 1, lng: 2 });
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/geo/place?ref=ABC123');
+    expect(fetchMock).not.toHaveBeenCalled();
+    delete w.mappls;
   });
 
   it('gives Google and Photon providers no resolve', () => {

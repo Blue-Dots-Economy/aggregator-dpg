@@ -342,18 +342,11 @@ services:
       REFERENCE_BASE_URL: ${REFERENCE_BASE_URL:-}
       PHOTON_URL: ${PHOTON_URL:-}
       GEO_COUNTRY: ${GEO_COUNTRY:-}
-      # MAP_PROVIDER=mappls: suggestions from the Mappls browser plugin
-      # (MAPPLS_WEB_KEY), points from web's /api/geo/place with the
-      # server-only MAP_PROVIDER_API_KEY (#1232); see infra/env.template.
+      # MAP_PROVIDER=mappls: suggestions and picked points from the Mappls
+      # browser plugin (MAPPLS_WEB_KEY, #1232); see infra/env.template.
       MAP_PROVIDER: ${MAP_PROVIDER:-}
       MAPPLS_WEB_KEY: ${MAPPLS_WEB_KEY:-}
       MAPPLS_SEARCH_TIMEOUT_MS: ${MAPPLS_SEARCH_TIMEOUT_MS:-}
-      MAP_PROVIDER_API_KEY: ${MAP_PROVIDER_API_KEY:-}
-      GEO_PLACE_PER_MINUTE: ${GEO_PLACE_PER_MINUTE:-}
-      GEO_PLACE_DAILY_CAP: ${GEO_PLACE_DAILY_CAP:-}
-      GEO_PLACE_TIMEOUT_MS: ${GEO_PLACE_TIMEOUT_MS:-}
-      GEO_PLACE_CACHE_TTL_SECONDS: ${GEO_PLACE_CACHE_TTL_SECONDS:-}
-      GEO_PLACE_NEGATIVE_TTL_SECONDS: ${GEO_PLACE_NEGATIVE_TTL_SECONDS:-}
       PHONE_COUNTRIES: ${PHONE_COUNTRIES:-}
       # ─── OIDC (Authorization Code + PKCE) ────────────────────────────
       # OIDC_ISSUER must resolve identically from the browser AND the web

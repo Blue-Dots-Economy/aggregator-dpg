@@ -1,15 +1,16 @@
 /**
- * Mappls place search for the address widgets: suggestions from the browser plugin (web key),
- * the picked point from `/api/geo/place`, since only the server-side cloud key gets coordinates.
+ * Mappls place search for the address widgets: suggestions from the search plugin and the
+ * picked point from its `getPinDetails`, both in the browser with the web key.
  *
  * @module apps/web/lib/geo/mappls-search
  */
 import { z } from 'zod';
 import type { GeoProvider, GeoSuggestion, LatLng } from './types';
 
-const PLUGINS_URL = 'https://sdk.mappls.com/map/sdk/plugins?v=3.0&libraries=search';
+// getPinDetails must be named here: without it the plugin answers with no coordinates.
+const PLUGINS_URL = 'https://sdk.mappls.com/map/sdk/plugins?v=3.0&libraries=search,getPinDetails';
 
-/** Default for how long loading the plugin plus one search may take before it counts as no suggestions. */
+/** Default for how long loading the plugin plus one search or pin lookup may take before it counts as no answer. */
 export const DEFAULT_PLUGIN_SEARCH_TIMEOUT_MS = 8000;
 
 /** The search plugin: called with a query, answers through `callback`. */
@@ -26,28 +27,39 @@ const PluginPlaceSchema = z.object({
   eLoc: z.string().optional().catch(undefined),
 });
 
-/** A `/api/geo/place` body: a point, or a refusal code. */
-const PlaceBodySchema = z.object({
-  lat: z.number().optional().catch(undefined),
-  lng: z.number().optional().catch(undefined),
-  error: z.string().optional().catch(undefined),
-});
+/** The pin lookup: called with an eLoc, answers through `callback`. */
+type MapplsPinDetails = (options: { pin: string }, callback: (details: unknown) => void) => unknown;
 
-const loading = new Map<string, Promise<MapplsSearch>>();
-
-let warnedRefused = false;
-
-/** Warns once per page load that place lookup refused this caller (signed out or cross-site). */
-function warnRefusedOnce(): void {
-  if (warnedRefused) return;
-  warnedRefused = true;
-  console.warn('Place lookup needs a signed-in session; keeping picks without a point');
+/** The plugin functions this module uses. */
+interface MapplsPlugin {
+  search: MapplsSearch;
+  getPinDetails?: MapplsPinDetails;
 }
 
+/** A `getPinDetails` answer; `data` is `{}` for an unknown eLoc. */
+const PinDetailsSchema = z.object({
+  data: z
+    .object({
+      eloc: z.string().optional().catch(undefined),
+      latitude: z.coerce.number().optional().catch(undefined),
+      longitude: z.coerce.number().optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
+});
+
+const loading = new Map<string, Promise<MapplsPlugin>>();
+
 /** The plugin's part of the shared `mappls` global, once loaded. */
-function searchFunction(): MapplsSearch | undefined {
-  const search: unknown = (window as unknown as { mappls?: { search?: unknown } }).mappls?.search;
-  return typeof search === 'function' ? (search as MapplsSearch) : undefined;
+function pluginFunctions(): MapplsPlugin | undefined {
+  const mappls = (window as unknown as { mappls?: { search?: unknown; getPinDetails?: unknown } })
+    .mappls;
+  if (typeof mappls?.search !== 'function') return undefined;
+  const pin = mappls.getPinDetails;
+  return {
+    search: mappls.search as MapplsSearch,
+    ...(typeof pin === 'function' ? { getPinDetails: pin as MapplsPinDetails } : {}),
+  };
 }
 
 /**
@@ -55,22 +67,22 @@ function searchFunction(): MapplsSearch | undefined {
  * A failed load is forgotten so the next call retries.
  *
  * @param webKey - The Mappls web (browser) key.
- * @returns The plugin's search function.
+ * @returns The plugin's functions.
  * @throws Rejects when the script fails to load (bad key, network).
  */
-function loadMapplsSearchPlugin(webKey: string): Promise<MapplsSearch> {
-  const ready = searchFunction();
+function loadMapplsSearchPlugin(webKey: string): Promise<MapplsPlugin> {
+  const ready = pluginFunctions();
   if (ready) return Promise.resolve(ready);
   const url = `${PLUGINS_URL}&access_token=${encodeURIComponent(webKey)}`;
   const pending = loading.get(url);
   if (pending) return pending;
-  const promise = new Promise<MapplsSearch>((resolve, reject) => {
+  const promise = new Promise<MapplsPlugin>((resolve, reject) => {
     const script = document.createElement('script');
     script.src = url;
     script.async = true;
     script.onload = () => {
-      const search = searchFunction();
-      if (search) resolve(search);
+      const plugin = pluginFunctions();
+      if (plugin) resolve(plugin);
       else reject(new Error('Mappls script loaded without the expected API'));
     };
     script.onerror = () => reject(new Error('Mappls script failed to load'));
@@ -103,33 +115,55 @@ export function toMapplsSuggestions(result: unknown): GeoSuggestion[] {
 }
 
 /**
- * Runs one plugin search; resolves `[]` on timeout or abort.
+ * Pure: a `getPinDetails` answer → point.
  *
- * @throws Rejects when the plugin cannot be loaded or throws.
+ * @param details - What `getPinDetails` passed to its callback.
+ * @returns The point, or null for an unknown eLoc or an answer without coordinates.
  */
-function pluginSearch(
+export function toPinPoint(details: unknown): LatLng | null {
+  const parsed = PinDetailsSchema.safeParse(details);
+  const data = parsed.success ? parsed.data.data : undefined;
+  if (!data?.eloc) return null;
+  const { latitude: lat, longitude: lng } = data;
+  if (lat === undefined || lng === undefined || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    console.error(
+      'Place search is misconfigured: Mappls returned no coordinates; keeping the pick without a point',
+    );
+    return null;
+  }
+  return { lat, lng };
+}
+
+/**
+ * Loads the plugin and runs one call through it; resolves `fallback` on timeout or abort.
+ *
+ * @throws Rejects when the plugin cannot be loaded.
+ */
+function callPlugin<T>(
   webKey: string,
-  query: string,
+  start: (plugin: MapplsPlugin, done: (value: T) => void) => void,
+  fallback: T,
   timeoutMs: number,
   signal?: AbortSignal,
-): Promise<GeoSuggestion[]> {
-  return new Promise<GeoSuggestion[]>((resolve, reject) => {
+): Promise<T> {
+  if (signal?.aborted) return Promise.resolve(fallback);
+  return new Promise<T>((resolve, reject) => {
     const settle = () => {
       window.clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
     };
-    const finish = (value: GeoSuggestion[]) => {
+    const finish = (value: T) => {
       settle();
       resolve(value);
     };
-    const onAbort = () => finish([]);
-    const timer = window.setTimeout(() => finish([]), timeoutMs);
+    const onAbort = () => finish(fallback);
+    const timer = window.setTimeout(() => finish(fallback), timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
     loadMapplsSearchPlugin(webKey)
-      .then((search) => {
+      .then((plugin) => {
         if (signal?.aborted) return;
-        search(query, { region: 'IND' }, (result) => {
-          if (!signal?.aborted) finish(toMapplsSuggestions(result));
+        start(plugin, (value) => {
+          if (!signal?.aborted) finish(value);
         });
       })
       .catch((err: unknown) => {
@@ -144,7 +178,7 @@ function pluginSearch(
  * `resolve` gives null on any failure; failures are logged.
  *
  * @param webKey - The Mappls web (browser) key; absent means no suggestions.
- * @param searchTimeoutMs - Deadline for loading the plugin plus one search.
+ * @param searchTimeoutMs - Deadline for loading the plugin plus one search or pin lookup.
  * @returns The provider.
  */
 export function createMapplsPlaceSearch(
@@ -160,30 +194,33 @@ export function createMapplsPlaceSearch(
         return [];
       }
       try {
-        return await pluginSearch(webKey, q, searchTimeoutMs, signal);
+        return await callPlugin<GeoSuggestion[]>(
+          webKey,
+          ({ search }, done) =>
+            search(q, { region: 'IND' }, (result) => done(toMapplsSuggestions(result))),
+          [],
+          searchTimeoutMs,
+          signal,
+        );
       } catch (err) {
         console.error('Mappls search plugin unavailable:', err);
         return [];
       }
     },
     async resolve(suggestion: GeoSuggestion): Promise<LatLng | null> {
-      if (!suggestion.ref) return null;
+      if (!suggestion.ref || !webKey) return null;
+      const eLoc = suggestion.ref;
       try {
-        const res = await fetch(`/api/geo/place?ref=${encodeURIComponent(suggestion.ref)}`);
-        if (res.status === 401 || res.status === 403) {
-          warnRefusedOnce();
-          return null;
-        }
-        const parsed = PlaceBodySchema.safeParse(await res.json());
-        if (!parsed.success) return null;
-        const { lat, lng, error } = parsed.data;
-        if (res.status === 503 && error === 'GEO_CONFIG_ERROR') {
-          console.error('Place search is misconfigured; keeping the pick without a point');
-          return null;
-        }
-        return res.ok && lat !== undefined && lng !== undefined ? { lat, lng } : null;
+        const details = await callPlugin<unknown>(
+          webKey,
+          ({ getPinDetails }, done) =>
+            getPinDetails ? getPinDetails({ pin: eLoc }, done) : done(null),
+          null,
+          searchTimeoutMs,
+        );
+        return toPinPoint(details);
       } catch (err) {
-        console.error('Mappls place lookup failed; keeping the pick without a point:', err);
+        console.error('Mappls pin lookup failed; keeping the pick without a point:', err);
         return null;
       }
     },

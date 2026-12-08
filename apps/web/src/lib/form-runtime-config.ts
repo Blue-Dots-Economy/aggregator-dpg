@@ -24,17 +24,16 @@ import { parseMapProvider } from './geo/geo-search-settings';
  */
 export interface FormRuntimeConfig {
   /**
-   * `mappls` when `MAP_PROVIDER=mappls`: suggestions come from the Mappls
-   * search plugin and a pick's point from `/api/geo/place`.
+   * `mappls` when `MAP_PROVIDER=mappls`: suggestions and a pick's point come
+   * from the Mappls search plugin (`search`, `getPinDetails`).
    */
   geoSearch?: 'mappls';
   /**
    * Mappls browser key (`MAPPLS_WEB_KEY`); public by design, so domain-restrict it.
-   * The cloud key never comes here.
    */
   mapplsWebKey?: string;
   /**
-   * Deadline in ms for loading the Mappls search plugin plus one search, from
+   * Deadline in ms for loading the Mappls search plugin plus one search or pin lookup, from
    * `MAPPLS_SEARCH_TIMEOUT_MS`; set only on a Mappls deployment. Absent means 8000.
    */
   mapplsSearchTimeoutMs?: number;

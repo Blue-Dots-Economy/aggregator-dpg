@@ -1,11 +1,11 @@
 /**
- * Unit tests for the browser Mappls provider (#1232): suggestions from the
- * Mappls search plugin, points from `/api/geo/place`.
+ * Unit tests for the browser Mappls provider (#1232): suggestions and picked
+ * points from the Mappls search plugin (`search`, `getPinDetails`).
  *
  * Added scripts are captured instead of letting jsdom fetch them.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { toMapplsSuggestions } from '@/lib/geo/mappls-search';
+import { toMapplsSuggestions, toPinPoint } from '@/lib/geo/mappls-search';
 
 type Callback = (result: unknown) => void;
 type Win = { mappls?: Record<string, unknown> };
@@ -20,9 +20,6 @@ const RESULTS = [
   { placeName: 'Koramangala', eLoc: 'DEF456' },
   { placeName: 'No eLoc' },
 ];
-
-const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 let added: HTMLScriptElement[] = [];
 
@@ -95,7 +92,7 @@ describe('createMapplsPlaceSearch', () => {
     const url = new URL(added[0]!.src);
     expect(url.origin + url.pathname).toBe('https://sdk.mappls.com/map/sdk/plugins');
     expect(url.searchParams.get('access_token')).toBe('web-key');
-    expect(url.searchParams.get('libraries')).toBe('search');
+    expect(url.searchParams.get('libraries')).toBe('search,getPinDetails');
     finishLastScript({ search: stub.search });
 
     expect((await first)[0]).toEqual({ label: 'Jayanagar, Bengaluru, Karnataka', ref: 'ABC123' });
@@ -187,53 +184,87 @@ describe('createMapplsPlaceSearch', () => {
     expect(await pending).toEqual([]);
   });
 
-  it('resolves a picked suggestion to its point', async () => {
+  /** Loads the module with a plugin whose `getPinDetails` answers through `answer`. */
+  async function withPins(answer: (pin: string, cb: Callback) => void) {
     const { createMapplsPlaceSearch } = await freshModule();
-    fetchMock.mockResolvedValue(json(200, { lat: 12.9, lng: 77.5 }));
+    const pins: string[] = [];
+    (window as unknown as Win).mappls = {
+      search: searchStub(() => {}).search,
+      getPinDetails: (options: { pin: string }, cb: Callback) => {
+        pins.push(options.pin);
+        answer(options.pin, cb);
+      },
+    };
+    return { provider: createMapplsPlaceSearch('k', 1000), pins };
+  }
 
-    expect(await createMapplsPlaceSearch('k').resolve?.({ label: 'J', ref: 'ABC123' })).toEqual({
+  it('resolves a picked suggestion to its point with getPinDetails, without a server call', async () => {
+    const { provider, pins } = await withPins((pin, cb) =>
+      cb({ data: { eloc: pin, latitude: 12.9, longitude: '77.5' } }),
+    );
+
+    expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toEqual({
       lat: 12.9,
       lng: 77.5,
     });
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/geo/place?ref=ABC123');
+    expect(pins).toEqual(['ABC123']);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('gives no point for a suggestion without ref, a not-found, or a network failure', async () => {
-    const { createMapplsPlaceSearch } = await freshModule();
-    const provider = createMapplsPlaceSearch('k');
+  it('gives no point for a suggestion without ref, no web key, or an unknown eLoc', async () => {
+    const { provider } = await withPins((_pin, cb) => cb({ data: {} }));
     expect(await provider.resolve?.({ label: 'J' })).toBeNull();
-    fetchMock.mockResolvedValueOnce(json(404, { error: 'LOCATION_NOT_RESOLVED' }));
-    expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toBeNull();
-    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
-    expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toBeNull();
-    expect(console.error).toHaveBeenCalledWith(
-      'Mappls place lookup failed; keeping the pick without a point:',
-      expect.any(TypeError),
-    );
-  });
-
-  it('gives no point for a 401 or 403, warning once and without an error', async () => {
+    expect(await provider.resolve?.({ label: 'J', ref: 'ZZZZZ9' })).toBeNull();
     const { createMapplsPlaceSearch } = await freshModule();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const provider = createMapplsPlaceSearch('k');
-    fetchMock.mockResolvedValueOnce(json(401, { code: 'NO_ACTIVE_SESSION' }));
-    fetchMock.mockResolvedValueOnce(json(403, { error: 'CROSS_SITE_REJECTED' }));
-    fetchMock.mockResolvedValueOnce(json(401, { code: 'NO_ACTIVE_SESSION' }));
-
-    expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toBeNull();
-    expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toBeNull();
-    expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toBeNull();
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(
+      await createMapplsPlaceSearch(undefined).resolve?.({ label: 'J', ref: 'ABC123' }),
+    ).toBeNull();
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  it('logs a misconfiguration and keeps the pick without a point', async () => {
-    const { createMapplsPlaceSearch } = await freshModule();
-    fetchMock.mockResolvedValue(json(503, { error: 'GEO_CONFIG_ERROR', message: 'x' }));
+  it('gives no point when getPinDetails is missing, never answers, or the plugin fails to load', async () => {
+    vi.useFakeTimers();
+    const { provider } = await withPins(() => {});
+    const pending = provider.resolve?.({ label: 'J', ref: 'ABC123' });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await pending).toBeNull();
 
-    expect(await createMapplsPlaceSearch('k').resolve?.({ label: 'J', ref: 'ABC123' })).toBeNull();
+    (window as unknown as Win).mappls = { search: searchStub(() => {}).search };
+    expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toBeNull();
+
+    const { createMapplsPlaceSearch } = await freshModule();
+    delete (window as unknown as Win).mappls;
+    const failing = createMapplsPlaceSearch('k').resolve?.({ label: 'J', ref: 'ABC123' });
+    added[added.length - 1]?.onerror?.(new Event('error'));
+    expect(await failing).toBeNull();
     expect(console.error).toHaveBeenCalledWith(
-      'Place search is misconfigured; keeping the pick without a point',
+      'Mappls pin lookup failed; keeping the pick without a point:',
+      expect.any(Error),
     );
+  });
+
+  it('logs a misconfiguration when Mappls returns the eLoc without coordinates', async () => {
+    const { provider } = await withPins((pin, cb) =>
+      cb({ data: { eloc: pin, latitude: 'RESTRICTED' } }),
+    );
+
+    expect(await provider.resolve?.({ label: 'J', ref: 'ABC123' })).toBeNull();
+    expect(console.error).toHaveBeenCalledWith(
+      'Place search is misconfigured: Mappls returned no coordinates; keeping the pick without a point',
+    );
+  });
+});
+
+describe('toPinPoint', () => {
+  it('reads the point of a known eLoc and ignores anything else', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(toPinPoint({ data: { eloc: 'A', latitude: 1, longitude: 2 } })).toEqual({
+      lat: 1,
+      lng: 2,
+    });
+    expect(toPinPoint({ data: {} })).toBeNull();
+    expect(toPinPoint(null)).toBeNull();
+    expect(toPinPoint('nonsense')).toBeNull();
+    vi.restoreAllMocks();
   });
 });
