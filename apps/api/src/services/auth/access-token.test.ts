@@ -255,6 +255,9 @@ describe('requireApproved + signalstack backfill', () => {
       async probeUser() {
         return err(new UpstreamError('not used', { code: 'X' }));
       }
+      async attachVerification() {
+        return err(new UpstreamError('not used', { code: 'X' }));
+      }
     }
     _setSignalStackWriter(new FailingWriter());
 
