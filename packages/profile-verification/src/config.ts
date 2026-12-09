@@ -60,3 +60,60 @@ export function createCredentialService(
     }),
   );
 }
+
+/** The logging a {@link CredentialServiceHolder} needs; a pino logger satisfies it. */
+export interface CredentialServiceLogger {
+  error(fields: Record<string, unknown>): void;
+}
+
+/** A process-wide credential service, built on first use. */
+export interface CredentialServiceHolder {
+  /**
+   * Checks the settings at boot and keeps the service they build.
+   *
+   * @param verificationOn - Whether any domain has verification enabled; `false` when unknown.
+   * @throws ConfigError when the settings are incomplete, or missing while verification is on.
+   */
+  assertConfig(verificationOn: boolean): void;
+  /** Returns the service, or `null` when none is configured or the settings are incomplete. */
+  get(): CredentialServiceVerificationBase | null;
+  /** Test helper; injects a fake, `null` to disable, or `undefined` to build from the settings again. */
+  set(service: CredentialServiceVerificationBase | null | undefined): void;
+}
+
+/**
+ * Creates the process-wide holder an app keeps for its credential service.
+ *
+ * The service is built from the settings alone, so a failed network-config load never leaves it unset.
+ */
+export function createCredentialServiceHolder(
+  config: CredentialServiceConfig,
+  logger: CredentialServiceLogger,
+): CredentialServiceHolder {
+  let service: CredentialServiceVerificationBase | null | undefined;
+  return {
+    assertConfig(verificationOn) {
+      const built = createCredentialService(config, verificationOn);
+      if (!built.success) throw built.error;
+      service ??= built.value;
+    },
+    get() {
+      if (service !== undefined) return service;
+      const built = createCredentialService(config, false);
+      if (!built.success) {
+        logger.error({
+          operation: 'credentialService.init',
+          status: 'failure',
+          code: built.error.code,
+          error: built.error.message,
+        });
+        return null;
+      }
+      service = built.value;
+      return service;
+    },
+    set(next) {
+      service = next;
+    },
+  };
+}
