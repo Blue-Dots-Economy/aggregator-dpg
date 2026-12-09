@@ -62,7 +62,11 @@ export interface VerifyProfileDeps {
   retry: RetryPolicy;
 }
 
-/** What {@link verifyProfile} ended with. Each caller maps it to its own message. */
+/**
+ * What {@link verifyProfile} ended with. Each caller maps it to its own message.
+ *
+ * `attach_rejected` is a Signals refusal that a retry cannot change; `attach_failed` may succeed later.
+ */
 export type VerifyOutcome =
   | { kind: 'verified'; recordId: string; verifiedAt: string }
   | { kind: 'not_found' }
@@ -72,16 +76,19 @@ export type VerifyOutcome =
   | { kind: 'details_changed'; changedFields: string[] }
   | { kind: 'lookup_failed'; error: BaseError }
   | { kind: 'signing_failed'; error: BaseError }
+  | { kind: 'forbidden'; upstreamCode: string }
+  | { kind: 'attach_rejected'; upstreamCode: string; error: BaseError }
   | { kind: 'attach_failed'; error: BaseError };
 
 /** Signals attach codes and the outcome each one means. */
 const ATTACH_REFUSALS: Partial<
-  Record<string, 'not_verifiable' | 'not_found' | 'nothing_to_check'>
+  Record<string, 'not_verifiable' | 'not_found' | 'nothing_to_check' | 'forbidden'>
 > = {
   VERIFICATION_NOT_ENABLED: 'not_verifiable',
   NOT_VERIFIABLE: 'not_verifiable',
   ITEM_NOT_FOUND_OR_FORBIDDEN: 'not_found',
   NOTHING_TO_CHECK: 'nothing_to_check',
+  ACTING_ORG_TYPE_NOT_ALLOWED: 'forbidden',
 };
 
 /**
@@ -152,9 +159,13 @@ export async function verifyProfile(
   if (code === 'DETAILS_CHANGED') {
     return { kind: 'details_changed', changedFields: changedFieldsOf(attached.error) };
   }
-  const refusal = code === undefined ? undefined : ATTACH_REFUSALS[code];
+  if (code === undefined || isRetryableAttachError(attached.error)) {
+    return { kind: 'attach_failed', error: attached.error };
+  }
+  const refusal = ATTACH_REFUSALS[code];
+  if (refusal === 'forbidden') return { kind: 'forbidden', upstreamCode: code };
   if (refusal) return { kind: refusal };
-  return { kind: 'attach_failed', error: attached.error };
+  return { kind: 'attach_rejected', upstreamCode: code, error: attached.error };
 }
 
 /**

@@ -194,6 +194,26 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
           throw httpError('DETAILS_CHANGED', {
             fields: { changed_fields: outcome.changedFields },
           });
+        case 'forbidden':
+          log.warn({
+            status: 'skipped',
+            latency_ms,
+            reason: outcome.kind,
+            upstream_code: outcome.upstreamCode,
+          });
+          throw httpError('FORBIDDEN', { detail: 'Your organisation cannot verify profiles.' });
+        case 'attach_rejected':
+          log.error({
+            status: 'failure',
+            latency_ms,
+            reason: outcome.kind,
+            upstream_code: outcome.upstreamCode,
+            error: outcome.error.message,
+          });
+          throw httpError('VERIFICATION_UNAVAILABLE', {
+            fields: { reason: outcome.kind },
+            cause: outcome.error,
+          });
         case 'lookup_failed':
         case 'signing_failed':
         case 'attach_failed':
@@ -202,6 +222,7 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
             latency_ms,
             reason: outcome.kind,
             code: outcome.error.code,
+            upstream_code: outcome.error.details?.['upstreamCode'] ?? null,
             error: outcome.error.message,
           });
           throw httpError('VERIFICATION_UNAVAILABLE', {
