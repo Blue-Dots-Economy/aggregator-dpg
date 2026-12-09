@@ -66,6 +66,12 @@ const AggregatorConfigDomainSchema = z.object({
   go_live_required: z.array(z.string()).optional(),
   dashboardTiles: DashboardTilesSchema.optional(),
   status_rules: z.array(StatusRuleSchema).optional(),
+  verification: z
+    .object({
+      enabled: z.boolean(),
+      bulk_upload_confirmation: z.enum(['mandatory', 'optional']).nullable(),
+    })
+    .optional(),
 });
 export type AggregatorConfigDomain = z.infer<typeof AggregatorConfigDomainSchema>;
 

@@ -29,6 +29,18 @@ export function isPostgresUuid(id: string): boolean {
   return POSTGRES_UUID_BODY_RE.test(body);
 }
 
+/** Longest Signals item id the API accepts in a path. */
+const MAX_ITEM_ID_LENGTH = 128;
+
+/**
+ * Whether a path segment can be a Signals item id, as the API's route schema accepts.
+ *
+ * @param id - The raw path segment.
+ */
+export function isItemId(id: string): boolean {
+  return id.length > 0 && id.length <= MAX_ITEM_ID_LENGTH;
+}
+
 /**
  * Builds the 404 response for a malformed id, matching an out-of-reach id upstream.
  *

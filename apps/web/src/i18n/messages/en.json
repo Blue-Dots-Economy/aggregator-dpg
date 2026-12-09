@@ -269,6 +269,40 @@
       "activeCohorts": "Active Cohorts",
       "traineesEngaged": "Trainees Engaged",
       "placementRate": "Placement Rate"
+    },
+    "verify": {
+      "column": "Verification",
+      "verify": "Verify",
+      "verifying": "Verifying…",
+      "close": "Close",
+      "loading": "Loading details…",
+      "load_failed": "Couldn't load this profile. Close and try again.",
+      "success": "Verified.",
+      "error_details_changed": "This profile changed after you opened it. Check the details again, then verify.",
+      "error_missing_required": "Some details required for verification are empty.",
+      "error_nothing_to_check": "This profile is already verified and has nothing new to check.",
+      "error_not_verifiable": "This profile can't be verified.",
+      "error_unavailable": "Couldn't verify right now. Please try again.",
+      "status_pending": "Pending",
+      "status_verified": "Verified",
+      "verified_by": "Verified by {name} on {date}",
+      "your_organisation": "your organisation",
+      "missing": "Required for verification but empty: {fields}",
+      "changed": "Details changed since the last verification: {fields}",
+      "new_detail": "New details to check: {fields}",
+      "required": "Required for verification",
+      "optional": "Also checked",
+      "empty": "Empty",
+      "check": "Check",
+      "block_none_selected": "Select a profile to verify.",
+      "block_many_selected": "Only one profile can be verified at a time. Select one profile.",
+      "block_nothing_new": "This profile is already verified and has nothing new to check.",
+      "block_not_verifiable": "This profile can't be verified. Draft, paused and retired profiles are verified only through bulk upload.",
+      "tab_all": "All",
+      "tab_needs_review": "Needs Review ({count})",
+      "tab_verified": "Verified ({count})",
+      "row_changed": "Details changed: {fields}",
+      "row_new_detail": "New detail to check: {fields}"
     }
   },
   "nav": {
@@ -375,7 +409,12 @@
           "finalising": "Finishing",
           "completed": "Completed",
           "failed": "Failed"
-        }
+        },
+        "col_verification": "Verification",
+        "verification_not_confirmed": "Not confirmed",
+        "verification_verified": "{count} verified",
+        "verification_missing": "{count} not verified (details missing)",
+        "verification_not_recorded": "{count} verification not recorded"
       },
       "file_label": "CSV file",
       "attestation_label": "Confirmation",
@@ -392,7 +431,9 @@
       "error_empty": "The file is empty. Add the participants' rows and upload it again.",
       "error_too_large": "The file is too large. Split it into smaller files and upload them one by one.",
       "error_link_expired": "The upload link expired before the file was sent. Upload the file again.",
-      "error_storage": "The file couldn't be stored right now. Please try again in a few minutes."
+      "error_storage": "The file couldn't be stored right now. Please try again in a few minutes.",
+      "verification_label": "Verification confirmation",
+      "verification_fallback": "I confirm I have checked the details in this file and they are correct, so these profiles can be marked verified."
     },
     "create_link": {
       "title": "Share a registration link",
