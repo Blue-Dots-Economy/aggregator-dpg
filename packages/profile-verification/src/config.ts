@@ -14,17 +14,21 @@ import type { Result } from '@aggregator-dpg/shared-primitives/result';
 import { CREDENTIAL_SERVICES, type CredentialServiceVerificationBase } from './interface.js';
 import { SunbirdRcCredentialService } from './sunbird-rc.js';
 
+/** Treats a blank value as unset, since env templates and Helm render an unset value as `""`. */
+function blankAsUnset<T extends z.ZodType>(schema: T) {
+  return z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+}
+
 /** Credential-service env fields. Required only when verification is on for some domain. */
 export const credentialServiceConfigFields = {
   /** The credential service that signs verification records. */
-  CREDENTIAL_SERVICE: z.enum(CREDENTIAL_SERVICES).optional(),
+  CREDENTIAL_SERVICE: blankAsUnset(z.enum(CREDENTIAL_SERVICES)),
   /** Base URL of the Sunbird RC identity service. Reach it only from inside the cluster. */
-  SUNBIRD_RC_URL: z.url().optional(),
+  SUNBIRD_RC_URL: blankAsUnset(z.url()),
   /** Host and optional port of Sunbird RC's `WEB_DID_BASE_URL`; every DID is built on it. */
-  SUNBIRD_RC_DID_HOST: z
-    .string()
-    .regex(/^[A-Za-z0-9.-]+(:\d+)?$/, 'must be a host, optionally with :port')
-    .optional(),
+  SUNBIRD_RC_DID_HOST: blankAsUnset(
+    z.string().regex(/^[A-Za-z0-9.-]+(:\d+)?$/, 'must be a host, optionally with :port'),
+  ),
   /** Per-request timeout for Sunbird RC calls. */
   SUNBIRD_RC_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
 } as const;

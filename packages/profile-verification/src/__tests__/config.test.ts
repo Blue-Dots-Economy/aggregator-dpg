@@ -38,6 +38,16 @@ describe('createCredentialService', () => {
   });
 });
 
+describe('credentialServiceConfigFields', () => {
+  it('reads blank settings as unset', () => {
+    const parsed = parse({ CREDENTIAL_SERVICE: '', SUNBIRD_RC_URL: '', SUNBIRD_RC_DID_HOST: '' });
+    expect(parsed.CREDENTIAL_SERVICE).toBeUndefined();
+    expect(parsed.SUNBIRD_RC_URL).toBeUndefined();
+    expect(parsed.SUNBIRD_RC_DID_HOST).toBeUndefined();
+    expect(createCredentialService(parsed, false)).toEqual({ success: true, value: null });
+  });
+});
+
 describe('createCredentialServiceHolder', () => {
   const configured = () =>
     parse({
