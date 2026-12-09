@@ -288,6 +288,13 @@
       "when": 1792500000000,
       "tag": "0040_user_identities_user_type",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1792600000000,
+      "tag": "0041_remove_default_org",
+      "breakpoints": true
     }
   ]
 }
