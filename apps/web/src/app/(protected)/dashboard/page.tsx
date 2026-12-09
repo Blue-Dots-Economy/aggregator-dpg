@@ -52,7 +52,7 @@ import type {
   Seeker,
 } from '../../../types';
 import { SelectField } from '@/components/ui/SelectField';
-import { VerifyBar } from '@/components/verification/VerifyBar';
+import { VerifyButton } from '@/components/verification/VerifyButton';
 import { VerifyDialog } from '@/components/verification/VerifyDialog';
 import { VerificationStatus } from '@/components/verification/VerificationStatus';
 import { VerificationTabs } from '@/components/verification/VerificationTabs';
@@ -1075,21 +1075,20 @@ function ParticipantTable<R extends ParticipantBase>({
         </div>
       </div>
 
-      {verificationOn && verificationCounts && onVerificationTabChange && (
-        <div className="border-b border-(--bd-border) px-5 py-2.5">
-          <VerificationTabs
-            value={verificationTab}
-            counts={verificationCounts}
-            onChange={onVerificationTabChange}
+      {verificationOn && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-(--bd-border) px-5 py-2.5">
+          {verificationCounts && onVerificationTabChange && (
+            <VerificationTabs
+              value={verificationTab}
+              counts={verificationCounts}
+              onChange={onVerificationTabChange}
+            />
+          )}
+          <VerifyButton
+            selected={[...selected.values()]}
+            onVerify={() => setVerifyRow([...selected.values()][0] ?? null)}
           />
         </div>
-      )}
-
-      {verificationOn && (
-        <VerifyBar
-          selected={[...selected.values()]}
-          onVerify={() => setVerifyRow([...selected.values()][0] ?? null)}
-        />
       )}
 
       {selected.size > 0 && (
