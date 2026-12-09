@@ -111,20 +111,8 @@ export async function verifyProfile(
   const profile = lookup.value.profiles.find((p) => p.item_id === input.itemId);
   if (!profile) return { kind: 'not_found' };
   const state = profile.verification;
-  if (!state || state.status === 'not_applicable') return { kind: 'not_verifiable' };
-  if (state.missing_required.length > 0) {
-    return { kind: 'missing_required', fields: state.missing_required };
-  }
-  if (state.status === 'verified' && state.fields_to_check_again.length === 0) {
-    return { kind: 'nothing_to_check' };
-  }
-  if (!state.to_sign) return { kind: 'not_verifiable' };
-  if (
-    input.reviewVersion !== undefined &&
-    input.reviewVersion !== reviewVersion(input.itemId, state)
-  ) {
-    return { kind: 'details_changed', changedFields: [] };
-  }
+  const refusal = refuseBeforeSigning(state, input);
+  if (refusal || !state?.to_sign) return refusal ?? { kind: 'not_verifiable' };
 
   const did = deps.credentials.issuerDid(input.coordinator.orgId);
   if (!did.success) return { kind: 'signing_failed', error: did.error };
@@ -155,17 +143,43 @@ export async function verifyProfile(
       verifiedAt: attached.value.verified_at,
     };
   }
-  const code = upstreamCode(attached.error);
-  if (code === 'DETAILS_CHANGED') {
-    return { kind: 'details_changed', changedFields: changedFieldsOf(attached.error) };
+  return attachFailureOutcome(attached.error);
+}
+
+/** Returns why the profile cannot be signed as it stands, or `null` when it can. */
+function refuseBeforeSigning(
+  state: SignalStackProfileVerification | undefined,
+  input: VerifyProfileInput,
+): VerifyOutcome | null {
+  if (!state || state.status === 'not_applicable') return { kind: 'not_verifiable' };
+  if (state.missing_required.length > 0) {
+    return { kind: 'missing_required', fields: state.missing_required };
   }
-  if (code === undefined || isRetryableAttachError(attached.error)) {
-    return { kind: 'attach_failed', error: attached.error };
+  if (state.status === 'verified' && state.fields_to_check_again.length === 0) {
+    return { kind: 'nothing_to_check' };
+  }
+  if (
+    input.reviewVersion !== undefined &&
+    input.reviewVersion !== reviewVersion(input.itemId, state)
+  ) {
+    return { kind: 'details_changed', changedFields: [] };
+  }
+  return null;
+}
+
+/** Maps a failed attach to its outcome, keeping Signals' refusal code. */
+function attachFailureOutcome(error: BaseError): VerifyOutcome {
+  const code = upstreamCode(error);
+  if (code === 'DETAILS_CHANGED') {
+    return { kind: 'details_changed', changedFields: changedFieldsOf(error) };
+  }
+  if (code === undefined || isRetryableAttachError(error)) {
+    return { kind: 'attach_failed', error };
   }
   const refusal = ATTACH_REFUSALS[code];
   if (refusal === 'forbidden') return { kind: 'forbidden', upstreamCode: code };
   if (refusal) return { kind: refusal };
-  return { kind: 'attach_rejected', upstreamCode: code, error: attached.error };
+  return { kind: 'attach_rejected', upstreamCode: code, error };
 }
 
 /**
@@ -175,10 +189,20 @@ export async function verifyProfile(
  */
 export function reviewVersion(itemId: string, state: SignalStackProfileVerification): string {
   const attributes = Object.entries(state.to_sign?.attributes ?? {})
-    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .sort(([a], [b]) => byCodeUnit(a, b))
     .map(([field, { hash, required }]) => [field, hash, required]);
-  const canonical = JSON.stringify([itemId, [...state.missing_required].sort(), attributes]);
+  const canonical = JSON.stringify([
+    itemId,
+    [...state.missing_required].sort(byCodeUnit),
+    attributes,
+  ]);
   return createHash('sha256').update(canonical).digest('base64url');
+}
+
+/** Orders strings by UTF-16 code unit, as the default sort does, so versions stay stable. */
+function byCodeUnit(a: string, b: string): number {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
 }
 
 /** Inputs of {@link buildRecord}. */
@@ -220,17 +244,12 @@ async function withRetry<T>(
   policy: RetryPolicy,
   run: () => Promise<Result<T, BaseError>>,
   retryable: (e: BaseError) => boolean,
+  attempt = 1,
 ): Promise<Result<T, BaseError>> {
-  let result = await run();
-  for (
-    let attempt = 1;
-    attempt < policy.attempts && !result.success && retryable(result.error);
-    attempt++
-  ) {
-    await new Promise((resolve) => setTimeout(resolve, policy.delayMs(attempt)));
-    result = await run();
-  }
-  return result;
+  const result = await run();
+  if (result.success || attempt >= policy.attempts || !retryable(result.error)) return result;
+  await new Promise((resolve) => setTimeout(resolve, policy.delayMs(attempt)));
+  return withRetry(policy, run, retryable, attempt + 1);
 }
 
 function isRetryableSignError(e: BaseError): boolean {
