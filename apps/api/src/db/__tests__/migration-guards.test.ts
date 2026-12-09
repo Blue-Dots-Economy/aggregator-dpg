@@ -41,6 +41,7 @@ const BOOT_SAFE_AFTER_UPGRADE = [
   // Deletes the Default org when nothing references it, else refuses; a no-op once it is gone.
   '0041_remove_default_org',
   '0042_coordinator_verify_permission',
+  '0043_bulk_upload_verification',
 ];
 
 const journal: JournalEntry[] = [

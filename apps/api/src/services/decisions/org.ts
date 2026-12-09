@@ -15,6 +15,8 @@ import type { AggregatorStatus } from '@aggregator-dpg/shared-primitives/aggrega
 import { getOrganisationStore, type Organisation } from '../organisation-store/index.js';
 import { getIdpAdmin, OWNER_REALM_ROLE } from '../idp-admin/index.js';
 import { requestTokenRolesSync } from '../authz/token-roles.js';
+import { getCredentialService } from '../credential-service.js';
+import { errorMessage } from '@aggregator-dpg/shared-primitives/errors';
 
 /** The realm role the portal gate admits owners by. */
 export const OWNER_ROLE = OWNER_REALM_ROLE;
@@ -139,5 +141,31 @@ export async function approveOrg(input: OrgApprovalInput): Promise<OrgApprovalOu
     decided_by: input.decidedBy,
     owner_access: ownerAccess.status,
   });
+  registerIssuerInBackground(org.id, log);
   return { kind: 'approved', ownerAccess };
+}
+
+/**
+ * Creates the approved org's signing DID without waiting for it.
+ *
+ * Never fails the approval; a failure is logged and the `create-dids` script creates it later.
+ */
+function registerIssuerInBackground(orgId: string, log: FastifyBaseLogger): void {
+  const credentials = getCredentialService();
+  if (!credentials) return;
+  const did = credentials.issuerDid(orgId);
+  const fields = {
+    operation: 'org-approval.register-issuer',
+    org_id: orgId,
+    did: did.success ? did.value : null,
+  };
+  void (async () => {
+    try {
+      const result = await credentials.registerIssuer(orgId);
+      if (result.success) log.info({ ...fields, status: 'success', created: result.value.created });
+      else log.error({ ...fields, status: 'failure', code: result.error.code });
+    } catch (e) {
+      log.error({ ...fields, status: 'failure', error: errorMessage(e) });
+    }
+  })();
 }

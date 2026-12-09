@@ -41,6 +41,7 @@ import { registerPublicRegistrationLinkRoutes } from './routes/public-registrati
 import { registerPublicLookupRoute } from './routes/public-lookup.js';
 import { registerOnboardingRoutes } from './routes/onboarding.js';
 import { registerDashboardRoutes } from './routes/dashboard.js';
+import { registerParticipantVerificationRoutes } from './routes/participant-verification.js';
 import { registerAggregatorConfigRoutes } from './routes/aggregator-config.js';
 import { registerSupportRoutes } from './routes/support.js';
 import { registerCampaignExportRoutes } from './routes/campaign-export.js';
@@ -218,6 +219,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerPublicLookupRoute(app);
   registerOnboardingRoutes(app);
   registerDashboardRoutes(app);
+  registerParticipantVerificationRoutes(app);
   registerAggregatorConfigRoutes(app);
   registerSupportRoutes(app);
   registerCampaignExportRoutes(app);

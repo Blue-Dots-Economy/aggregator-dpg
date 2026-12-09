@@ -292,6 +292,64 @@ describe('GET /v1/dashboard', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it('forwards the ?verification= tab to signalstack', async () => {
+    const spy = vi.spyOn(writer, 'fetchDashboard');
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/dashboard?domain=seeker&verification=needs_review',
+      headers: { authorization: 'Bearer agg-a-approved-with-org' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ verification: 'needs_review' }));
+  });
+
+  it('rejects an unknown ?verification= tab with 400', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/dashboard?domain=seeker&verification=bogus',
+      headers: { authorization: 'Bearer agg-a-approved-with-org' },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("adds the verifier's name to each verified row", async () => {
+    writer.seed({
+      dashboards: [
+        {
+          acting_org_id: ORG_A,
+          page: {
+            by_domain: {
+              seeker: {
+                rollup: makeRollup({}),
+                items: [
+                  { item_id: 'p1', verification: { status: 'verified', verified_by: ORG_A } },
+                  { item_id: 'p2', verification: { status: 'verified', verified_by: 'org_gone' } },
+                  { item_id: 'p3', verification: { status: 'pending', verified_by: null } },
+                ],
+                next_cursor: null,
+                total_matching: 3,
+              },
+            },
+            metadata: { last_computed_at: null, ttl_seconds: 3600, refreshed: true },
+          },
+        },
+      ],
+    });
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/dashboard?domain=seeker',
+      headers: { authorization: 'Bearer agg-a-approved-with-org' },
+    });
+    const items = (
+      res.json() as { by_domain: { seeker: { items: Array<{ verification: unknown }> } } }
+    ).by_domain.seeker.items.map((i) => i.verification);
+    expect(items).toEqual([
+      { status: 'verified', verified_by: ORG_A, verified_by_name: 'Agg A' },
+      { status: 'verified', verified_by: 'org_gone', verified_by_name: null },
+      { status: 'pending', verified_by: null },
+    ]);
+  });
+
   it('falls back to aggregators.signalstack_org_id when claim missing', async () => {
     const res = await app.inject({
       method: 'GET',
