@@ -573,6 +573,7 @@ export abstract class SignalStackWriterBase {
   /**
    * Stores a signed verification record on a profile, making it Verified.
    *
+   * Makes one try with no retry of its own, so the caller owns the retry policy.
    * Safe to retry: the same record id returns the same result.
    *
    * @returns err with `details.upstreamCode` (for example `DETAILS_CHANGED`) and, for that code, `details.changedFields`.

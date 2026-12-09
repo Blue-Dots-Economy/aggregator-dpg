@@ -162,10 +162,15 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
    *
    * @param url - Absolute request URL.
    * @param init - Fetch init; the `signal` is supplied per attempt.
+   * @param maxRetries - Retries for this call; defaults to the writer's setting.
    * @returns The final `Response` (success, non-retryable, or exhausted).
    * @throws The last transport/timeout error when every attempt threw.
    */
-  private async requestWithRetry(url: string, init: SignalStackRequestInit): Promise<Response> {
+  private async requestWithRetry(
+    url: string,
+    init: SignalStackRequestInit,
+    maxRetries: number = this.maxRetries,
+  ): Promise<Response> {
     let currentInit = init;
     let remintDone = false;
     // Counts retries only; the 401 token refresh does not use the budget.
@@ -189,14 +194,14 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
           return res;
         }
 
-        if (attempt < this.maxRetries && isRetryableStatus(res.status)) {
+        if (attempt < maxRetries && isRetryableStatus(res.status)) {
           await this.backoff(attempt);
           attempt += 1;
           continue;
         }
         return res;
       } catch (e) {
-        if (attempt < this.maxRetries) {
+        if (attempt < maxRetries) {
           await this.backoff(attempt);
           attempt += 1;
           continue;
@@ -716,16 +721,20 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
     };
 
     try {
-      const res = await this.requestWithRetry(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          item_id: input.itemId,
-          source: input.source,
-          upload_id: input.uploadId,
-          signed_record: input.signedRecord,
-        }),
-      });
+      const res = await this.requestWithRetry(
+        url,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            item_id: input.itemId,
+            source: input.source,
+            upload_id: input.uploadId,
+            signed_record: input.signedRecord,
+          }),
+        },
+        0,
+      );
 
       if (!res.ok) {
         const refusal = AttachVerificationErrorSchema.safeParse(
