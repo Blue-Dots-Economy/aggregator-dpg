@@ -24360,6 +24360,27 @@
                               ],
                               "additionalProperties": false
                             }
+                          },
+                          "verification": {
+                            "type": "object",
+                            "properties": {
+                              "enabled": {
+                                "type": "boolean"
+                              },
+                              "bulk_upload_confirmation": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "mandatory",
+                                  "optional"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "enabled",
+                              "bulk_upload_confirmation"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -24368,7 +24389,8 @@
                           "plural_label",
                           "item_type",
                           "guardian_consent_required",
-                          "go_live_required"
+                          "go_live_required",
+                          "verification"
                         ],
                         "additionalProperties": false
                       }
