@@ -14,10 +14,12 @@
 -- ARGV:
 --   ARGV[1] = row_index             (integer as string)
 --   ARGV[2] = outcome               ("passed" | "failed" | "skipped")
---   ARGV[3] = error_payload_json    (string; "" if outcome == "passed" or "skipped")
+--   ARGV[3] = error_payload_json    (string; "" when the row has nothing to report)
 --   ARGV[4] = ttl_seconds           (integer as string; TTL refreshed on every
 --                                    key so participant PII cannot outlive an
 --                                    abandoned/stuck upload. 0/absent = no TTL.)
+--   ARGV[5] = verification counter  ("verified" | "not_verified_missing_fields" |
+--                                    "verification_not_recorded"; "" or absent = none)
 --
 -- Returns:
 --   {processed_count, total_rows_or_-1, reader_done_or_0, was_new_or_0}
@@ -32,7 +34,10 @@ local added = redis.call('SADD', KEYS[1], ARGV[1])
 if added == 1 then
   -- First time committing this row: increment the right counter.
   redis.call('HINCRBY', KEYS[2], ARGV[2], 1)
-  if ARGV[2] ~= 'passed' and ARGV[3] ~= '' then
+  if ARGV[5] and ARGV[5] ~= '' then
+    redis.call('HINCRBY', KEYS[2], ARGV[5], 1)
+  end
+  if ARGV[3] ~= '' then
     redis.call('HSET', KEYS[3], ARGV[1], ARGV[3])
     redis.call('SADD', KEYS[4], ARGV[1])
   end
