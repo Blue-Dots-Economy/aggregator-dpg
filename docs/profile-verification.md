@@ -1,0 +1,51 @@
+# Profile verification
+
+A coordinator can mark a participant's profile as verified. The record is signed in the name of the coordinator's organisation and stored on the profile in Signals. Bulk uploads can carry the same confirmation for every complete row.
+
+## Turning it on
+
+Verification is set per participant type in the network's `config.json`, served beside `network.json`:
+
+```json
+{
+  "domains": {
+    "seeker": {
+      "verification": {
+        "enabled": true,
+        "bulk_upload_confirmation": "mandatory",
+        "fields": { "required": ["name", "phone"], "optional": ["email"] }
+      }
+    }
+  }
+}
+```
+
+- A missing `config.json`, or a type not listed in it, has verification off.
+- `bulk_upload_confirmation` is `mandatory` (the upload needs the box ticked) or `optional`. It defaults to `mandatory`.
+- `fields` is read by Signals only. The aggregator never reads the field lists.
+- The API serves each type's setting on `GET /v1/aggregator-config` as `domains[].verification`. The web app reads it there.
+
+## Settings (api and worker)
+
+| Variable                    | Default | Meaning                                                                |
+| --------------------------- | ------- | ---------------------------------------------------------------------- |
+| `CREDENTIAL_SERVICE`        | unset   | The signer. Only `sunbird-rc` is supported.                            |
+| `SUNBIRD_RC_URL`            | unset   | Base URL of the Sunbird RC identity service.                           |
+| `SUNBIRD_RC_DID_HOST`       | unset   | Host used in each organisation's `did:web` identifier.                 |
+| `SUNBIRD_RC_TIMEOUT_MS`     | `5000`  | Timeout of each call to Sunbird RC.                                    |
+| `BULK_VERIFY_ATTEMPTS`      | `3`     | Worker only: tries per bulk row before it is reported as not recorded. |
+| `BULK_VERIFY_RETRY_BASE_MS` | `1000`  | Worker only: first wait between tries; it doubles each time.           |
+
+The api, and a worker that runs the `row` role, refuse to start when any type has verification on and `CREDENTIAL_SERVICE`, `SUNBIRD_RC_URL` or `SUNBIRD_RC_DID_HOST` is missing.
+
+## Consent statement
+
+The bulk-upload checkbox shows the `bulk_upload_verification` document from the aggregator `consent.json`. A ticked box is recorded in the consent log with the upload, so every network or brand that turns verification on must have this document. The default file and every network file in `config/` carry it; brand files inherit it.
+
+## Signing identities
+
+Each organisation gets its own signing identity (`did:web:<SUNBIRD_RC_DID_HOST>:…`) when it is approved. Creating it runs in the background, and a failure is logged but never blocks the approval. Sunbird RC's own `WEB_DID_BASE_URL` must point at the same host as `SUNBIRD_RC_DID_HOST`; when they differ, the identity cannot be resolved and the API logs that mismatch by name.
+
+## Bulk upload results
+
+Each upload reports how many rows were verified, how many were not verified because a required detail was empty, and how many could not be recorded. The rows that were not verified are listed in the upload's errors report, which can be downloaded even when no row failed.
