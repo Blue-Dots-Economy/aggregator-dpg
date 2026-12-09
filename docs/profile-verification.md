@@ -44,7 +44,12 @@ The bulk-upload checkbox shows the `bulk_upload_verification` document from the 
 
 ## Signing identities
 
-Each organisation gets its own signing identity (`did:web:<SUNBIRD_RC_DID_HOST>:…`) when it is approved. Creating it runs in the background, and a failure is logged but never blocks the approval. Sunbird RC's own `WEB_DID_BASE_URL` must point at the same host as `SUNBIRD_RC_DID_HOST`; when they differ, the identity cannot be resolved and the API logs that mismatch by name.
+Each organisation gets its own signing identity (`did:web:<SUNBIRD_RC_DID_HOST>:…`) when it is approved. Creating it runs in the background, and a failure is logged but never blocks the approval. `SUNBIRD_RC_DID_HOST` must equal Sunbird RC's `WEB_DID_BASE_URL` without its leading `https://`: the host, plus `:port` if any, and no path. When the two differ, the API logs `WEB_DID_BASE_URL does not match SUNBIRD_RC_DID_HOST`. Signals' own `did:web` host setting must carry the same value, or Signals rejects the issuer.
+
+- `WEB_DID_BASE_URL` must use `https://`, even locally. Sunbird RC strips only that scheme, so an `http://` value ends up inside every identifier.
+- A `WEB_DID_BASE_URL` with a path cannot be matched.
+
+For a local setup, see "Profile verification" in `local-setup/LOCAL_SETUP.md`.
 
 ## Bulk upload results
 
