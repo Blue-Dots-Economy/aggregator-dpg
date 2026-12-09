@@ -28,6 +28,7 @@ import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { migrateWithLock } from '../migrate.js';
+import { LAST_WITH_DEFAULT_ORG_IDX, migrationsUpTo } from './migration-folder.js';
 
 const adminUrl = process.env.INTEGRATION_DATABASE_URL;
 const suite = adminUrl ? describe : describe.skip;
@@ -121,6 +122,8 @@ function errorText(e: unknown): string {
 suite('contact deploy (0024 → 0025 + 0026) — integration', () => {
   let admin: pg.Client;
   let tmpDir: string;
+  /** Upgrades stop at 0040: 0041 removes the Default org this suite seeds into. */
+  let upToLastWithDefault: string;
   let legacyFolder: string;
   let fullJournalLength: number;
   const created: string[] = [];
@@ -168,6 +171,7 @@ suite('contact deploy (0024 → 0025 + 0026) — integration', () => {
     fullJournalLength = journal.entries.length;
     const legacy = journal.entries.filter((e) => e.idx <= LAST_LEGACY_IDX);
     tmpDir = await mkdtemp(path.join(os.tmpdir(), 'contact-deploy-'));
+    upToLastWithDefault = await migrationsUpTo(tmpDir, LAST_WITH_DEFAULT_ORG_IDX);
     legacyFolder = path.join(tmpDir, 'migrations');
     await mkdir(path.join(legacyFolder, 'meta'), { recursive: true });
     for (const e of legacy) {
@@ -212,9 +216,9 @@ suite('contact deploy (0024 → 0025 + 0026) — integration', () => {
       // Coordinator B also owns an org (same email AND phone): one contact.
       const orgShared = await seedOrg(pool, 'org-shared', 'coord.b@example.test', '+919000000002');
 
-      await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_DIR });
+      await migrate(drizzle(pool), { migrationsFolder: upToLastWithDefault });
 
-      expect(await appliedCount(pool)).toBe(fullJournalLength);
+      expect(await appliedCount(pool)).toBe(LAST_WITH_DEFAULT_ORG_IDX + 1);
       expect(await legacyColumnCount(pool)).toBe(0);
       const unlinked = await one<{ n: number }>(
         pool,
@@ -320,7 +324,7 @@ suite('contact deploy (0024 → 0025 + 0026) — integration', () => {
       // An org owner using the coordinator's phone under a different email.
       await seedOrg(pool, 'org-clash', 'other.owner@example.test', '+919000000011');
 
-      const failure = await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_DIR }).then(
+      const failure = await migrate(drizzle(pool), { migrationsFolder: upToLastWithDefault }).then(
         () => null,
         (e: unknown) => e,
       );
@@ -369,9 +373,9 @@ suite('contact deploy (0024 → 0025 + 0026) — integration', () => {
       await seedOrg(pool, 'org-r', 'owner.r@example.test', '+919000000022');
 
       const peers = [pool, scratchDbPeer(pool), scratchDbPeer(pool)];
-      await Promise.all(peers.map((p) => migrateWithLock(drizzle(p), p, MIGRATIONS_DIR)));
+      await Promise.all(peers.map((p) => migrateWithLock(drizzle(p), p, upToLastWithDefault)));
 
-      expect(await appliedCount(pool)).toBe(fullJournalLength);
+      expect(await appliedCount(pool)).toBe(LAST_WITH_DEFAULT_ORG_IDX + 1);
       expect(await legacyColumnCount(pool)).toBe(0);
       const n = await one<{ n: number }>(pool, 'SELECT count(*)::int AS n FROM contact');
       // Two people, plus the network admin's placeholder contact (0028).

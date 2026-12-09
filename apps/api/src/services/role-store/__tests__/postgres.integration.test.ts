@@ -30,15 +30,23 @@ suite('role store (migration 0030) — integration', () => {
   let pool: pg.Pool;
   const store = new PostgresRoleStore();
   const aggStore = new PostgresUserStore();
-  let defaultOrgId = '';
+  let teamOrgId = '';
 
   beforeAll(async () => {
     _setDbClients(null, null);
     getPool({ url: realUrl! });
     await migrate(getDb(), { migrationsFolder: MIGRATIONS_DIR });
     pool = new pg.Pool({ connectionString: realUrl, max: 4 });
-    defaultOrgId = (await pool.query(`SELECT id FROM organisations WHERE slug = 'default'`)).rows[0]
-      .id;
+    teamOrgId = (
+      await pool.query(
+        `INSERT INTO organisations (slug, name, org_type, parent_id, status, org_owner, profile,
+                                    created_by, updated_by)
+         SELECT $1, $1, 'aggregator', r.id, 'active', r.org_owner, '{}'::jsonb, 'it', 'it'
+           FROM organisations r WHERE r.org_type = 'network_facilitator'
+         RETURNING id`,
+        [`it-team-${randomUUID().slice(0, 8)}`],
+      )
+    ).rows[0].id;
     // The built-in roles (pii_access, data_export, …) are seeded by migration 0031.
   });
 
@@ -64,7 +72,7 @@ suite('role store (migration 0030) — integration', () => {
         valid_till: '2027-01-01T00:00:00.000Z',
       },
       createdBy: 'it',
-      orgId: defaultOrgId,
+      orgId: teamOrgId,
       updatedBy: 'it',
     });
     if (!r.ok) throw new Error(`coordinator create failed: ${r.error.code}`);
@@ -77,7 +85,7 @@ suite('role store (migration 0030) — integration', () => {
     const input = {
       userId: c.id,
       roleKey: 'pii_access',
-      orgId: defaultOrgId,
+      orgId: teamOrgId,
       grantedBy: c.id,
       expiresAt: new Date(now.getTime() + 90 * DAY),
     };
@@ -92,9 +100,9 @@ suite('role store (migration 0030) — integration', () => {
     expect(all.ok && all.value).toHaveLength(2);
 
     const revoke = { event: 'role.revoke', actorUserId: c.id, targetUserId: c.id };
-    const revoked = await store.revoke(c.id, 'pii_access', defaultOrgId, c.id, revoke);
+    const revoked = await store.revoke(c.id, 'pii_access', teamOrgId, c.id, revoke);
     expect(revoked.ok && revoked.value?.revokedAt).toBeInstanceOf(Date);
-    expect(await store.revoke(c.id, 'pii_access', defaultOrgId, c.id, revoke)).toEqual({
+    expect(await store.revoke(c.id, 'pii_access', teamOrgId, c.id, revoke)).toEqual({
       ok: true,
       value: null,
     });
@@ -111,7 +119,7 @@ suite('role store (migration 0030) — integration', () => {
       {
         userId: c.id,
         roleKey: 'data_export',
-        orgId: defaultOrgId,
+        orgId: teamOrgId,
         grantedBy: c.id,
         expiresAt: null,
       },
@@ -121,7 +129,7 @@ suite('role store (migration 0030) — integration', () => {
     await pool.query(
       `INSERT INTO user_role (user_id, role_key, org_id, granted_at, expires_at)
        VALUES ($1, 'pii_access', $2, $3, $4)`,
-      [c.id, defaultOrgId, new Date(past.getTime() - DAY), past],
+      [c.id, teamOrgId, new Date(past.getTime() - DAY), past],
     );
     const live = await store.listLive(c.id, new Date());
     expect(live.ok && live.value.map((r) => r.roleKey)).toEqual(['data_export']);
@@ -133,7 +141,7 @@ suite('role store (migration 0030) — integration', () => {
     await pool.query(
       `INSERT INTO user_role (user_id, role_key, org_id, granted_at, expires_at)
        VALUES ($1, 'pii_access', $2, $3, $4)`,
-      [c.id, defaultOrgId, new Date(now - DAY), new Date(now - 1000)],
+      [c.id, teamOrgId, new Date(now - DAY), new Date(now - 1000)],
     );
     const inWindow = await store.listUsersExpiredBetween(new Date(now - 60_000), new Date(now));
     expect(inWindow.ok && inWindow.value).toContain(c.id);
@@ -148,11 +156,11 @@ suite('role store (migration 0030) — integration', () => {
     const c = await newCoordinator();
     for (const roleKey of ['pii_access', 'data_export']) {
       await store.assign(
-        { userId: c.id, roleKey, orgId: defaultOrgId, grantedBy: c.id, expiresAt: null },
+        { userId: c.id, roleKey, orgId: teamOrgId, grantedBy: c.id, expiresAt: null },
         { event: 'role.assign', actorUserId: c.id, targetUserId: c.id },
       );
     }
-    const n = await store.revokeAllInOrg(c.id, defaultOrgId, null, {
+    const n = await store.revokeAllInOrg(c.id, teamOrgId, null, {
       event: 'role.revoke_all',
       actorUserId: null,
       targetUserId: c.id,
@@ -166,13 +174,13 @@ suite('role store (migration 0030) — integration', () => {
   it('allows one live assignment per user, role and organisation, and checks expiry', async () => {
     const c = await newCoordinator();
     const insert = `INSERT INTO user_role (user_id, role_key, org_id) VALUES ($1, 'data_export', $2)`;
-    await pool.query(insert, [c.id, defaultOrgId]);
-    await expect(pool.query(insert, [c.id, defaultOrgId])).rejects.toThrow(/user_role_live_unique/);
+    await pool.query(insert, [c.id, teamOrgId]);
+    await expect(pool.query(insert, [c.id, teamOrgId])).rejects.toThrow(/user_role_live_unique/);
     await expect(
       pool.query(
         `INSERT INTO user_role (user_id, role_key, org_id, expires_at)
          VALUES ($1, 'pii_access', $2, now() - interval '1 day')`,
-        [c.id, defaultOrgId],
+        [c.id, teamOrgId],
       ),
     ).rejects.toThrow(/user_role_expiry_chk/);
   });
@@ -182,18 +190,18 @@ suite('role store (migration 0030) — integration', () => {
     await expect(
       pool.query(`INSERT INTO user_role (user_id, role_key, org_id) VALUES ($1, 'gone', $2)`, [
         c.id,
-        defaultOrgId,
+        teamOrgId,
       ]),
     ).rejects.toThrow(/foreign key/);
     await expect(
       pool.query(
         `INSERT INTO user_role (user_id, role_key, org_id) VALUES ($1, 'data_export', $2)`,
-        [randomUUID(), defaultOrgId],
+        [randomUUID(), teamOrgId],
       ),
     ).rejects.toThrow(/foreign key/);
     await pool.query(
       `INSERT INTO user_role (user_id, role_key, org_id) VALUES ($1, 'pii_access', $2)`,
-      [c.id, defaultOrgId],
+      [c.id, teamOrgId],
     );
     await expect(pool.query(`DELETE FROM role WHERE key = 'pii_access'`)).rejects.toThrow(
       /foreign key/,
