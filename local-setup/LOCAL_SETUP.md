@@ -556,13 +556,13 @@ Profile verification signs each verified profile with Sunbird RC. Its identity s
 docker compose --profile verification up -d
 ```
 
-- The `identity` database is created only on a fresh Postgres volume. On an existing volume, create it once: `docker compose exec postgres psql -U dpg -c 'CREATE DATABASE identity'`.
+- The `identity` database is created only on a fresh Postgres volume. On an existing volume, create it once: `docker compose exec postgres psql -U dpg -d postgres -c 'CREATE DATABASE identity'`.
 - The identity image is amd64-only, so on Apple silicon it runs under emulation and starts slowly.
 - Dev-mode Vault keeps keys in memory, but the `identity` database keeps every signing identity, so after Vault restarts (a Docker restart included) every identity is left without its key and all signing fails. Reset the identity database, then run the create-dids script in adhoc-scripts:
 
   ```bash
   docker compose stop sunbird-identity
-  docker compose exec postgres psql -U dpg -c 'DROP DATABASE identity' -c 'CREATE DATABASE identity'
+  docker compose exec postgres psql -U dpg -d postgres -c 'DROP DATABASE identity' -c 'CREATE DATABASE identity'
   docker compose --profile verification up -d sunbird-identity
   ```
 
