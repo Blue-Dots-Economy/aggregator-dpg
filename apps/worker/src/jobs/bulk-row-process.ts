@@ -5,6 +5,7 @@
  *   1. Validate the row against the schema pinned on the upload.
  *   2. Normalise phone (E.164) and email (lowercase).
  *   3. Push the row to Signals, which is the store of record.
+ *   3a. When the uploader confirmed verification, sign and attach the new profile.
  *   4. Commit the outcome to Redis with the atomic Lua script.
  *   5. Enqueue the finaliser when the last row is in and the reader is done.
  *
@@ -29,7 +30,14 @@ import {
   runBulkRowCommit,
   type BulkFinaliseJob,
   type BulkRowProcessJob,
+  type BulkRowVerification,
 } from '@aggregator-dpg/queue';
+import {
+  verifyProfile,
+  type RetryPolicy,
+  type VerifyingCoordinator,
+} from '@aggregator-dpg/profile-verification/verify';
+import { getCredentialService } from '../services/credential-service.js';
 import { getDb, schema } from '../db.js';
 import { getSchemaLoader } from '../services/schema-loader.js';
 import { getRedis } from '../services/redis.js';
@@ -66,7 +74,8 @@ type ErrorCategory =
   | 'duplicate'
   | 'limit_reached'
   | 'owned_elsewhere'
-  | 'system_error';
+  | 'system_error'
+  | 'not_verified';
 
 interface RowOutcome {
   /** `skipped` is not produced on this path. */
@@ -75,7 +84,14 @@ interface RowOutcome {
   reasons: string[];
   /** What the coordinator should do, for errors.csv; defaults by category. */
   advice?: string[];
+  /** Verification counter for a passed row whose upload confirmed verification. */
+  verification?: BulkRowVerification;
 }
+
+const VERIFY_ROW_RETRY: RetryPolicy = {
+  attempts: config.BULK_VERIFY_ATTEMPTS,
+  delayMs: (attempt) => config.BULK_VERIFY_RETRY_BASE_MS * 2 ** (attempt - 1),
+};
 
 const PROGRESS_FLUSH_EVERY = 500;
 
@@ -253,7 +269,9 @@ export async function processBulkRow(job: BulkRowProcessJob): Promise<RowOutcome
     geo.status === 'ok' ? geo.value : null,
   );
   if (push.success) {
-    outcome = { outcome: 'passed', category: null, reasons: [] };
+    outcome = job.verificationConfirmed
+      ? await verifyRow(job, push, log)
+      : { outcome: 'passed', category: null, reasons: [] };
   } else {
     // Data rejections are row errors; platform faults are `system_error`.
     const category = categoriseSignalsRejection(push);
@@ -276,10 +294,9 @@ async function commit(
   outcome: RowOutcome,
   log: typeof logger,
 ): Promise<RowOutcome> {
-  // Only `failed` outcomes get an error payload. The finaliser rebuilds the raw
-  // row from `bu:{id}:lines` by row_index.
+  // The finaliser rebuilds the raw row from `bu:{id}:lines` by row_index.
   const errorPayload =
-    outcome.outcome === 'failed'
+    outcome.outcome === 'failed' || outcome.reasons.length > 0
       ? JSON.stringify({
           row_index: job.rowIndex,
           reasons: outcome.reasons,
@@ -296,6 +313,7 @@ async function commit(
     outcome.outcome,
     errorPayload,
     config.BULK_UPLOAD_REDIS_TTL_SECONDS,
+    outcome.verification ?? null,
   );
 
   if (result.wasNew === 0) {
@@ -325,6 +343,7 @@ async function commit(
     status: 'success',
     outcome: outcome.outcome,
     category: outcome.category,
+    verification: outcome.verification ?? null,
     processed: result.processed,
     total: result.total,
     reader_done: result.readerDone,
@@ -336,7 +355,13 @@ async function commit(
  * Result of pushing one row to Signals.
  */
 type SignalStackPushResult =
-  | { success: true }
+  | {
+      success: true;
+      /** The new profile, or `null` when Signals push is disabled. */
+      itemId: string | null;
+      /** Who signs a verification of the row: the uploading coordinator and its organisation. */
+      signer: VerifyingCoordinator | null;
+    }
   | {
       success: false;
       code: string;
@@ -517,13 +542,18 @@ export async function pushToSignalStack(
 ): Promise<SignalStackPushResult> {
   const ss = getSignalStackWriter();
   // Signals push is disabled in this env; count the row as passed.
-  if (!ss) return { success: true };
+  if (!ss) return { success: true, itemId: null, signer: null };
 
-  // The worker has no JWT, so read the aggregator's Signals org id from the DB.
+  // The worker has no JWT, so read the aggregator's Signals org id and its organisation from the DB.
   const { userId } = job;
   const orgIdRow = await getDb()
-    .select({ signalstackOrgId: schema.users.signalstackOrgId })
+    .select({
+      signalstackOrgId: schema.users.signalstackOrgId,
+      orgId: schema.users.orgId,
+      orgName: schema.organisations.name,
+    })
     .from(schema.users)
+    .leftJoin(schema.organisations, eq(schema.organisations.id, schema.users.orgId))
     .where(eq(schema.users.id, userId))
     .limit(1);
   const signalstackOrgId = orgIdRow[0]?.signalstackOrgId ?? null;
@@ -620,7 +650,103 @@ export async function pushToSignalStack(
     profile_item_id: result.value.profile_item_id,
     onboarded_at: result.value.onboarded_at,
   });
-  return { success: true };
+  const org = orgIdRow[0];
+  return {
+    success: true,
+    itemId: result.value.profile_item_id || null,
+    signer:
+      org?.orgId && org.orgName
+        ? { signalstackOrgId, orgId: org.orgId, orgName: org.orgName }
+        : null,
+  };
+}
+
+/**
+ * Verifies a passed row's new profile in the uploading coordinator's organisation's name.
+ *
+ * The row stays passed whatever happens; a row that was not verified gets an errors.csv note.
+ */
+async function verifyRow(
+  job: BulkRowProcessJob,
+  push: Extract<SignalStackPushResult, { success: true }>,
+  log: typeof logger,
+): Promise<RowOutcome> {
+  const signals = getSignalStackWriter();
+  const credentials = getCredentialService();
+  if (!signals || !credentials || !push.itemId || !push.signer) {
+    log.warn({
+      status: 'skipped',
+      sub: 'verification',
+      reason: 'verification_unavailable',
+      has_item: push.itemId !== null,
+      has_signer: push.signer !== null,
+      has_credential_service: credentials !== null,
+    });
+    return notRecorded('verification is not available');
+  }
+  const outcome = await verifyProfile(
+    { signals, credentials, retry: VERIFY_ROW_RETRY },
+    {
+      itemId: push.itemId,
+      coordinator: push.signer,
+      source: 'bulk_upload',
+      uploadId: job.uploadId,
+    },
+  );
+  switch (outcome.kind) {
+    case 'verified':
+    case 'nothing_to_check':
+      log.info({ status: 'success', sub: 'verification', outcome: outcome.kind });
+      return { outcome: 'passed', category: null, reasons: [], verification: 'verified' };
+    case 'missing_required':
+      log.info({ status: 'skipped', sub: 'verification', outcome: outcome.kind });
+      return {
+        outcome: 'passed',
+        category: 'not_verified',
+        reasons: [`Not verified: required fields empty: ${outcome.fields.join(', ')}`],
+        advice: [
+          'Fill in the empty fields for this person, then verify the profile from the participant list.',
+        ],
+        verification: 'not_verified_missing_fields',
+      };
+    case 'not_found':
+    case 'not_verifiable':
+    case 'details_changed':
+      log.warn({ status: 'skipped', sub: 'verification', outcome: outcome.kind });
+      return notRecorded(outcome.kind);
+    case 'forbidden':
+    case 'attach_rejected':
+      log.error({
+        status: 'failure',
+        sub: 'verification',
+        outcome: outcome.kind,
+        upstream_code: outcome.upstreamCode,
+      });
+      return notRecorded(outcome.upstreamCode);
+    case 'lookup_failed':
+    case 'signing_failed':
+    case 'attach_failed':
+      log.error({
+        status: 'failure',
+        sub: 'verification',
+        outcome: outcome.kind,
+        code: outcome.error.code,
+        upstream_code: outcome.error.details?.['upstreamCode'] ?? null,
+        error: outcome.error.message,
+      });
+      return notRecorded(outcome.kind);
+  }
+}
+
+/** A passed row whose verification could not be recorded, with the cause for errors.csv. */
+function notRecorded(cause: string): RowOutcome {
+  return {
+    outcome: 'passed',
+    category: 'not_verified',
+    reasons: [`Verification not recorded (${cause})`],
+    advice: ['Verify the profile from the participant list.'],
+    verification: 'verification_not_recorded',
+  };
 }
 
 /**

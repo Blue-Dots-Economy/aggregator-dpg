@@ -244,6 +244,56 @@ describe('finaliseBulk — normal completion', () => {
     });
   });
 
+  it('saves the verification counters on the upload', async () => {
+    counters = {
+      passed: '4',
+      failed: '0',
+      skipped: '0',
+      verified: '2',
+      not_verified_missing_fields: '1',
+      verification_not_recorded: '1',
+    };
+
+    await finaliseBulk(JOB);
+
+    expect(txUpdates[0]).toMatchObject({
+      verified: 2,
+      notVerifiedMissingFields: 1,
+      verificationNotRecorded: 1,
+    });
+  });
+
+  it('lists passed rows that were not verified in errors.csv', async () => {
+    counters = { passed: '1', failed: '0', skipped: '0', not_verified_missing_fields: '1' };
+    hscanPages = [
+      [
+        '0',
+        [
+          '0',
+          JSON.stringify({
+            row_index: 0,
+            reasons: ['Not verified: required fields empty: phone'],
+            error_category: 'not_verified',
+            advice: ['Fill in the empty fields for this person, then verify the profile.'],
+          }),
+        ],
+      ],
+    ];
+    headersJson = JSON.stringify(['name', 'phone']);
+    hmgetReturn = [JSON.stringify(['Asha', ''])];
+
+    await finaliseBulk(JOB);
+
+    const csv = errorsCsv();
+    expect(csv).toContain('not_verified');
+    expect(csv).toContain('Not verified: required fields empty: phone');
+    expect(txUpdates[0]).toMatchObject({
+      errorsCsvStorageKey: 'bulk-uploads/agg-1/up-1/errors.csv',
+      verified: 0,
+      notVerifiedMissingFields: 1,
+    });
+  });
+
   it('skips the onboarding INSERT (but still marks completed) on an idempotent replay', async () => {
     counters = { passed: '2', failed: '0', skipped: '0' };
     existingOnboarding = [{ id: 'existing-onboarding-row' }];
