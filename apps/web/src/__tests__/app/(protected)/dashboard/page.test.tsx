@@ -1021,7 +1021,7 @@ describe('<DashboardPageRoot />', () => {
       expect(
         within(rowOf('Alice Seeker')).getAllByText('New detail to check: Skills'),
       ).not.toHaveLength(0);
-      expect(within(rowOf('Bob Draft')).getAllByText('Pending')).not.toHaveLength(0);
+      expect(within(rowOf('Bob Draft')).getAllByText('Pending verification')).not.toHaveLength(0);
     });
 
     it('asks the API for the picked tab from page one', async () => {

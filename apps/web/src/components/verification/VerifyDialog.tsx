@@ -7,17 +7,21 @@
  * button close it, Tab stays inside, and focus returns to where it was on close.
  */
 
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useLocale, useTranslations } from 'next-intl';
-import { ShieldCheck, X } from 'lucide-react';
+import { Check, Info, ShieldCheck, TriangleAlert, X } from 'lucide-react';
+import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
+import { LifecyclePill } from '../LifecyclePill';
+import { VerificationPill } from './VerificationStatus';
 import { HttpError } from '../../services/http';
 import type { VerificationScreen } from '../../services/verification.service';
+import type { LifecycleStatus } from '../../types';
+import { VERIFY_BLOCK_KEYS, type RowVerification } from '../../lib/row-verification';
 import { useVerificationScreen, useVerifyProfile } from '../../hooks/useVerification';
 import { fieldLabel, formatFieldValue } from '../../lib/verification-fields';
-import { VERIFY_BLOCK_KEYS } from '../../lib/row-verification';
 
 /** API error codes the popup explains; anything else reads as "try again". */
 const ERROR_KEYS: Record<string, string> = {
@@ -27,26 +31,58 @@ const ERROR_KEYS: Record<string, string> = {
   NOT_VERIFIABLE: 'error_not_verifiable',
 };
 
+/** Placeholder cards shown while the profile's fields load. */
+const SKELETON_CARDS = ['a', 'b', 'c', 'd', 'e'];
+
+/** Notice tones at the top of the popup's body. */
+const NOTICE_TONE = {
+  changed: 'border-amber-200 bg-amber-50 text-amber-800',
+  new: 'border-(--bd-primary-100) bg-(--bd-primary-50) text-primary-700',
+  error: 'border-rose-200 bg-rose-50 text-rose-700',
+} as const;
+
 /** Whether the screen as shown can be signed. */
 function canVerify(screen: VerificationScreen): boolean {
   if (screen.review_version === null || screen.missing_required.length > 0) return false;
   return screen.status === 'pending' || screen.fields_to_check_again.length > 0;
 }
 
+/** Whether a field has no value to show. */
+function isEmptyValue(value: unknown): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    value === '' ||
+    (Array.isArray(value) && value.length === 0)
+  );
+}
+
 export function VerifyDialog({
   itemId,
   name,
+  initials,
+  typeLabel,
+  lifecycle,
+  rowStatus,
   blocked,
   onClose,
 }: Readonly<{
   /** The profile to show; `null` keeps the popup closed. */
   itemId: string | null;
   name: string;
+  /** The row's avatar initials. */
+  initials: string;
+  /** The profile type, as the table heading names it. */
+  typeLabel: string;
+  lifecycle: LifecycleStatus | undefined;
+  /** The row's verification status, shown until the profile's fields load. */
+  rowStatus: RowVerification['status'] | undefined;
   /** Why the profile cannot be verified, from its row; `null` when it can. */
   blocked: 'draft' | 'not_verifiable' | null;
   onClose: () => void;
 }>) {
   const t = useTranslations('dashboard.verify');
+  const locale = useLocale();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -68,65 +104,106 @@ export function VerifyDialog({
   if (!open) return null;
   const data = screen.data;
   const errorCode = verify.error instanceof HttpError ? verify.error.code : undefined;
+  const detailsChanged = verify.isError && errorCode === 'DETAILS_CHANGED';
+  const status = data && data.status !== 'not_applicable' ? data.status : rowStatus;
+  const missing = data?.missing_required ?? [];
+  const verifiedLine =
+    data?.status === 'verified'
+      ? t('verified_by', {
+          name: data.verified_by_name ?? t('your_organisation'),
+          date: data.verified_at
+            ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(
+                new Date(data.verified_at),
+              )
+            : '',
+        })
+      : null;
+  const nothingNew = data?.status === 'verified' && !canVerify(data) && missing.length === 0;
+  const hideVerify = verify.isSuccess || screen.isError || (nothingNew && blocked === null);
+  const showCancel = !hideVerify && blocked === null && missing.length === 0;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgb(13_21_48/0.35)] p-0 sm:items-center sm:p-5">
       <dialog
         ref={dialogRef}
         open
         aria-modal="true"
         aria-labelledby={titleId}
-        className="static m-0 flex max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-[20px] border-0 bg-white p-0 text-inherit shadow-2xl sm:max-w-lg sm:rounded-2xl"
+        className="static m-0 flex max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-[20px] border-0 bg-white p-0 text-inherit shadow-2xl sm:max-h-[calc(100dvh-40px)] sm:max-w-[600px] sm:rounded-2xl"
       >
-        <div className="flex items-start gap-3 border-b border-(--bd-border) px-5 py-4">
+        <div className="flex items-start gap-3 border-b border-(--bd-border) px-5 pb-4 pt-5 sm:px-[22px]">
+          <Avatar initials={initials} size={40} />
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="truncate font-display text-[16px] font-bold text-ink-900">
+            <h2 id={titleId} className="truncate font-display text-[17px] font-bold text-ink-900">
               {name}
             </h2>
-            {data && <StatusLine screen={data} />}
+            <div className="truncate font-mono text-[12px] text-ink-400">{itemId}</div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {status && <VerificationPill status={status} />}
+              <LifecyclePill status={lifecycle ?? 'live'} />
+              <span className="text-[12px] text-ink-400">{typeLabel}</span>
+            </div>
           </div>
           <button
             ref={closeRef}
             type="button"
             onClick={onClose}
             aria-label={t('close')}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-500 hover:bg-ink-50"
+            className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 place-items-center rounded-[10px] text-ink-400 hover:bg-ink-50"
           >
             <X size={18} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4 text-[13px]">
-          {screen.isPending && <p className="text-ink-500">{t('loading')}</p>}
-          {screen.isError && <p className="text-rose-600">{t('load_failed')}</p>}
+        <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-[22px]">
+          {detailsChanged && <Notice tone="error">{t('error_details_changed')}</Notice>}
+          {screen.isPending && (
+            <div className="flex flex-col gap-2">
+              {SKELETON_CARDS.map((k) => (
+                <div key={k} className="h-[58px] animate-pulse rounded-[10px] bg-ink-50" />
+              ))}
+            </div>
+          )}
           {data && <ScreenBody screen={data} />}
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-(--bd-border) px-5 py-3 sm:flex-row sm:items-center">
-          <p aria-live="polite" className="min-h-[1em] flex-1 text-[12.5px]">
-            {blocked && <span className="text-rose-600">{t(VERIFY_BLOCK_KEYS[blocked])}</span>}
-            {verify.isSuccess && <span className="text-emerald-700">{t('success')}</span>}
-            {verify.isError && (
-              <span className="text-rose-600">
-                {t(ERROR_KEYS[errorCode ?? ''] ?? 'error_unavailable')}
-              </span>
-            )}
-          </p>
-          <Button
-            kind="primary"
-            icon={<ShieldCheck size={15} />}
-            disabled={
-              blocked !== null || !data || !canVerify(data) || verify.isPending || verify.isSuccess
-            }
-            onClick={() => {
-              if (data?.review_version && itemId) {
-                verify.mutate({ itemId, reviewVersion: data.review_version });
+        <div className="flex flex-col gap-3 border-t border-(--bd-border) px-5 py-3.5 sm:flex-row sm:items-center sm:px-[22px]">
+          <p aria-live="polite" className="flex-1 text-[12.5px]">
+            <FooterText
+              blocked={blocked}
+              succeeded={verify.isSuccess}
+              errorKey={
+                verify.isError && !detailsChanged
+                  ? (ERROR_KEYS[errorCode ?? ''] ?? 'error_unavailable')
+                  : null
               }
-            }}
-            className="min-h-11 w-full justify-center sm:w-auto"
-          >
-            {verify.isPending ? t('verifying') : t('verify')}
-          </Button>
+              loading={screen.isPending}
+              loadFailed={screen.isError}
+              missing={missing}
+              verifiedLine={verifiedLine}
+              nothingNew={nothingNew}
+            />
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button kind="ghost" onClick={onClose} className="min-h-11 justify-center sm:min-h-0">
+              {showCancel ? t('cancel') : t('close')}
+            </Button>
+            {!hideVerify && (
+              <Button
+                kind="primary"
+                icon={<ShieldCheck size={15} />}
+                disabled={blocked !== null || !data || !canVerify(data) || verify.isPending}
+                onClick={() => {
+                  if (data?.review_version && itemId) {
+                    verify.mutate({ itemId, reviewVersion: data.review_version });
+                  }
+                }}
+                className="min-h-11 justify-center sm:min-h-0"
+              >
+                {verify.isPending ? t('verifying') : t('verify')}
+              </Button>
+            )}
+          </div>
         </div>
       </dialog>
     </div>,
@@ -134,94 +211,169 @@ export function VerifyDialog({
   );
 }
 
-function StatusLine({ screen }: Readonly<{ screen: VerificationScreen }>) {
+function FooterText({
+  blocked,
+  succeeded,
+  errorKey,
+  loading,
+  loadFailed,
+  missing,
+  verifiedLine,
+  nothingNew,
+}: Readonly<{
+  blocked: 'draft' | 'not_verifiable' | null;
+  succeeded: boolean;
+  errorKey: string | null;
+  loading: boolean;
+  loadFailed: boolean;
+  missing: string[];
+  verifiedLine: string | null;
+  nothingNew: boolean;
+}>) {
   const t = useTranslations('dashboard.verify');
-  const locale = useLocale();
-  if (screen.status !== 'verified') {
-    return <p className="mt-0.5 text-[12.5px] text-amber-700">{t('status_pending')}</p>;
+  if (blocked) return <span className="text-rose-600">{t(VERIFY_BLOCK_KEYS[blocked])}</span>;
+  if (succeeded) return <span className="text-emerald-700">{t('success')}</span>;
+  if (errorKey) return <span className="text-rose-600">{t(errorKey)}</span>;
+  if (loading) return <span className="text-ink-400">{t('loading')}</span>;
+  if (loadFailed) return <span className="text-rose-600">{t('load_failed')}</span>;
+  if (missing.length > 0) {
+    return (
+      <span className="font-semibold text-rose-600">
+        {t('cannot_verify_missing', { fields: missing.map(fieldLabel).join(', ') })}
+      </span>
+    );
   }
-  const date = screen.verified_at
-    ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(screen.verified_at))
-    : '';
+  if (nothingNew && verifiedLine) {
+    return <span className="text-ink-500">{t('nothing_new', { verified: verifiedLine })}</span>;
+  }
+  return <span className="text-ink-500">{verifiedLine ?? t('check_hint')}</span>;
+}
+
+function Notice({
+  tone,
+  children,
+}: Readonly<{ tone: keyof typeof NOTICE_TONE; children: ReactNode }>) {
+  const Icon = tone === 'new' ? Info : TriangleAlert;
   return (
-    <p className="mt-0.5 flex items-center gap-1 text-[12.5px] text-emerald-700">
-      <ShieldCheck size={13} />
-      {t('verified_by', { name: screen.verified_by_name ?? t('your_organisation'), date })}
-    </p>
+    <div
+      className={`mb-4 flex gap-2 rounded-[10px] border px-3.5 py-2.5 text-[12.5px] ${NOTICE_TONE[tone]}`}
+    >
+      <Icon size={16} aria-hidden="true" className="mt-px shrink-0" />
+      <span>{children}</span>
+    </div>
   );
 }
 
 function ScreenBody({ screen }: Readonly<{ screen: VerificationScreen }>) {
   const t = useTranslations('dashboard.verify');
-  const notes: { key: string; text: string }[] = [];
-  if (screen.missing_required.length > 0) {
-    notes.push({
-      key: 'missing',
-      text: t('missing', { fields: screen.missing_required.map(fieldLabel).join(', ') }),
-    });
-  }
-  if (screen.changed_fields.length > 0) {
-    notes.push({
-      key: 'changed',
-      text: t('changed', { fields: screen.changed_fields.map(fieldLabel).join(', ') }),
-    });
-  }
-  if (screen.fields_to_check_again.length > 0) {
-    notes.push({
-      key: 'new',
-      text: t('new_detail', { fields: screen.fields_to_check_again.map(fieldLabel).join(', ') }),
-    });
-  }
   return (
     <>
-      {notes.map((n) => (
-        <p
-          key={n.key}
-          className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-[12.5px] font-medium text-amber-800"
-        >
-          {n.text}
-        </p>
-      ))}
-      <FieldList title={t('required')} fields={screen.required} screen={screen} />
+      {screen.changed_fields.length > 0 && (
+        <Notice tone="changed">
+          {t('row_changed', { fields: screen.changed_fields.map(fieldLabel).join(', ') })}
+        </Notice>
+      )}
+      {screen.fields_to_check_again.length > 0 && (
+        <Notice tone="new">
+          {t('row_new_detail', {
+            fields: screen.fields_to_check_again.map(fieldLabel).join(', '),
+          })}
+        </Notice>
+      )}
+      <FieldSection
+        title={t('required')}
+        kind="required"
+        fields={screen.required}
+        screen={screen}
+      />
       {screen.optional.length > 0 && (
-        <FieldList title={t('optional')} fields={screen.optional} screen={screen} />
+        <FieldSection
+          title={t('optional')}
+          kind="optional"
+          fields={screen.optional}
+          screen={screen}
+        />
       )}
     </>
   );
 }
 
-function FieldList({
+function FieldSection({
   title,
+  kind,
   fields,
   screen,
-}: Readonly<{ title: string; fields: string[]; screen: VerificationScreen }>) {
-  const t = useTranslations('dashboard.verify');
-  const toCheck = new Set([...screen.changed_fields, ...screen.fields_to_check_again]);
-  const missing = new Set(screen.missing_required);
+}: Readonly<{
+  title: string;
+  kind: 'required' | 'optional';
+  fields: string[];
+  screen: VerificationScreen;
+}>) {
   return (
-    <section className="mb-4">
-      <h3 className="mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-500">
+    <section className="mb-5 last:mb-0">
+      <h3 className="mb-2 text-[11.5px] font-bold uppercase tracking-[.09em] text-ink-400">
         {title}
       </h3>
-      <dl className="divide-y divide-(--bd-border) rounded-lg border border-(--bd-border)">
+      <ul className="flex flex-col gap-2">
         {fields.map((field) => (
-          <div key={field} className="flex flex-col gap-0.5 px-3 py-2 sm:flex-row sm:gap-3">
-            <dt className="shrink-0 text-ink-500 sm:w-40">{fieldLabel(field)}</dt>
-            <dd className="min-w-0 break-words text-ink-900">
-              {missing.has(field) ? (
-                <span className="text-rose-600">{t('empty')}</span>
-              ) : (
-                formatFieldValue(screen.values[field])
-              )}
-              {toCheck.has(field) && (
-                <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
-                  {t('check')}
-                </span>
-              )}
-            </dd>
-          </div>
+          <FieldCard key={field} field={field} kind={kind} screen={screen} />
         ))}
-      </dl>
+      </ul>
     </section>
+  );
+}
+
+function FieldCard({
+  field,
+  kind,
+  screen,
+}: Readonly<{ field: string; kind: 'required' | 'optional'; screen: VerificationScreen }>) {
+  const t = useTranslations('dashboard.verify');
+  const raw = screen.values[field];
+  const empty = screen.missing_required.includes(field) || isEmptyValue(raw);
+  const changed = screen.changed_fields.includes(field);
+  const isNew = screen.fields_to_check_again.includes(field);
+  const missingRequired = empty && kind === 'required';
+  const ticked = screen.status === 'verified' && !empty && !changed && !isNew;
+
+  let card = 'border-(--bd-border) bg-white';
+  if (missingRequired) card = 'border-rose-200 bg-rose-50/60';
+  else if (changed) card = 'border-rose-200 bg-rose-50/40';
+  else if (isNew) card = 'border-(--bd-primary-100) bg-(--bd-primary-50)';
+
+  let valueClass = 'font-semibold text-ink-900';
+  if (missingRequired) valueClass = 'font-semibold text-rose-600';
+  else if (empty) valueClass = 'text-ink-400';
+
+  return (
+    <li className={`flex items-center gap-3 rounded-[10px] border px-3.5 py-2.5 ${card}`}>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[.06em] text-ink-400">
+          {fieldLabel(field)}
+          {changed && (
+            <span className="rounded bg-rose-50 px-1.5 py-px text-[10.5px] normal-case tracking-normal text-rose-700">
+              {t('tag_changed')}
+            </span>
+          )}
+          {isNew && (
+            <span className="rounded bg-(--bd-primary-50) px-1.5 py-px text-[10.5px] normal-case tracking-normal text-primary-600">
+              {t('tag_new')}
+            </span>
+          )}
+        </div>
+        <div className={`mt-0.5 break-words text-[14px] ${valueClass}`}>
+          {empty ? t('not_added') : formatFieldValue(raw)}
+        </div>
+      </div>
+      {ticked && (
+        <Check
+          size={15}
+          strokeWidth={2.4}
+          role="img"
+          aria-label={t('status_verified')}
+          className="shrink-0 text-emerald-500"
+        />
+      )}
+    </li>
   );
 }

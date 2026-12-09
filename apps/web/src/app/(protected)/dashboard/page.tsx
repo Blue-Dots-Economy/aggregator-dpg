@@ -1314,6 +1314,10 @@ function ParticipantTable<R extends ParticipantBase>({
           key={verifyRow.id}
           itemId={verifyRow.id}
           name={verifyRow.name}
+          initials={verifyRow.avatar}
+          typeLabel={headingEntity}
+          lifecycle={verifyRow.lifecycle_status}
+          rowStatus={verifyRow.verification?.status}
           blocked={unverifiableReason(verifyRow)}
           onClose={() => setVerifyRow(null)}
         />
