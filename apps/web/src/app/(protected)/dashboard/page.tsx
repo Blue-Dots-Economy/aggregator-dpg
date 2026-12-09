@@ -60,6 +60,7 @@ import {
   parseRowVerification,
   parseVerificationCounts,
   type VerificationCounts,
+  unverifiableReason,
 } from '@/lib/row-verification';
 
 /**
@@ -1086,7 +1087,7 @@ function ParticipantTable<R extends ParticipantBase>({
 
       {verificationOn && (
         <VerifyBar
-          selected={[...selected.values()].map((r) => r.verification)}
+          selected={[...selected.values()]}
           onVerify={() => setVerifyRow([...selected.values()][0] ?? null)}
         />
       )}
@@ -1314,7 +1315,7 @@ function ParticipantTable<R extends ParticipantBase>({
           key={verifyRow.id}
           itemId={verifyRow.id}
           name={verifyRow.name}
-          isDraft={verifyRow.lifecycle_status === 'draft'}
+          blocked={unverifiableReason(verifyRow)}
           onClose={() => setVerifyRow(null)}
         />
       )}

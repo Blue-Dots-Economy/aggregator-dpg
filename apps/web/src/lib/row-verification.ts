@@ -46,17 +46,44 @@ export function parseVerificationCounts(rollup: unknown): VerificationCounts | n
 }
 
 /** Why the Verify action is unavailable for the current selection, or `null` when it is available. */
-export type VerifyBlock = 'none_selected' | 'many_selected' | 'nothing_new' | 'not_verifiable';
+export type VerifyBlock =
+  'none_selected' | 'many_selected' | 'nothing_new' | 'draft' | 'not_verifiable';
+
+/** Message keys (`dashboard.verify.*`) explaining each {@link VerifyBlock}. */
+export const VERIFY_BLOCK_KEYS: Record<VerifyBlock, string> = {
+  none_selected: 'block_none_selected',
+  many_selected: 'block_many_selected',
+  nothing_new: 'block_nothing_new',
+  draft: 'not_verifiable_draft',
+  not_verifiable: 'error_not_verifiable',
+};
+
+/** The parts of a participant row that decide whether it can be verified. */
+export interface VerifyCandidate {
+  verification?: RowVerification | undefined;
+  lifecycle_status?: string | undefined;
+}
 
 /**
  * Decides whether Verify can run on the selection; exactly one Verify-able profile is required.
  *
- * @param selected - Verification blocks of the selected rows, `undefined` for a row without one.
+ * @param selected - The selected rows.
  */
-export function verifyBlock(selected: (RowVerification | undefined)[]): VerifyBlock | null {
+export function verifyBlock(selected: readonly VerifyCandidate[]): VerifyBlock | null {
   if (selected.length === 0) return 'none_selected';
   if (selected.length > 1) return 'many_selected';
   const only = selected[0];
-  if (only?.can_verify) return null;
-  return only?.status === 'verified' ? 'nothing_new' : 'not_verifiable';
+  if (only?.verification?.can_verify) return null;
+  if (only?.verification?.status === 'verified') return 'nothing_new';
+  return only?.lifecycle_status === 'draft' ? 'draft' : 'not_verifiable';
+}
+
+/**
+ * Says why a single row cannot be verified at all, for the verify popup.
+ *
+ * @returns `draft` or `not_verifiable`, or `null` when Verify may run or the row only has nothing new.
+ */
+export function unverifiableReason(row: VerifyCandidate): 'draft' | 'not_verifiable' | null {
+  const block = verifyBlock([row]);
+  return block === 'draft' || block === 'not_verifiable' ? block : null;
 }

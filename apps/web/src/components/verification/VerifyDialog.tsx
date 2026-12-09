@@ -17,6 +17,7 @@ import { HttpError } from '../../services/http';
 import type { VerificationScreen } from '../../services/verification.service';
 import { useVerificationScreen, useVerifyProfile } from '../../hooks/useVerification';
 import { fieldLabel, formatFieldValue } from '../../lib/verification-fields';
+import { VERIFY_BLOCK_KEYS } from '../../lib/row-verification';
 
 /** API error codes the popup explains; anything else reads as "try again". */
 const ERROR_KEYS: Record<string, string> = {
@@ -25,12 +26,6 @@ const ERROR_KEYS: Record<string, string> = {
   NOTHING_TO_CHECK: 'error_nothing_to_check',
   NOT_VERIFIABLE: 'error_not_verifiable',
 };
-
-/** Picks the message for a failed Verify; a refused draft gets its own. */
-function errorKey(code: string | undefined, isDraft: boolean): string {
-  if (code === 'NOT_VERIFIABLE' && isDraft) return 'error_not_verifiable_draft';
-  return ERROR_KEYS[code ?? ''] ?? 'error_unavailable';
-}
 
 /** Whether the screen as shown can be signed. */
 function canVerify(screen: VerificationScreen): boolean {
@@ -41,14 +36,14 @@ function canVerify(screen: VerificationScreen): boolean {
 export function VerifyDialog({
   itemId,
   name,
-  isDraft,
+  blocked,
   onClose,
 }: Readonly<{
   /** The profile to show; `null` keeps the popup closed. */
   itemId: string | null;
   name: string;
-  /** Whether the profile is still a draft, which Signals refuses to verify. */
-  isDraft: boolean;
+  /** Why the profile cannot be verified, from its row; `null` when it can. */
+  blocked: 'draft' | 'not_verifiable' | null;
   onClose: () => void;
 }>) {
   const t = useTranslations('dashboard.verify');
@@ -109,15 +104,20 @@ export function VerifyDialog({
 
         <div className="flex flex-col gap-2 border-t border-(--bd-border) px-5 py-3 sm:flex-row sm:items-center">
           <p aria-live="polite" className="min-h-[1em] flex-1 text-[12.5px]">
+            {blocked && <span className="text-rose-600">{t(VERIFY_BLOCK_KEYS[blocked])}</span>}
             {verify.isSuccess && <span className="text-emerald-700">{t('success')}</span>}
             {verify.isError && (
-              <span className="text-rose-600">{t(errorKey(errorCode, isDraft))}</span>
+              <span className="text-rose-600">
+                {t(ERROR_KEYS[errorCode ?? ''] ?? 'error_unavailable')}
+              </span>
             )}
           </p>
           <Button
             kind="primary"
             icon={<ShieldCheck size={15} />}
-            disabled={!data || !canVerify(data) || verify.isPending || verify.isSuccess}
+            disabled={
+              blocked !== null || !data || !canVerify(data) || verify.isPending || verify.isSuccess
+            }
             onClick={() => {
               if (data?.review_version && itemId) {
                 verify.mutate({ itemId, reviewVersion: data.review_version });
