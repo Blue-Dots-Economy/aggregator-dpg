@@ -24,6 +24,7 @@ Verification is set per participant type in the network's `config.json`, served 
 - `bulk_upload_confirmation` is `mandatory` (the upload needs the box ticked) or `optional`. It defaults to `mandatory`.
 - `fields` is read by Signals only. The aggregator never reads the field lists.
 - The API serves each type's setting on `GET /v1/aggregator-config` as `domains[].verification`. The web app reads it there.
+- Only live profiles can be verified one at a time. A profile still in draft, for example one registered without agreeing to profile creation, is refused as not verifiable. Bulk uploads verify their rows as they are created.
 
 ## Settings (api and worker)
 
