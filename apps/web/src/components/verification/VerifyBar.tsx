@@ -11,27 +11,20 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ShieldCheck } from 'lucide-react';
 import { Button } from '../ui/Button';
-import { verifyBlock, type RowVerification, type VerifyBlock } from '../../lib/row-verification';
-
-const BLOCK_KEYS: Record<VerifyBlock, string> = {
-  none_selected: 'block_none_selected',
-  many_selected: 'block_many_selected',
-  nothing_new: 'block_nothing_new',
-  not_verifiable: 'block_not_verifiable',
-};
+import { VERIFY_BLOCK_KEYS, verifyBlock, type VerifyCandidate } from '../../lib/row-verification';
 
 export function VerifyBar({
   selected,
   onVerify,
 }: Readonly<{
-  /** Verification blocks of the selected rows. */
-  selected: (RowVerification | undefined)[];
+  /** The selected rows. */
+  selected: readonly VerifyCandidate[];
   /** Opens the verify popup for the one selected profile. */
   onVerify: () => void;
 }>) {
   const t = useTranslations('dashboard.verify');
   const block = verifyBlock(selected);
-  const reason = block ? t(BLOCK_KEYS[block]) : null;
+  const reason = block ? t(VERIFY_BLOCK_KEYS[block]) : null;
   const [shownReason, setShownReason] = useState<string | null>(null);
 
   return (

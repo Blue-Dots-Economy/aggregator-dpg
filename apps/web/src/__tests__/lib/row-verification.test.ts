@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   parseRowVerification,
   parseVerificationCounts,
+  unverifiableReason,
   verifyBlock,
   type RowVerification,
 } from '@/lib/row-verification';
@@ -33,19 +34,34 @@ describe('parseVerificationCounts', () => {
   });
 });
 
+const pick = (over: Partial<RowVerification> = {}, lifecycle_status = 'live') => ({
+  verification: row(over),
+  lifecycle_status,
+});
+
 describe('verifyBlock', () => {
   it('needs exactly one selected profile', () => {
     expect(verifyBlock([])).toBe('none_selected');
-    expect(verifyBlock([row(), row()])).toBe('many_selected');
+    expect(verifyBlock([pick(), pick()])).toBe('many_selected');
   });
 
   it('allows a profile that can be verified', () => {
-    expect(verifyBlock([row()])).toBeNull();
+    expect(verifyBlock([pick()])).toBeNull();
   });
 
-  it('explains a verified profile with nothing new, and anything else', () => {
-    expect(verifyBlock([row({ status: 'verified', can_verify: false })])).toBe('nothing_new');
-    expect(verifyBlock([row({ can_verify: false })])).toBe('not_verifiable');
-    expect(verifyBlock([undefined])).toBe('not_verifiable');
+  it('explains a verified profile with nothing new, a draft, and anything else', () => {
+    expect(verifyBlock([pick({ status: 'verified', can_verify: false })])).toBe('nothing_new');
+    expect(verifyBlock([pick({ can_verify: false }, 'draft')])).toBe('draft');
+    expect(verifyBlock([pick({ can_verify: false }, 'paused')])).toBe('not_verifiable');
+    expect(verifyBlock([{}])).toBe('not_verifiable');
+  });
+});
+
+describe('unverifiableReason', () => {
+  it('names only the reasons a single row can never be verified', () => {
+    expect(unverifiableReason(pick())).toBeNull();
+    expect(unverifiableReason(pick({ status: 'verified', can_verify: false }))).toBeNull();
+    expect(unverifiableReason(pick({ can_verify: false }, 'draft'))).toBe('draft');
+    expect(unverifiableReason(pick({ can_verify: false }, 'paused'))).toBe('not_verifiable');
   });
 });
