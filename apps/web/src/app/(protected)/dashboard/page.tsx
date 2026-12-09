@@ -1314,6 +1314,7 @@ function ParticipantTable<R extends ParticipantBase>({
           key={verifyRow.id}
           itemId={verifyRow.id}
           name={verifyRow.name}
+          isDraft={verifyRow.lifecycle_status === 'draft'}
           onClose={() => setVerifyRow(null)}
         />
       )}

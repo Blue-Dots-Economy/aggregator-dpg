@@ -35,11 +35,11 @@ const pending: VerificationScreen = {
   review_version: 'rv-1',
 };
 
-function open(onClose = vi.fn()) {
+function open(onClose = vi.fn(), isDraft = false) {
   renderWithProviders(
     <>
       <button type="button">Opener</button>
-      <VerifyDialog itemId="item-1" name="Asha" onClose={onClose} />
+      <VerifyDialog itemId="item-1" name="Asha" isDraft={isDraft} onClose={onClose} />
     </>,
   );
   return onClose;
@@ -52,7 +52,7 @@ beforeEach(() => {
 
 describe('<VerifyDialog />', () => {
   it('renders nothing without a profile', () => {
-    renderWithProviders(<VerifyDialog itemId={null} name="" onClose={vi.fn()} />);
+    renderWithProviders(<VerifyDialog itemId={null} name="" isDraft={false} onClose={vi.fn()} />);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screenCall).not.toHaveBeenCalled();
   });
@@ -126,6 +126,24 @@ describe('<VerifyDialog />', () => {
     await screen.findByText('welding, driving');
     fireEvent.click(screen.getByRole('button', { name: 'verify' }));
     expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('says a refused draft must go live first', async () => {
+    screenCall.mockResolvedValue(pending);
+    verifyCall.mockRejectedValue(new HttpError(409, 'NOT_VERIFIABLE'));
+    open(vi.fn(), true);
+    await screen.findByText('welding, driving');
+    fireEvent.click(screen.getByRole('button', { name: 'verify' }));
+    expect(await screen.findByText('error_not_verifiable_draft')).toBeInTheDocument();
+  });
+
+  it('keeps its own message for other refusals of a draft', async () => {
+    screenCall.mockResolvedValue(pending);
+    verifyCall.mockRejectedValue(new HttpError(409, 'DETAILS_CHANGED'));
+    open(vi.fn(), true);
+    await screen.findByText('welding, driving');
+    fireEvent.click(screen.getByRole('button', { name: 'verify' }));
+    expect(await screen.findByText('error_details_changed')).toBeInTheDocument();
   });
 
   it('reads an unknown failure as try again', async () => {
