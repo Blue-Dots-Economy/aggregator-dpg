@@ -92,6 +92,21 @@ export interface FileNetworkConfigLoaderOptions {
   consentSourceOverride?: string;
 }
 
+/**
+ * Validates an env URL override.
+ *
+ * @returns The URL, `undefined` when the override is not set, or an error naming the env var.
+ */
+function checkedUrlOverride(
+  value: string | undefined,
+  envName: string,
+): Result<string | undefined, NetworkConfigError> {
+  if (value === undefined) return ok(undefined);
+  const checked = z.url().safeParse(value);
+  if (checked.success) return ok(checked.data);
+  return err({ code: 'CONFIG_PARSE_FAILED', message: `${envName} is not a valid URL: "${value}"` });
+}
+
 export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
   private cached: ResolvedNetworkConfig | null = null;
   private readonly opts: Required<
@@ -125,17 +140,12 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
 
     // The env override replaces the YAML source, so the resolved config and the
     // fetch use the same URL. A malformed URL is an error, not a fallback.
-    const override = this.opts.networkSourceOverride;
-    if (override !== undefined) {
-      const checked = z.url().safeParse(override);
-      if (!checked.success) {
-        return err({
-          code: 'CONFIG_PARSE_FAILED',
-          message: `AGGREGATOR_NETWORK_SOURCE is not a valid URL: "${override}"`,
-        });
-      }
-      yaml.aggregator.network.source = checked.data;
-    }
+    const override = checkedUrlOverride(
+      this.opts.networkSourceOverride,
+      'AGGREGATOR_NETWORK_SOURCE',
+    );
+    if (!override.success) return err(override.error);
+    if (override.value) yaml.aggregator.network.source = override.value;
 
     // Either the YAML or the env override must provide a URL.
     const source = yaml.aggregator.network.source;
@@ -161,17 +171,12 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
     // Participant consent is fetched like network.json, but a fetch failure is
     // not fatal: `participantConsent` stays undefined and the web app uses its
     // on-disk copy. A malformed override URL is still an error.
-    const consentOverride = this.opts.consentSourceOverride;
-    if (consentOverride !== undefined) {
-      const checked = z.url().safeParse(consentOverride);
-      if (!checked.success) {
-        return err({
-          code: 'CONFIG_PARSE_FAILED',
-          message: `AGGREGATOR_PARTICIPANT_CONSENT_SOURCE is not a valid URL: "${consentOverride}"`,
-        });
-      }
-      yaml.aggregator.network.consent_source = checked.data;
-    }
+    const consentOverride = checkedUrlOverride(
+      this.opts.consentSourceOverride,
+      'AGGREGATOR_PARTICIPANT_CONSENT_SOURCE',
+    );
+    if (!consentOverride.success) return err(consentOverride.error);
+    if (consentOverride.value) yaml.aggregator.network.consent_source = consentOverride.value;
     const consentSource = yaml.aggregator.network.consent_source;
     if (consentSource) {
       const consent = await this.fetchConsent(consentSource);

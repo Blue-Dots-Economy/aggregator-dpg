@@ -73,39 +73,12 @@ export class SunbirdRcCredentialService extends CredentialServiceVerificationBas
     const did = this.issuerDid(orgId);
     if (!did.success) return did;
 
-    const health = await this.request('GET', '/health');
+    const health = await this.checkHealth();
     if (!health.success) return health;
-    if (health.value.status !== 200) {
-      return err(
-        new UpstreamError(`sunbird-rc health returned ${health.value.status}`, {
-          code: 'CREDENTIAL_SERVICE_UNHEALTHY' satisfies CredentialServiceErrorCode,
-          details: { status: health.value.status },
-        }),
-      );
-    }
 
-    const existing = await this.resolveIssuer(did.value);
-    if (!existing.success) return existing;
-    let created = existing.value === null;
-    if (created) {
-      const generated = await this.request('POST', '/did/generate', {
-        content: [
-          {
-            method: 'web',
-            id: did.value,
-            alsoKnownAs: [`bluedots-org:${orgId}`],
-            services: [],
-          },
-        ],
-      });
-      if (!generated.success) return generated;
-      if (!isSuccess(generated.value.status)) {
-        const again = await this.resolveIssuer(did.value);
-        if (!again.success) return again;
-        if (again.value === null) return err(unavailable('did generate', generated.value.status));
-        created = false;
-      }
-    }
+    const ensured = await this.ensureDid(did.value, orgId);
+    if (!ensured.success) return ensured;
+    const created = ensured.value;
 
     const check = await this.signRecord(did.value, KEY_CHECK_PAYLOAD);
     if (!check.success) {
@@ -118,6 +91,41 @@ export class SunbirdRcCredentialService extends CredentialServiceVerificationBas
       );
     }
     return ok({ did: did.value, created });
+  }
+
+  /** Fails unless Sunbird RC answers its health check with 200. */
+  private async checkHealth(): Promise<Result<void, BaseError>> {
+    const health = await this.request('GET', '/health');
+    if (!health.success) return health;
+    if (health.value.status === 200) return ok(undefined);
+    return err(
+      new UpstreamError(`sunbird-rc health returned ${health.value.status}`, {
+        code: 'CREDENTIAL_SERVICE_UNHEALTHY' satisfies CredentialServiceErrorCode,
+        details: { status: health.value.status },
+      }),
+    );
+  }
+
+  /**
+   * Makes sure the organisation's DID exists, generating it when missing.
+   *
+   * @returns Whether this call created the DID; a DID another caller created at the same time counts as existing.
+   */
+  private async ensureDid(did: string, orgId: string): Promise<Result<boolean, BaseError>> {
+    const existing = await this.resolveIssuer(did);
+    if (!existing.success) return existing;
+    if (existing.value !== null) return ok(false);
+
+    const generated = await this.request('POST', '/did/generate', {
+      content: [{ method: 'web', id: did, alsoKnownAs: [`bluedots-org:${orgId}`], services: [] }],
+    });
+    if (!generated.success) return generated;
+    if (isSuccess(generated.value.status)) return ok(true);
+
+    const again = await this.resolveIssuer(did);
+    if (!again.success) return again;
+    if (again.value === null) return err(unavailable('did generate', generated.value.status));
+    return ok(false);
   }
 
   override async resolveIssuer(did: string): Promise<Result<DidDocument | null, BaseError>> {

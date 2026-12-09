@@ -555,7 +555,7 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
     const failure = this.attachFailures.shift();
     if (failure) return err(failure);
     const stored = this.profiles.get(input.itemId);
-    if (!stored || stored.acting_org_id !== input.actingOrgId) {
+    if (stored?.acting_org_id !== input.actingOrgId) {
       return err(
         new UpstreamError('signalstack verification attach returned 404', {
           code: 'SIGNALSTACK_NOT_FOUND',

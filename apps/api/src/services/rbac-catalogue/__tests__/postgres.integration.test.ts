@@ -119,10 +119,10 @@ suite('rbac catalogue (migrations 0030/0031) — integration', () => {
   it('changes the revision on a role edit and back on its reversal', async () => {
     const before = await revision();
     // A permission the coordinator role does not hold, so the edit is a real change.
-    await pool.query(`INSERT INTO role_permission VALUES ('coordinator', 'profiles.verify')`);
+    await pool.query(`INSERT INTO role_permission VALUES ('coordinator', 'profiles.move')`);
     expect(await revision()).not.toBe(before);
     await pool.query(
-      `DELETE FROM role_permission WHERE role_key = 'coordinator' AND permission_key = 'profiles.verify'`,
+      `DELETE FROM role_permission WHERE role_key = 'coordinator' AND permission_key = 'profiles.move'`,
     );
     expect(await revision()).toBe(before);
   });

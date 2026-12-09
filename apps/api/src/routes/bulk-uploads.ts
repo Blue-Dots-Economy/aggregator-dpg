@@ -488,85 +488,15 @@ export function registerBulkUploadsRoutes(base: FastifyInstance): void {
         });
       }
 
-      const verification = domainVerification(await getNetworkConfig(), upload.participantType);
-      const verificationConfirmed = verification.enabled
-        ? body.verification_confirmed === true
-        : null;
-      if (
-        verification.bulk_upload_confirmation === 'mandatory' &&
-        verificationConfirmed === false
-      ) {
-        throw httpError('VERIFICATION_CONFIRMATION_REQUIRED', {
-          fields: { verification_confirmed: body.verification_confirmed ?? null },
-        });
-      }
+      const verificationConfirmed = await checkVerificationConfirmation(
+        upload.participantType,
+        body.verification_confirmed,
+      );
+      const head = await checkUploadedObject(upload.storageKey, log, start);
 
-      const uploadRef: ObjectRef = { area: 'bulk-uploads', key: upload.storageKey };
-      const statResult = await getObjectStorage().stat(uploadRef);
-      if (!statResult.success && !(statResult.error instanceof ValidationError)) {
-        throw statResult.error;
-      }
-      const head = statResult.success ? statResult.value : null;
-      if (!head) {
-        log.warn({
-          status: 'failure',
-          reason: 'storage_object_missing',
-          storage_key: upload.storageKey,
-          latency_ms: Date.now() - start,
-        });
-        throw httpError('SCHEMA_VALIDATION', {
-          detail: 'CSV upload not found in object storage. Complete the upload and retry.',
-          fields: { reason: 'upload_missing' },
-        });
-      }
-      if (head.size === 0) {
-        await deleteRejectedUpload(uploadRef, log);
-        throw httpError('SCHEMA_VALIDATION', {
-          detail: 'Uploaded CSV is empty.',
-          fields: { reason: 'empty' },
-        });
-      }
-      if (head.size > config.BULK_UPLOAD_MAX_BYTES) {
-        await deleteRejectedUpload(uploadRef, log);
-        log.warn({
-          status: 'failure',
-          reason: 'object_too_large',
-          storage_key: upload.storageKey,
-          content_length: head.size,
-          max_bytes: config.BULK_UPLOAD_MAX_BYTES,
-        });
-        throw httpError('SCHEMA_VALIDATION', {
-          detail: `Uploaded CSV is too large (${head.size} bytes; max ${config.BULK_UPLOAD_MAX_BYTES}).`,
-          fields: { reason: 'too_large', max_bytes: config.BULK_UPLOAD_MAX_BYTES },
-        });
-      }
-
-      // Record the attestation before the state change. Fails closed: no upload
-      // is processed without one.
-      const attestationRecorded = await recordBulkUploadConsent({
-        userId: auth.userId,
-        uploadId,
-        document: 'bulk_upload_attestation',
-        log,
-      });
-      if (!attestationRecorded) {
-        throw httpError('CONSENT_WRITE_FAILED', {
-          fields: { sub_operation: 'recordBulkUploadAttestation' },
-        });
-      }
-      if (verificationConfirmed) {
-        const confirmationRecorded = await recordBulkUploadConsent({
-          userId: auth.userId,
-          uploadId,
-          document: 'bulk_upload_verification',
-          log,
-        });
-        if (!confirmationRecorded) {
-          throw httpError('CONSENT_WRITE_FAILED', {
-            fields: { sub_operation: 'recordBulkUploadVerification' },
-          });
-        }
-      }
+      // Record the consents before the state change. Fails closed: no upload
+      // is processed without them.
+      await recordStartConsents(auth.userId, uploadId, verificationConfirmed, log);
 
       // Re-uploading the same file is allowed, so a failure here is never a duplicate.
       const marked = await store.markUploaded(
@@ -881,6 +811,111 @@ async function deleteRejectedUpload(ref: ObjectRef, log: FastifyBaseLogger): Pro
     storage_key: ref.key,
     error: deleted.error.message,
   });
+}
+
+/**
+ * Reads the uploader's verification confirmation for the participant type.
+ *
+ * @returns `true` or `false` when verification is on for the type, `null` when it is off.
+ * @throws VERIFICATION_CONFIRMATION_REQUIRED when the confirmation is mandatory and not given.
+ */
+async function checkVerificationConfirmation(
+  participantType: string,
+  confirmed: boolean | undefined,
+): Promise<boolean | null> {
+  const verification = domainVerification(await getNetworkConfig(), participantType);
+  if (!verification.enabled) return null;
+  if (verification.bulk_upload_confirmation === 'mandatory' && confirmed !== true) {
+    throw httpError('VERIFICATION_CONFIRMATION_REQUIRED', {
+      fields: { verification_confirmed: confirmed ?? null },
+    });
+  }
+  return confirmed === true;
+}
+
+/**
+ * Checks that the uploaded CSV exists and is within the size limit, deleting a rejected file.
+ *
+ * @returns The stored object's metadata.
+ * @throws SCHEMA_VALIDATION when the file is missing, empty or too large.
+ */
+async function checkUploadedObject(storageKey: string, log: FastifyBaseLogger, start: number) {
+  const uploadRef: ObjectRef = { area: 'bulk-uploads', key: storageKey };
+  const statResult = await getObjectStorage().stat(uploadRef);
+  if (!statResult.success && !(statResult.error instanceof ValidationError)) {
+    throw statResult.error;
+  }
+  const head = statResult.success ? statResult.value : null;
+  if (!head) {
+    log.warn({
+      status: 'failure',
+      reason: 'storage_object_missing',
+      storage_key: storageKey,
+      latency_ms: Date.now() - start,
+    });
+    throw httpError('SCHEMA_VALIDATION', {
+      detail: 'CSV upload not found in object storage. Complete the upload and retry.',
+      fields: { reason: 'upload_missing' },
+    });
+  }
+  if (head.size === 0) {
+    await deleteRejectedUpload(uploadRef, log);
+    throw httpError('SCHEMA_VALIDATION', {
+      detail: 'Uploaded CSV is empty.',
+      fields: { reason: 'empty' },
+    });
+  }
+  if (head.size > config.BULK_UPLOAD_MAX_BYTES) {
+    await deleteRejectedUpload(uploadRef, log);
+    log.warn({
+      status: 'failure',
+      reason: 'object_too_large',
+      storage_key: storageKey,
+      content_length: head.size,
+      max_bytes: config.BULK_UPLOAD_MAX_BYTES,
+    });
+    throw httpError('SCHEMA_VALIDATION', {
+      detail: `Uploaded CSV is too large (${head.size} bytes; max ${config.BULK_UPLOAD_MAX_BYTES}).`,
+      fields: { reason: 'too_large', max_bytes: config.BULK_UPLOAD_MAX_BYTES },
+    });
+  }
+  return head;
+}
+
+/**
+ * Records the attestation and, when given, the verification confirmation in the consent ledger.
+ *
+ * @throws CONSENT_WRITE_FAILED when either record cannot be written.
+ */
+async function recordStartConsents(
+  userId: string,
+  uploadId: string,
+  verificationConfirmed: boolean | null,
+  log: FastifyBaseLogger,
+): Promise<void> {
+  const attestationRecorded = await recordBulkUploadConsent({
+    userId,
+    uploadId,
+    document: 'bulk_upload_attestation',
+    log,
+  });
+  if (!attestationRecorded) {
+    throw httpError('CONSENT_WRITE_FAILED', {
+      fields: { sub_operation: 'recordBulkUploadAttestation' },
+    });
+  }
+  if (!verificationConfirmed) return;
+  const confirmationRecorded = await recordBulkUploadConsent({
+    userId,
+    uploadId,
+    document: 'bulk_upload_verification',
+    log,
+  });
+  if (!confirmationRecorded) {
+    throw httpError('CONSENT_WRITE_FAILED', {
+      fields: { sub_operation: 'recordBulkUploadVerification' },
+    });
+  }
 }
 
 /**
