@@ -866,7 +866,7 @@ describe('processBulkRow — verification', () => {
     expect(commit.outcome).toBe('passed');
     expect(commit.verification).toBe('verification_not_recorded');
     expect(JSON.parse(commit.errorPayload).reasons).toEqual([
-      'Verification not recorded (signing_failed)',
+      'Verification not recorded (the verification service was unavailable)',
     ]);
   });
 

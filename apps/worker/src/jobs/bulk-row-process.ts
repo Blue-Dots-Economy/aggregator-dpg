@@ -682,7 +682,7 @@ async function verifyRow(
       has_signer: push.signer !== null,
       has_credential_service: credentials !== null,
     });
-    return notRecorded('verification is not available');
+    return notRecorded('verification is not set up on this portal');
   }
   const outcome = await verifyProfile(
     { signals, credentials, retry: VERIFY_ROW_RETRY },
@@ -713,7 +713,11 @@ async function verifyRow(
     case 'not_verifiable':
     case 'details_changed':
       log.warn({ status: 'skipped', sub: 'verification', outcome: outcome.kind });
-      return notRecorded(outcome.kind);
+      return notRecorded(
+        outcome.kind === 'details_changed'
+          ? 'the profile changed while it was being verified'
+          : 'the profile cannot be verified yet',
+      );
     case 'forbidden':
     case 'attach_rejected':
       log.error({
@@ -722,7 +726,7 @@ async function verifyRow(
         outcome: outcome.kind,
         upstream_code: outcome.upstreamCode,
       });
-      return notRecorded(outcome.upstreamCode);
+      return notRecorded('Signals did not accept the verification');
     case 'lookup_failed':
     case 'signing_failed':
     case 'attach_failed':
@@ -734,11 +738,11 @@ async function verifyRow(
         upstream_code: outcome.error.details?.['upstreamCode'] ?? null,
         error: outcome.error.message,
       });
-      return notRecorded(outcome.kind);
+      return notRecorded('the verification service was unavailable');
   }
 }
 
-/** A passed row whose verification could not be recorded, with the cause for errors.csv. */
+/** A passed row whose verification could not be recorded, with a plain-words cause for errors.csv. */
 function notRecorded(cause: string): RowOutcome {
   return {
     outcome: 'passed',
