@@ -21,6 +21,7 @@ import {
   DashboardTileDefSchema,
   DashboardTilesSchema,
   DEFAULT_INVITE_ROLE_LABEL,
+  domainVerification,
   RegistrationModeSchema,
   StatusRuleSchema,
 } from '@aggregator-dpg/network-config/interface';
@@ -97,6 +98,11 @@ const AggregatorConfigResponseSchema = z.object({
       go_live_required: z.array(z.string()),
       dashboardTiles: DashboardTilesReplySchema.optional(),
       status_rules: z.array(StatusRuleSchema.strip()).optional(),
+      /** From config.json; `bulk_upload_confirmation` is null when verification is off. */
+      verification: z.object({
+        enabled: z.boolean(),
+        bulk_upload_confirmation: z.enum(['mandatory', 'optional']).nullable(),
+      }),
     }),
   ),
   dashboardBuckets: DashboardBucketsReplySchema.optional(),
@@ -183,6 +189,7 @@ export function registerAggregatorConfigRoutes(base: FastifyInstance): void {
         },
         domains: cfg.domainIds.map((id) => {
           const d = cfg.domains[id]!;
+          const verification = domainVerification(cfg, id);
           return {
             id: d.id,
             label: d.label,
@@ -192,6 +199,12 @@ export function registerAggregatorConfigRoutes(base: FastifyInstance): void {
             go_live_required: d.goLiveRequired,
             ...(d.dashboardTiles ? { dashboardTiles: d.dashboardTiles } : {}),
             ...(d.statusRules ? { status_rules: d.statusRules } : {}),
+            verification: {
+              enabled: verification.enabled,
+              bulk_upload_confirmation: verification.enabled
+                ? verification.bulk_upload_confirmation
+                : null,
+            },
           };
         }),
         ...(cfg.dashboardBuckets ? { dashboardBuckets: cfg.dashboardBuckets } : {}),

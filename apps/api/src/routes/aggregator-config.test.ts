@@ -38,6 +38,45 @@ describe('GET /v1/aggregator-config', () => {
     expect(Array.isArray(body.domains)).toBe(true);
   });
 
+  it('reports verification off for every domain without a config.json', async () => {
+    const res = await app.inject({ method: 'GET', url: '/v1/aggregator-config' });
+    const body = res.json() as { domains: { id: string; verification: unknown }[] };
+    expect(body.domains.length).toBeGreaterThan(0);
+    for (const d of body.domains) {
+      expect(d.verification).toEqual({ enabled: false, bulk_upload_confirmation: null });
+    }
+  });
+
+  it("reports each domain's verification setting from config.json", async () => {
+    _setNetworkConfig(
+      buildBlueDotConfig({
+        features: {
+          domains: {
+            seeker: {
+              verification: {
+                enabled: true,
+                level: 'verification',
+                bulk_upload_confirmation: 'optional',
+              },
+            },
+            provider: {
+              verification: {
+                enabled: false,
+                level: 'verification',
+                bulk_upload_confirmation: 'mandatory',
+              },
+            },
+          },
+        },
+      }),
+    );
+    const res = await app.inject({ method: 'GET', url: '/v1/aggregator-config' });
+    const body = res.json() as { domains: { id: string; verification: unknown }[] };
+    const byId = Object.fromEntries(body.domains.map((d) => [d.id, d.verification]));
+    expect(byId.seeker).toEqual({ enabled: true, bulk_upload_confirmation: 'optional' });
+    expect(byId.provider).toEqual({ enabled: false, bulk_upload_confirmation: null });
+  });
+
   it('exposes the registration_modes block from the resolved config', async () => {
     const res = await app.inject({ method: 'GET', url: '/v1/aggregator-config' });
     expect(res.statusCode).toBe(200);

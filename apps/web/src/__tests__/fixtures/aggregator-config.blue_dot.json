@@ -224,7 +224,11 @@
           "description": "No activity 90+ days",
           "when": "default"
         }
-      ]
+      ],
+      "verification": {
+        "enabled": false,
+        "bulk_upload_confirmation": null
+      }
     },
     {
       "id": "provider",
@@ -322,7 +326,11 @@
           "description": "No activity for 90+ days",
           "when": "default"
         }
-      ]
+      ],
+      "verification": {
+        "enabled": false,
+        "bulk_upload_confirmation": null
+      }
     }
   ],
   "dashboardBuckets": {

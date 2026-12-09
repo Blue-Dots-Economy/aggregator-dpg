@@ -200,7 +200,11 @@
           "description": "A live, published listing",
           "when": "default"
         }
-      ]
+      ],
+      "verification": {
+        "enabled": false,
+        "bulk_upload_confirmation": null
+      }
     }
   ],
   "dashboardBuckets": {
