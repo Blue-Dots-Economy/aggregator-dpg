@@ -47,7 +47,7 @@ import { BulkUploadsClient } from '@/app/(protected)/onboarding/_components/Bulk
 function renderClient(attestation: BulkAttestationContent | null) {
   return render(
     <NextIntlClientProvider locale="en" messages={{ onboarding: messages.onboarding }}>
-      <BulkUploadsClient attestation={attestation} />
+      <BulkUploadsClient attestation={attestation} verificationStatement={null} />
     </NextIntlClientProvider>,
   );
 }
@@ -72,7 +72,7 @@ describe('<BulkUploadsClient />', () => {
       content: 'I confirm consent from every listed participant.',
     };
     renderClient(attestation);
-    expect(csvUploadPropsSpy).toHaveBeenCalledWith({ attestation });
+    expect(csvUploadPropsSpy).toHaveBeenCalledWith({ attestation, verificationStatement: null });
     expect(screen.getByTestId('csv-upload')).toHaveTextContent(
       'I confirm consent from every listed participant.',
     );
@@ -80,7 +80,10 @@ describe('<BulkUploadsClient />', () => {
 
   it('passes null attestation through when unconfigured', () => {
     renderClient(null);
-    expect(csvUploadPropsSpy).toHaveBeenCalledWith({ attestation: null });
+    expect(csvUploadPropsSpy).toHaveBeenCalledWith({
+      attestation: null,
+      verificationStatement: null,
+    });
     expect(screen.getByTestId('csv-upload')).toHaveTextContent('no-attestation');
   });
 

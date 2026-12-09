@@ -11,11 +11,15 @@ import { apiErrorMessage } from '../lib/api-error';
 import { parseResponseBody } from '../lib/response-shape-error';
 import { jsonFetch } from './http';
 
+/** Verification tab of the participant list. */
+export type VerificationTab = 'all' | 'needs_review' | 'verified';
+
 /**
  * Query for the aggregator dashboard.
  *
  * Omit `status` to get full by-status counts and an unfiltered list.
  */
+
 export interface DashboardQuery {
   domain?: string;
   page?: number;
@@ -26,6 +30,8 @@ export interface DashboardQuery {
    * the default draft + live set.
    */
   lifecycle?: 'draft' | 'live';
+  /** Verification tab; omit it for every profile. */
+  verification?: VerificationTab;
   /**
    * When true, Signals bypasses the rollup cache and recomputes.
    * Set it only for user-initiated refreshes.
@@ -186,6 +192,7 @@ class HttpDashboardService implements DashboardService {
     // No `status` means the full rollup and an unfiltered list.
     if (query?.status) params.set('status', query.status);
     if (query?.lifecycle) params.set('lifecycle', query.lifecycle);
+    if (query?.verification) params.set('verification', query.verification);
     if (query?.refresh) params.set('refresh', 'true');
     const url = `/api/dashboard?${params.toString()}`;
     return jsonFetch(url, DashboardPageSchema);

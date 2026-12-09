@@ -156,9 +156,10 @@ describe('useOnboarding hooks', () => {
         participantType: 'seeker',
         attestation: true,
         maxBytes: 1000,
+        verificationConfirmed: true,
       });
     });
-    expect(svc.uploadCsv).toHaveBeenCalledWith(file, 'seeker', true, 1000);
+    expect(svc.uploadCsv).toHaveBeenCalledWith(file, 'seeker', true, 1000, true);
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['onboarding', 'summary'] });
   });
 

@@ -169,6 +169,14 @@ vi.mock('@/services/bulk-actions', () => ({
   ],
 }));
 
+const mockVerificationScreen = vi.fn();
+vi.mock('@/services/verification.service', () => ({
+  verificationService: {
+    screen: (...args: unknown[]) => mockVerificationScreen(...args),
+    verify: vi.fn(),
+  },
+}));
+
 import DashboardPageRoot from '@/app/(protected)/dashboard/page';
 
 function renderPage(ui: ReactElement = <DashboardPageRoot />) {
@@ -954,6 +962,95 @@ describe('<DashboardPageRoot />', () => {
       const arg = mockDashboardServiceDashboard.mock.calls.at(-1)?.[0];
       expect(arg).toMatchObject({ domain: 'seeker', limit: 5 });
       expect(arg).not.toHaveProperty('lifecycle');
+    });
+  });
+
+  describe('verification', () => {
+    const pendingBlock = {
+      status: 'pending',
+      can_verify: true,
+      changed_fields: [],
+      fields_to_check_again: [],
+      verified_at: null,
+      verified_by: null,
+    };
+    const verifiedBlock = {
+      ...pendingBlock,
+      status: 'verified',
+      can_verify: true,
+      fields_to_check_again: ['skills'],
+      verified_at: '2026-12-01T00:00:00.000Z',
+      verified_by: 'org-1',
+    };
+
+    beforeEach(() => {
+      mockUseDashboard.mockReturnValue({
+        data: dashboardPageFixture({
+          rollup: { verification: { needs_review: 4, verified: 9 } },
+          items: [
+            rawItem({ profile_item_id: 'p1', name: 'Alice Seeker', verification: verifiedBlock }),
+            rawItem({ profile_item_id: 'p2', name: 'Bob Draft', verification: pendingBlock }),
+          ],
+        }),
+        isLoading: false,
+        isError: false,
+      });
+      mockVerificationScreen.mockReturnValue(new Promise(() => {}));
+    });
+
+    const rowOf = (name: string) => screen.getByText(name).closest('tr')!;
+
+    it('shows nothing about verification when the domain has it off', () => {
+      mockUseDashboard.mockReturnValue({
+        data: dashboardPageFixture(),
+        isLoading: false,
+        isError: false,
+      });
+      renderPage();
+      expect(screen.queryByRole('button', { name: 'Verify' })).toBeNull();
+      expect(screen.queryByText('Needs Review (4)')).toBeNull();
+    });
+
+    it('shows the tabs, the column and each row state', () => {
+      renderPage();
+      expect(screen.getByText('Needs Review (4)')).toBeInTheDocument();
+      expect(screen.getByText('Verified (9)')).toBeInTheDocument();
+      expect(screen.getByRole('columnheader', { name: 'Verification' })).toBeInTheDocument();
+      expect(within(rowOf('Alice Seeker')).getByLabelText('Verified')).toBeInTheDocument();
+      expect(
+        within(rowOf('Alice Seeker')).getAllByText('New detail to check: Skills'),
+      ).not.toHaveLength(0);
+      expect(within(rowOf('Bob Draft')).getAllByText('Pending')).not.toHaveLength(0);
+    });
+
+    it('asks the API for the picked tab from page one', async () => {
+      renderPage();
+      await userEvent.click(screen.getByText('Needs Review (4)'));
+      const arg = mockUseDashboard.mock.calls.at(-1)?.[0];
+      expect(arg).toMatchObject({ domain: 'seeker', page: 1, verification: 'needs_review' });
+      await userEvent.click(screen.getByText('All'));
+      expect(mockUseDashboard.mock.calls.at(-1)?.[0]).not.toHaveProperty('verification');
+    });
+
+    it('opens the popup for the one selected profile', async () => {
+      renderPage();
+      const verify = screen.getByRole('button', { name: 'Verify' });
+      expect(verify).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.click(within(rowOf('Bob Draft')).getByRole('checkbox'));
+      expect(verify).toHaveAttribute('aria-disabled', 'false');
+      await userEvent.click(verify);
+      expect(screen.getByRole('dialog', { name: 'Bob Draft' })).toBeInTheDocument();
+      expect(mockVerificationScreen).toHaveBeenCalledWith('p2');
+      await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('opens the popup from a row click but not from its checkbox', async () => {
+      renderPage();
+      await userEvent.click(within(rowOf('Alice Seeker')).getByRole('checkbox'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await userEvent.click(within(rowOf('Alice Seeker')).getByText('Alice Seeker'));
+      expect(screen.getByRole('dialog', { name: 'Alice Seeker' })).toBeInTheDocument();
     });
   });
 });

@@ -10,6 +10,8 @@ import type { BulkAttestationContent } from '../../../../lib/bulk-attestation.se
 export interface BulkUploadsClientProps {
   /** Operator attestation copy shown before upload; null → generic label. */
   attestation: BulkAttestationContent | null;
+  /** Statement the uploader ticks to confirm the details are verified; null → generic label. */
+  verificationStatement: BulkAttestationContent | null;
 }
 
 /**
@@ -17,7 +19,10 @@ export interface BulkUploadsClientProps {
  *
  * Passes the server-loaded attestation text to {@link CSVUpload}.
  */
-export function BulkUploadsClient({ attestation }: BulkUploadsClientProps): JSX.Element {
+export function BulkUploadsClient({
+  attestation,
+  verificationStatement,
+}: BulkUploadsClientProps): JSX.Element {
   const t = useTranslations('onboarding');
   return (
     <OnboardingSubpage
@@ -25,7 +30,7 @@ export function BulkUploadsClient({ attestation }: BulkUploadsClientProps): JSX.
       subtitle={t('bulk_uploads_page.subtitle')}
       backLabel={t('bulk_uploads_page.back')}
     >
-      <CSVUpload attestation={attestation} />
+      <CSVUpload attestation={attestation} verificationStatement={verificationStatement} />
     </OnboardingSubpage>
   );
 }

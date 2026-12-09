@@ -1,0 +1,41 @@
+'use client';
+
+/** A row's verification pill, with what changed or what is new to check underneath. */
+
+import { useTranslations } from 'next-intl';
+import { ShieldCheck } from 'lucide-react';
+import type { RowVerification } from '../../lib/row-verification';
+import { fieldLabel } from '../../lib/verification-fields';
+
+export function VerificationStatus({ verification }: Readonly<{ verification: RowVerification }>) {
+  const t = useTranslations('dashboard.verify');
+  const verified = verification.status === 'verified';
+  const note = rowNote(verification, (key, fields) => t(key, { fields }));
+  return (
+    <div className="flex flex-col items-start gap-0.5">
+      <span
+        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${
+          verified ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+        }`}
+      >
+        {verified && <ShieldCheck size={12} />}
+        {verified ? t('status_verified') : t('status_pending')}
+      </span>
+      {note && <span className="text-[11.5px] text-ink-500">{note}</span>}
+    </div>
+  );
+}
+
+/** The row's note: changed fields first, else the new details to check, else nothing. */
+function rowNote(
+  verification: RowVerification,
+  text: (key: 'row_changed' | 'row_new_detail', fields: string) => string,
+): string | null {
+  if (verification.changed_fields.length > 0) {
+    return text('row_changed', verification.changed_fields.map(fieldLabel).join(', '));
+  }
+  if (verification.fields_to_check_again.length > 0) {
+    return text('row_new_detail', verification.fields_to_check_again.map(fieldLabel).join(', '));
+  }
+  return null;
+}
