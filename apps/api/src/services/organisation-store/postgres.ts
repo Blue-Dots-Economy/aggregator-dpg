@@ -43,7 +43,13 @@ import { defaultKnownAsKey, fillKnownAsKeys, knownAsKeyValid } from '../known-as
 import { getDb } from '../../db/client.js';
 import { PG_UNIQUE_VIOLATION, pgErrorCode, pgConstraint } from '../../db/pg-error.js';
 import { logger } from '../../logger.js';
-import { linkContact, type DbExecutor } from '../../db/contact-writes.js';
+import {
+  changeContact,
+  ContactTakenError,
+  linkContact,
+  SharedContactError,
+  type DbExecutor,
+} from '../../db/contact-writes.js';
 import {
   IdentityMismatchError,
   IdentityTakenError,
@@ -54,6 +60,8 @@ import { IDP_PROVIDER } from '../idp-admin/provider.js';
 import {
   OrganisationStoreBase,
   DEFAULT_ORG_SLUG,
+  NETWORK_ADMIN_ORG_SLUG,
+  LIVE_HOME_ORG_STATUSES,
   type Organisation,
   type CreateOrgInput,
   type OrgStoreError,
@@ -372,6 +380,42 @@ export class PostgresOrganisationStore extends OrganisationStoreBase {
 
   async findDefault(): Promise<OrgStoreResult<Organisation | null>> {
     return this.findOne(eq(organisations.slug, DEFAULT_ORG_SLUG));
+  }
+
+  async setOwnerPhone(ownerUserId: string, phone: string): Promise<OrgStoreResult<void>> {
+    const fail = (code: 'NOT_FOUND' | 'DUPLICATE_PHONE' | 'CONTACT_SHARED', message: string) => {
+      logger.warn({ operation: 'orgStore.setOwnerPhone', status: 'failure', error: code });
+      return { ok: false as const, error: { code, message } };
+    };
+    try {
+      const found = await getDb().transaction(async (tx) => {
+        const [c] = await tx
+          .select({ id: contact.id, email: contact.email, name: contact.name })
+          .from(users)
+          .innerJoin(contact, eq(contact.id, users.contactId))
+          .where(and(eq(users.id, ownerUserId), eq(users.userType, 'admin')))
+          .for('update');
+        if (!c) return false;
+        await changeContact(tx, c.id, { email: c.email, phone, name: c.name });
+        return true;
+      });
+      if (!found) return fail('NOT_FOUND', ownerUserId);
+      return { ok: true, value: undefined };
+    } catch (e) {
+      if (e instanceof ContactTakenError) return fail('DUPLICATE_PHONE', 'phone taken');
+      if (e instanceof SharedContactError) return fail('CONTACT_SHARED', 'contact shared');
+      if (pgErrorCode(e) === PG_UNIQUE_VIOLATION) return fail('DUPLICATE_PHONE', 'phone taken');
+      return mapDbError('orgStore.setOwnerPhone', e);
+    }
+  }
+
+  async findNetworkAdminOrg(): Promise<OrgStoreResult<Organisation | null>> {
+    return this.findOne(
+      and(
+        eq(organisations.slug, NETWORK_ADMIN_ORG_SLUG),
+        inArray(organisations.status, LIVE_HOME_ORG_STATUSES),
+      )!,
+    );
   }
 
   async findRoot(): Promise<OrgStoreResult<Organisation | null>> {
@@ -849,6 +893,7 @@ function toDomain(row: JoinedRow): Organisation {
     updatedBy: o.updatedBy,
     rejectedAt: o.rejectedAt,
     isDefault,
+    isNetworkAdminOrg: o.orgType === 'aggregator' && o.slug === NETWORK_ADMIN_ORG_SLUG,
     locations: o.locations,
     legalName: o.legalName,
     knownAs: o.knownAs,
@@ -927,6 +972,7 @@ function toNode(row: NodeRow): TreeNode {
     status: row.status,
     isRoot: row.orgType === 'network_facilitator',
     isDefault: row.orgType === 'aggregator' && row.slug === DEFAULT_ORG_SLUG,
+    isNetworkAdminOrg: row.orgType === 'aggregator' && row.slug === NETWORK_ADMIN_ORG_SLUG,
   };
 }
 

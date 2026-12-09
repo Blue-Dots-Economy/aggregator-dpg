@@ -9,7 +9,7 @@ import messages from '@/i18n/messages/en.json';
 import { AuthProvider } from '@/lib/auth-context';
 import { ActingBanner } from '@/components/shell/ActingBanner';
 
-function renderBanner(acting: { orgName: string | null } | null) {
+function renderBanner(acting: { orgName: string | null; networkTeam?: boolean } | null) {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
       <AuthProvider initialUser={null} acting={acting}>
@@ -45,6 +45,11 @@ describe('<ActingBanner />', () => {
     renderBanner({ orgName: 'Acme Jobs' });
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(/onboarding as yourself/)).toBeNull();
+  });
+
+  it('renders nothing for the network admin in its own team org', () => {
+    const { container } = renderBanner({ orgName: 'Network Team', networkTeam: true });
+    expect(container).toBeEmptyDOMElement();
   });
 
   it('renders nothing when not acting', () => {

@@ -159,6 +159,14 @@ function countsFor(
   };
 }
 
+/**
+ * The network admin's team org among `orgs`, whose inactive accounts (a
+ * former network admin's own) are not counted.
+ */
+function teamOrgIds(orgs: readonly Pick<Organisation, 'id' | 'isNetworkAdminOrg'>[]): string[] {
+  return orgs.filter((o) => o.isNetworkAdminOrg).map((o) => o.id);
+}
+
 /** Refuses a non-network-admin with 403 (a route its kind cannot use). */
 function requireNetworkAdmin(actor: Actor): void {
   if (!isNetworkAdmin(actor)) throw httpError('FORBIDDEN');
@@ -452,7 +460,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
       const { fields } = req.query;
       const { org, orgType } = await orgInReach(actor, id, 'view');
       const below = orgType === 'aggregator' && isOnlyViewed(actor, org.id);
-      const counts = await getUserStore().countByOrg([org.id]);
+      const counts = await getUserStore().countByOrg([org.id], teamOrgIds([org]));
       if (!counts.ok) dbDown('userStore.countByOrg', counts.error.message);
       const c = counts.value[org.id];
       const children = await childCountsOf([org.id]);
@@ -524,7 +532,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
       });
       if (!page.ok) dbDown('orgStore.search', page.error.message);
       const ids = page.value.rows.map((o) => o.id);
-      const counts = await getUserStore().countByOrg(ids);
+      const counts = await getUserStore().countByOrg(ids, teamOrgIds(page.value.rows));
       if (!counts.ok) dbDown('userStore.countByOrg', counts.error.message);
       const children = await childCountsOf(ids);
       return reply.status(200).send({

@@ -4,6 +4,7 @@ import {
   OrganisationStoreFake,
   buildOrganisation,
   buildDefaultOrg,
+  buildNetworkAdminOrg,
   permissiveTreeRules,
 } from '../testing.js';
 import { NO_CONSENT_WRITE } from '../../consent-ledger/hook.js';
@@ -337,6 +338,46 @@ describe('organisations scoping (0028)', () => {
     expect(list.ok && list.value.map((o) => o.id)).toEqual([buildDefaultOrg().id]);
   });
 
+  it('finds the network admin org, and only that one', async () => {
+    const store = new OrganisationStoreFake();
+    expect(await store.findNetworkAdminOrg()).toEqual({ ok: true, value: null });
+    store.seed([buildDefaultOrg(), buildNetworkAdminOrg()]);
+    const n = await store.findNetworkAdminOrg();
+    expect(n.ok && n.value?.id).toBe(buildNetworkAdminOrg().id);
+    expect(n.ok && n.value?.isNetworkAdminOrg).toBe(true);
+    expect(n.ok && n.value?.isDefault).toBe(false);
+    const d = await store.findDefault();
+    expect(d.ok && d.value?.isNetworkAdminOrg).toBe(false);
+  });
+
+  it('setOwnerPhone refuses a contact that also holds a coordinator account', async () => {
+    const store = new OrganisationStoreFake();
+    const org = buildOrganisation({ ownerEmail: 'o@x.org', ownerPhone: null });
+    store.seed([org]);
+    store.markCoordinator(org.contactId);
+    const r = await store.setOwnerPhone(org.ownerUserId, '+919000000321');
+    expect(!r.ok && r.error.code).toBe('CONTACT_SHARED');
+  });
+
+  it('flags an org created with the home slug, and never moves it', async () => {
+    const store = new OrganisationStoreFake();
+    store.seedRoot(buildOrganisation({ id: 'root', slug: 'network', status: 'active', depth: 0 }));
+    store.seed([buildOrganisation({ id: 'other', status: 'active', parentId: 'root' })]);
+    const made = await store.create(
+      {
+        recordConsent: NO_CONSENT_WRITE,
+        slug: 'network-admin',
+        displayName: 'Network Team',
+        ownerEmail: 'na@x.org',
+      },
+      permissiveTreeRules(),
+    );
+    if (!made.ok) throw new Error(made.error.code);
+    expect(made.value.isNetworkAdminOrg).toBe(true);
+    const moved = await store.move(made.value.id, { parentId: 'other' }, permissiveTreeRules());
+    expect(!moved.ok && moved.error.code).toBe('NOT_MOVABLE');
+  });
+
   it('never deletes the Default org', async () => {
     const store = new OrganisationStoreFake();
     store.seed([buildDefaultOrg()]);
@@ -362,6 +403,7 @@ describe('organisations scoping (0028)', () => {
     expect(r.ok && r.value.profile).toEqual({ website: 'https://s.example' });
     expect(r.ok && r.value.locations).toEqual(loc);
     expect(r.ok && r.value.isDefault).toBe(false);
+    expect(r.ok && r.value.isNetworkAdminOrg).toBe(false);
   });
 });
 

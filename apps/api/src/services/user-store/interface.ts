@@ -201,6 +201,11 @@ export interface SearchCoordinatorsFilter {
   status?: AggregatorStatus;
   /** A profile type the coordinator serves. */
   serves?: string;
+  /**
+   * Orgs whose inactive accounts are left out: the network admin's team org,
+   * where an inactive account is a former network admin's own.
+   */
+  hideInactiveIn?: readonly string[];
   cursor?: CoordinatorCursor;
   /** 1..100, default 20. */
   limit?: number;
@@ -319,7 +324,11 @@ export abstract class UserStoreBase {
    * Coordinator counts per org.
    *
    * @param orgIds - The orgs to count (empty → empty result).
+   * @param hideInactiveIn - Orgs whose inactive accounts are not counted, as in {@link SearchCoordinatorsFilter.hideInactiveIn}.
    * @returns `orgId` → counts; an org without coordinators maps to zeros.
    */
-  abstract countByOrg(orgIds: string[]): Promise<StoreResult<Record<string, OrgCoordinatorCounts>>>;
+  abstract countByOrg(
+    orgIds: string[],
+    hideInactiveIn?: readonly string[],
+  ): Promise<StoreResult<Record<string, OrgCoordinatorCounts>>>;
 }

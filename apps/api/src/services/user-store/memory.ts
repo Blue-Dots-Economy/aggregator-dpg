@@ -333,6 +333,8 @@ export class InMemoryUserStore extends UserStoreBase {
       const d = filter.serves;
       rows = rows.filter((r) => r.serves.includes(d));
     }
+    const hidden = new Set(filter.hideInactiveIn ?? []);
+    rows = rows.filter((r) => !isHiddenInactive(r, hidden));
     // Newest first, id as the tie-break (descending), as Postgres orders.
     rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1));
     if (filter.cursor) {
@@ -354,12 +356,16 @@ export class InMemoryUserStore extends UserStoreBase {
     });
   }
 
-  countByOrg(orgIds: string[]): Promise<StoreResult<Record<string, OrgCoordinatorCounts>>> {
+  countByOrg(
+    orgIds: string[],
+    hideInactiveIn?: readonly string[],
+  ): Promise<StoreResult<Record<string, OrgCoordinatorCounts>>> {
     const out: Record<string, OrgCoordinatorCounts> = {};
     for (const id of orgIds) out[id] = { total: 0, pending: 0 };
+    const hidden = new Set(hideInactiveIn ?? []);
     for (const r of this.byId.values()) {
       const counts = r.parentOrgId ? out[r.parentOrgId] : undefined;
-      if (!counts) continue;
+      if (!counts || isHiddenInactive(r, hidden)) continue;
       counts.total += 1;
       if (r.status === 'pending') counts.pending += 1;
     }
@@ -391,4 +397,9 @@ export class InMemoryUserStore extends UserStoreBase {
 
 function errResult<T>(code: StoreError['code'], message: string): StoreResult<T> {
   return { ok: false, error: { code, message } };
+}
+
+/** Whether a row is an inactive account in one of the `hidden` orgs. */
+function isHiddenInactive(row: Coordinator, hidden: ReadonlySet<string>): boolean {
+  return row.status === 'inactive' && row.parentOrgId !== null && hidden.has(row.parentOrgId);
 }

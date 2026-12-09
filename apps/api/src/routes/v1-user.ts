@@ -57,9 +57,8 @@ import {
 import { mintInviteBatch } from '../services/invites/mint.js';
 import { searchOpenInvites } from './invite-shared.js';
 import { activateInvitedAccount } from '../services/invites/activate.js';
-import { ownerSelfAdd, type SelfAddError } from '../services/registration/owner-self-add.js';
+import { ownerSelfAdd } from '../services/registration/owner-self-add.js';
 import { stampConsent } from '../services/registration-consent.js';
-import type { ErrorCode } from '../errors/codes.js';
 import { authenticateAny } from '../services/auth/access-token.js';
 import { getRegistrationInvitesStore } from '../services/registration-invites-store/index.js';
 import { getSignalStackWriter } from '../services/signalstack.js';
@@ -76,6 +75,7 @@ import {
   guardWriteRate,
   notifyOwnerOfAdminAction,
   ownerContact,
+  selfAddHttpError,
   toWireUser,
 } from './console-shared.js';
 import {
@@ -95,6 +95,20 @@ function dbDown(subOperation: string, message: string): never {
     cause: new Error(message),
     fields: { sub_operation: subOperation },
   });
+}
+
+/**
+ * The network admin's team org, whose inactive accounts (a former network
+ * admin's own) the network admin's lists leave out. Empty for anyone else,
+ * who cannot see that org.
+ *
+ * @throws {HttpError} DB_UNAVAILABLE.
+ */
+async function networkTeamOf(actor: Actor): Promise<string[]> {
+  if (!isNetworkAdmin(actor)) return [];
+  const team = await getOrganisationStore().findNetworkAdminOrg();
+  if (!team.ok) dbDown('orgStore.findNetworkAdminOrg', team.error.message);
+  return team.value ? [team.value.id] : [];
 }
 
 /**
@@ -148,16 +162,6 @@ async function coordinatorLoginForWrite(
   }
   return findCoordinatorLogin(userId, log);
 }
-
-/** HTTP error of each self-add refusal. */
-const SELF_ADD_ERRORS: Record<SelfAddError['code'], ErrorCode> = {
-  NOT_ORG_OWNER: 'NOT_ORG_OWNER',
-  ORG_NOT_ELIGIBLE: 'ORG_NOT_ELIGIBLE',
-  ALREADY_COORDINATOR: 'ALREADY_COORDINATOR',
-  NO_PROFILE_TYPES: 'SCHEMA_VALIDATION',
-  OWNER_PHONE_REQUIRED: 'OWNER_PHONE_REQUIRED',
-  UNAVAILABLE: 'SELF_ADD_UNAVAILABLE',
-};
 
 /**
  * Writes a coordinator's profile types to its multivalued `aggregator_type`
@@ -519,6 +523,7 @@ async function meOf(
     org_type: o.orgType,
     role: o.relation,
     is_default: found.isDefault,
+    is_network_admin_org: found.isNetworkAdminOrg,
     capabilities: capabilitiesByOrg ? (capabilitiesByOrg.get(o.id) ?? []) : null,
   }));
   // An admin's own contact is its orgs' owner contact (one person).
@@ -598,7 +603,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: 'Coordinators within reach, newest first',
         description:
-          'Filters by org, status and served domain; an org outside reach yields an empty page. An owner sees the coordinators of the organisations it owns only, not those of their child organisations. Keyset paged by an opaque cursor.',
+          "Filters by org, status and served domain; an org outside reach yields an empty page. An owner sees the coordinators of the organisations it owns only, not those of their child organisations. For the network admin, inactive accounts in its home org (a former network admin's own) are left out, as they are from that org's coordinator_count. Keyset paged by an opaque cursor.",
         body: UserSearchRequestSchema,
         response: { 200: UserSearchResponseSchema, ...errorResponses(400, 401, 403, 503) },
       },
@@ -610,6 +615,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         orgIds: narrowOrgFilter(await manageScope(req, actor, 'view'), body.filter.org_id),
         ...(body.filter.status ? { status: body.filter.status } : {}),
         ...(body.filter.serves ? { serves: body.filter.serves } : {}),
+        hideInactiveIn: await networkTeamOf(actor),
         ...(body.cursor ? { cursor: decodeUserCursor(body.cursor) } : {}),
         ...(body.limit ? { limit: body.limit } : {}),
       });
@@ -790,14 +796,18 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: 'Add the signed-in owner to the team of an organisation they own',
         description:
-          "Creates the owner's own coordinator account in `org_id` on the owner's contact and sign-in, and approves it at once. `serves` lists one or more network domain ids. `consent` is the coordinator Terms and Privacy consent, the same block as `POST /v1/user/invite/accept`; it is recorded in the consent ledger with the account. The owner's Keycloak user is not changed. Refused for the Default org, an org that is not active, an org the caller does not own, and any owner of the network root. One coordinator account per person: a second self-add answers 409, except that a deactivated account in the same org is reactivated, and so is the pending account an `auto` instance created at registration. 403 SELF_ADD_DISABLED when `OWNER_SELF_ADD_MODE` is `off`.",
+          "Creates the owner's own coordinator account in `org_id` on the owner's contact and sign-in, and approves it at once. `serves` lists one or more network domain ids. `consent` is the coordinator Terms and Privacy consent, the same block as `POST /v1/user/invite/accept`; it is recorded in the consent ledger with the account. `phone` is the owner's mobile number for an owner with none on record (a coordinator account needs one, `400 OWNER_PHONE_REQUIRED` without it): it is saved as the owner's phone first, `400 INVALID_PHONE` for a number that is not a valid mobile, `409 PHONE_EXISTS` for another person's; it is ignored when the owner has a phone. The owner's Keycloak user is not changed. Refused for the Default org, an org that is not active and an org the caller does not own; the network admin (the root's owner) may add itself only to its home org. One coordinator account per person: a second self-add answers 409, except that a deactivated account in the same org is reactivated, and so is the pending account an `auto` instance created at registration. 403 SELF_ADD_DISABLED when `OWNER_SELF_ADD_MODE` is `off`, except for the network admin adding itself to its home org.",
         body: SelfAddRequestSchema,
         response: { 201: UserSchema, ...errorResponses(400, 401, 403, 409, 429, 503) },
       },
     },
     async (req, reply) => {
       const { actor, auth } = await requireActor(req);
-      if (config.OWNER_SELF_ADD_MODE === 'off') throw httpError('SELF_ADD_DISABLED');
+      // The network admin may self-add only to its home org, which takes a
+      // self-add whatever the mode: setting up the team includes its account.
+      if (config.OWNER_SELF_ADD_MODE === 'off' && !isNetworkAdmin(actor)) {
+        throw httpError('SELF_ADD_DISABLED');
+      }
       await guardWriteRate(actor, reply);
       const consent = stampConsent(req.body.consent);
       if (!consent) {
@@ -814,14 +824,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         req.id,
       );
       if (!added.success) {
-        throw httpError(SELF_ADD_ERRORS[added.error.code], {
-          ...(added.error.code === 'NO_PROFILE_TYPES'
-            ? {
-                detail: 'serves lists a domain this network does not have.',
-                fields: { field: 'serves' },
-              }
-            : {}),
-        });
+        throw selfAddHttpError(added.error.code);
       }
       const row = added.value;
       return reply

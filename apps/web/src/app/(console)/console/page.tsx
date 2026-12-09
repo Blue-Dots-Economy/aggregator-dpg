@@ -56,6 +56,7 @@ export default async function ConsoleHomePage() {
     canAddSelf:
       (await ownerSelfAddMode()) !== 'off' && selfAddOrgs(me).some((o) => o.id === homeOrg.id),
     ownAccountId: me.own_coordinator_account_id ?? null,
+    askPhone: !me.user.contact.phone,
   });
 }
 
@@ -66,6 +67,8 @@ interface OrgHomeViewer {
   canAddSelf: boolean;
   /** The viewer's own coordinator account, tagged "You". */
   ownAccountId: string | null;
+  /** The viewer has no phone on record, so "Add myself" asks for one. */
+  askPhone: boolean;
 }
 
 /** The owner's single organisation with its users and the invites not used yet. */
@@ -117,6 +120,7 @@ async function renderOrgHome(org: OrgRow, viewer: OrgHomeViewer) {
                     orgs={[{ id: org.id, name: org.name }]}
                     domains={domains}
                     consent={consent?.aggregator ?? null}
+                    askPhone={viewer.askPhone}
                   />
                 ) : null}
                 {viewer.showInvite ? (

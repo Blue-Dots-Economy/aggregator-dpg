@@ -11,7 +11,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { err, ok, type Result } from '@aggregator-dpg/shared-primitives/result';
 import type { SelfAddRequest } from '@aggregator-dpg/shared-primitives/user-org';
-import type { Actor } from '../auth/actor/index.js';
+import { isNetworkAdmin, type Actor } from '../auth/actor/index.js';
 import { approveCoordinator } from '../decisions/coordinator.js';
 import { getIdentityStore } from '../identity-store/index.js';
 import { IDP_PROVIDER } from '../idp-admin/provider.js';
@@ -19,6 +19,7 @@ import { getIdpAdmin, KC_ATTR } from '../idp-admin/index.js';
 import { getNetworkConfig } from '../network-config.js';
 import { getOrganisationStore, type Organisation } from '../organisation-store/index.js';
 import { getUserStore, type Coordinator } from '../user-store/index.js';
+import { parseMobilePhone } from '../phone.js';
 import { aggregatorConsentWriter, createAggregatorWithSlug } from './coordinator-row.js';
 
 /** Why a self-add was refused. */
@@ -29,6 +30,9 @@ export interface SelfAddError {
     | 'ALREADY_COORDINATOR'
     | 'NO_PROFILE_TYPES'
     | 'OWNER_PHONE_REQUIRED'
+    | 'INVALID_PHONE'
+    | 'PHONE_EXISTS'
+    | 'CONTACT_SHARED'
     | 'UNAVAILABLE';
   message: string;
 }
@@ -47,10 +51,30 @@ function refuse(code: SelfAddError['code'], message: string): SelfAddResult<neve
 }
 
 /**
+ * Saves an owner's phone on its contact; every org it owns shows the new phone.
+ *
+ * @param ownerUserId - The owner's admin account.
+ * @param phone - The phone, E.164.
+ * @returns Nothing, or why it was not saved: `PHONE_EXISTS` when another
+ *   person has it, `CONTACT_SHARED` when the contact is also another account's.
+ */
+export async function saveOwnerPhone(
+  ownerUserId: string,
+  phone: string,
+): Promise<SelfAddResult<void>> {
+  const set = await getOrganisationStore().setOwnerPhone(ownerUserId, phone);
+  if (set.ok) return ok(undefined);
+  if (set.error.code === 'DUPLICATE_PHONE') return refuse('PHONE_EXISTS', 'phone taken');
+  if (set.error.code === 'CONTACT_SHARED') return refuse('CONTACT_SHARED', 'contact shared');
+  return refuse('UNAVAILABLE', `organisation store: ${set.error.code}`);
+}
+
+/**
  * Adds the calling owner as a coordinator of one of their organisations.
  *
  * The caller must be an admin owning `input.org_id`, an active aggregator org
- * other than Default, and must not own the root. A coordinator row of the
+ * other than Default. The network admin (the root's owner) may self-add only
+ * in the network admin org. A coordinator row of the
  * owner's contact that is not active, in the same org and on the same login,
  * is reactivated; any other existing coordinator account is a conflict.
  *
@@ -90,17 +114,11 @@ async function selfAdd(
   log: FastifyBaseLogger,
   requestId: string | undefined,
 ): Promise<SelfAddResult<Coordinator>> {
-  if (actor.userType !== 'admin') return refuse('NOT_ORG_OWNER', 'caller is not an org owner');
-  const found = await getOrganisationStore().findById(input.org_id);
-  if (!found.ok) return refuse('UNAVAILABLE', 'organisation store');
-  const org = found.value;
-  if (org?.ownerUserId !== actor.userId) {
-    return refuse('NOT_ORG_OWNER', 'caller does not own the organisation');
-  }
-  const eligible = orgEligibility(actor, org);
-  if (eligible !== null) return refuse('ORG_NOT_ELIGIBLE', eligible);
-  const ownerPhone = org.ownerPhone;
-  if (!ownerPhone) return refuse('OWNER_PHONE_REQUIRED', 'owner contact has no phone');
+  const owned = await ownedEligibleOrg(actor, input.org_id);
+  if (!owned.success) return owned;
+  const org = owned.value;
+  const newPhone = org.ownerPhone ? null : parsePhoneInput(input.phone);
+  if (newPhone && !newPhone.success) return newPhone;
 
   const networkCfg = await getNetworkConfig();
   const serves = [...new Set(input.serves)];
@@ -113,13 +131,20 @@ async function selfAdd(
   if (accounts.value.admin !== actor.userId) {
     return refuse('NOT_ORG_OWNER', 'login is not the owner account');
   }
+  // The checks above write nothing, so a request they refuse leaves the phone as
+  // it was. A later failure (Signals, the identity link) keeps the saved phone,
+  // which is the owner's own number.
+  const withPhone = newPhone ? await withSavedPhone(actor.userId, org.id, newPhone.value) : ok(org);
+  if (!withPhone.success) return withPhone;
+  const ownerPhone = withPhone.value.ownerPhone;
+  if (!ownerPhone) return refuse('UNAVAILABLE', 'owner phone not saved');
 
   const existing = await getUserStore().findByContactEmail(org.ownerEmail);
   if (!existing.ok) return refuse('UNAVAILABLE', 'user store');
   const target: SelfAddTarget = {
     ownerUserId: actor.userId,
     subject,
-    org,
+    org: withPhone.value,
     serves,
     linkedCoordinator: accounts.value.coordinator,
   };
@@ -129,6 +154,60 @@ async function selfAdd(
   if (!prepared.success) return prepared;
 
   return approve(prepared.value, actor.userId, log, requestId);
+}
+
+/**
+ * The org the caller adds itself to: it must be an admin that owns the org,
+ * and the org must take a self-add.
+ *
+ * @param actor - The caller.
+ * @param orgId - The requested org.
+ * @returns The org, or why it cannot be used.
+ */
+async function ownedEligibleOrg(actor: Actor, orgId: string): Promise<SelfAddResult<Organisation>> {
+  if (actor.userType !== 'admin') return refuse('NOT_ORG_OWNER', 'caller is not an org owner');
+  const found = await getOrganisationStore().findById(orgId);
+  if (!found.ok) return refuse('UNAVAILABLE', 'organisation store');
+  const org = found.value;
+  if (org?.ownerUserId !== actor.userId) {
+    return refuse('NOT_ORG_OWNER', 'caller does not own the organisation');
+  }
+  const eligible = orgEligibility(actor, org);
+  if (eligible !== null) return refuse('ORG_NOT_ELIGIBLE', eligible);
+  return ok(org);
+}
+
+/**
+ * The owner's phone from the request, for an owner with none on record.
+ *
+ * @param raw - The request's `phone`, if any.
+ * @returns The E.164 phone, or why there is none.
+ */
+function parsePhoneInput(raw: string | undefined): SelfAddResult<string> {
+  if (!raw) return refuse('OWNER_PHONE_REQUIRED', 'owner contact has no phone');
+  const parsed = parseMobilePhone(raw);
+  if (!parsed.ok) return refuse('INVALID_PHONE', 'phone is not a valid mobile number');
+  return ok(parsed.value);
+}
+
+/**
+ * Saves the owner's phone and reads the org again, so it shows the new phone.
+ *
+ * @param ownerUserId - The owner's admin account.
+ * @param orgId - The org the owner adds itself to.
+ * @param phone - The E.164 phone.
+ * @returns The org with the new phone, or why it was not saved.
+ */
+async function withSavedPhone(
+  ownerUserId: string,
+  orgId: string,
+  phone: string,
+): Promise<SelfAddResult<Organisation>> {
+  const saved = await saveOwnerPhone(ownerUserId, phone);
+  if (!saved.success) return saved;
+  const read = await getOrganisationStore().findById(orgId);
+  if (!read.ok || !read.value) return refuse('UNAVAILABLE', 'organisation store read');
+  return ok(read.value);
 }
 
 /** What a self-add writes, once the caller and the org are checked. */
@@ -148,10 +227,8 @@ interface SelfAddTarget {
  * Why the org cannot take a self-add, or null when it can.
  */
 function orgEligibility(actor: Actor, org: Organisation): string | null {
-  if (actor.orgs.some((o) => o.orgType === 'network_facilitator' && o.relation === 'owner')) {
-    return 'caller owns the root';
-  }
   if (org.isDefault) return 'the Default org';
+  if (isNetworkAdmin(actor) && !org.isNetworkAdminOrg) return 'caller owns the root';
   if (org.status !== 'active') return 'organisation is not active';
   return null;
 }

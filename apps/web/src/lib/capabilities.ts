@@ -30,45 +30,39 @@ interface ManageScopeSource {
     id: string;
     org_type: string;
     is_default?: boolean | undefined;
+    is_network_admin_org?: boolean | undefined;
     capabilities?: readonly string[] | null | undefined;
   }>;
 }
 
 /**
  * Whether the caller may manage an organisation's coordinators (invite,
- * decide, edit): `org.manage` in that organisation, or in the root, which
- * applies to every organisation (#873). With access control off: the network
- * admin, or the organisation's owner. An organisation only viewed from above
- * is never managed. Mirrors the API's manage scope.
+ * decide, edit): it is one of the caller's own organisations and the caller
+ * holds `org.manage` there; with access control off, owning it is enough.
+ * Nobody, the network admin included, manages an organisation it does not own.
+ * Mirrors the API's manage scope.
  *
  * @param me - The caller's `read/me` answer.
  * @param orgId - The organisation.
  * @returns True when the organisation should be offered.
  */
 export function canManageOrg(me: ManageScopeSource, orgId: string): boolean {
-  const isRootOwner = me.orgs.some((o) => o.org_type === 'network_facilitator');
-  if (me.capabilities == null) return isRootOwner || me.orgs.some((o) => o.id === orgId);
-  const holds = (o: ManageScopeSource['orgs'][number] | undefined) =>
-    o?.capabilities?.includes('org.manage') ?? false;
-  if (holds(me.orgs.find((o) => o.org_type === 'network_facilitator'))) return true;
-  return holds(me.orgs.find((o) => o.id === orgId));
+  const org = me.orgs.find((o) => o.id === orgId && o.org_type === 'aggregator');
+  if (!org) return false;
+  return me.capabilities == null || (org.capabilities?.includes('org.manage') ?? false);
 }
 
 /**
  * Whether the caller can invite coordinators anywhere: it manages an
- * organisation that takes invites (never the Default org), or holds
- * `org.manage` in the root (#873).
+ * aggregator organisation that takes coordinator invites (any but the Default
+ * org; the network admin org included).
  *
  * @param me - The caller's `read/me` answer.
  * @returns True when the console should offer inviting.
  */
 export function canInvite(me: ManageScopeSource): boolean {
   if (me.capabilities == null) return true;
-  return me.orgs.some(
-    (o) =>
-      (o.org_type === 'network_facilitator' || (o.org_type === 'aggregator' && !o.is_default)) &&
-      (o.capabilities?.includes('org.manage') ?? false),
-  );
+  return me.orgs.some((o) => !o.is_default && canManageOrg(me, o.id));
 }
 
 /**
@@ -91,8 +85,8 @@ export function canOnboardOrgsUnder(
 
 /**
  * Whether the caller can see coordinators: an organisation's admin
- * (`org.manage`). The network admin has no users page, since it sees the
- * users of no organisation it does not own.
+ * (`org.manage`). The network admin sees only its own team, the network admin
+ * org's coordinators, so it has a users page only when it manages that org.
  *
  * @param me - The caller's `read/me` answer.
  * @returns True when the console should list coordinators.
@@ -100,8 +94,31 @@ export function canOnboardOrgsUnder(
 export function canViewCoordinators(
   me: ManageScopeSource & { is_network_admin?: boolean | undefined },
 ): boolean {
-  if (me.is_network_admin) return false;
+  if (me.is_network_admin) return networkAdminOrgId(me) !== null;
   return can(me.capabilities, 'org.manage');
+}
+
+/**
+ * Whether the caller is the network admin and has not set up its own team org yet.
+ *
+ * @param me - The caller's `read/me` answer.
+ * @returns True when the console should offer "Set up my team".
+ */
+export function needsHomeOrgSetup(
+  me: ManageScopeSource & { is_network_admin?: boolean | undefined },
+): boolean {
+  return me.is_network_admin === true && !me.orgs.some((o) => o.is_network_admin_org === true);
+}
+
+/**
+ * The network admin org, when the caller owns and manages it.
+ *
+ * @param me - The caller's `read/me` answer.
+ * @returns Its id, or `null`.
+ */
+export function networkAdminOrgId(me: ManageScopeSource): string | null {
+  const org = me.orgs.find((o) => o.is_network_admin_org === true);
+  return org && canManageOrg(me, org.id) ? org.id : null;
 }
 
 /**
@@ -146,22 +163,26 @@ interface SelfAddSource extends ManageScopeSource {
 
 /**
  * The organisations an owner may add their own coordinator account to: those
- * they own and manage, aggregator organisations other than Default. Empty for
- * the network admin, an owner of the root, a coordinator, and an owner who
- * already has a coordinator account. Mirrors the API's self-add checks.
+ * they own and manage, aggregator organisations other than Default. The
+ * network admin (the root's owner) is offered only the network admin org.
+ * Empty for a coordinator and an owner who already has a coordinator account.
+ * Mirrors the API's self-add checks.
  *
  * @param me - The caller's `read/me` answer.
  * @returns The organisations to offer, in `read/me` order.
  */
 export function selfAddOrgs(me: SelfAddSource): Array<{ id: string; name: string }> {
-  if (me.kind !== 'admin' || me.is_network_admin || me.own_coordinator_account_id) return [];
-  if (me.orgs.some((o) => o.org_type === 'network_facilitator' && o.role === 'owner')) return [];
+  if (me.kind !== 'admin' || me.own_coordinator_account_id) return [];
+  const ownsRoot =
+    me.is_network_admin ||
+    me.orgs.some((o) => o.org_type === 'network_facilitator' && o.role === 'owner');
   return me.orgs
     .filter(
       (o) =>
         o.role === 'owner' &&
         o.org_type === 'aggregator' &&
         !o.is_default &&
+        (!ownsRoot || o.is_network_admin_org === true) &&
         canManageOrg(me, o.id),
     )
     .map((o) => ({ id: o.id, name: o.name }));

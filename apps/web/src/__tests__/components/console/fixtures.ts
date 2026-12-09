@@ -39,6 +39,7 @@ export function org(overrides: Partial<Org> = {}): Org {
     org_type: 'aggregator',
     status: 'active',
     is_default: false,
+    is_network_admin_org: false,
     locations: [],
     legal_name: null,
     known_as: 'aggregator',

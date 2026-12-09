@@ -56,8 +56,16 @@ import { getConsoleActor } from '@/lib/console-actor';
 import { redirect } from 'next/navigation';
 
 function AuthProbe() {
-  const { user, supportEnabled, isAuthenticated, capabilities, can, acting, actingOrgName } =
-    useAuth();
+  const {
+    user,
+    supportEnabled,
+    isAuthenticated,
+    capabilities,
+    can,
+    acting,
+    actingOrgName,
+    actingInNetworkTeam,
+  } = useAuth();
   return (
     <div>
       <span data-testid="user-name">{user?.name}</span>
@@ -70,6 +78,7 @@ function AuthProbe() {
       <span data-testid="can-export-pii">{String(can('profiles.view_pii'))}</span>
       <span data-testid="acting">{String(acting)}</span>
       <span data-testid="acting-org">{actingOrgName ?? 'none'}</span>
+      <span data-testid="acting-network-team">{String(actingInNetworkTeam)}</span>
     </div>
   );
 }
@@ -282,6 +291,7 @@ describe('<ProtectedLayout />', () => {
           org_type: 'aggregator' as const,
           role: 'member' as const,
           is_default: false,
+          is_network_admin_org: false,
         },
       ],
       is_network_admin: false,
@@ -303,8 +313,38 @@ describe('<ProtectedLayout />', () => {
       expect(screen.getByTestId('sidebar')).toBeInTheDocument();
       expect(screen.getByTestId('acting')).toHaveTextContent('true');
       expect(screen.getByTestId('acting-org')).toHaveTextContent('Acme Jobs');
+      expect(screen.getByTestId('acting-network-team')).toHaveTextContent('false');
       expect(screen.getByTestId('user-name')).toHaveTextContent('Asha');
       expect(screen.getByTestId('capabilities')).toHaveTextContent('profiles.onboard');
+    });
+
+    it("marks the acting account as the network team's when its org is the network admin's team", async () => {
+      vi.mocked(getSession).mockResolvedValue(
+        baseSession({ name: 'Owner', actingAccountId: ACCOUNT_ID }),
+      );
+      vi.mocked(tokenUserId).mockReturnValue(null);
+      vi.mocked(callApi).mockResolvedValue(new Response('{}', { status: 200 }) as never);
+      vi.mocked(getConsoleActor).mockResolvedValueOnce({
+        ok: true,
+        me: {
+          ...coordinatorMe,
+          orgs: [
+            {
+              id: 'org-2',
+              name: 'Network Team',
+              slug: 'network-admin',
+              org_type: 'aggregator' as const,
+              role: 'member' as const,
+              is_default: false,
+              is_network_admin_org: true,
+            },
+          ],
+        },
+      });
+
+      await renderLayout();
+
+      expect(screen.getByTestId('acting-network-team')).toHaveTextContent('true');
     });
 
     it('keeps the acting shell, without an org name, when /me is unavailable', async () => {

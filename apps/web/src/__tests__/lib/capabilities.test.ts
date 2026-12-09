@@ -6,6 +6,8 @@ import {
   canOnboardOrgsUnder,
   canViewCoordinators,
   coordinatorsHref,
+  needsHomeOrgSetup,
+  networkAdminOrgId,
   ownProfileOrgId,
   selfAddOrgs,
 } from '@/lib/capabilities';
@@ -28,8 +30,9 @@ describe('canManageOrg', () => {
   const root = { id: 'root', org_type: 'network_facilitator' };
   const owned = { id: 'own', org_type: 'aggregator', capabilities: ['org.manage'] };
 
-  it('with access control off, allows the network admin everywhere and an owner its own orgs', () => {
-    expect(canManageOrg({ capabilities: null, orgs: [root] }, 'any')).toBe(true);
+  it('with access control off, allows an owner its own orgs only, the network admin included', () => {
+    expect(canManageOrg({ capabilities: null, orgs: [root] }, 'any')).toBe(false);
+    expect(canManageOrg({ capabilities: null, orgs: [root] }, 'root')).toBe(false);
     expect(canManageOrg({ capabilities: null, orgs: [owned] }, 'own')).toBe(true);
     // An org below the owner's own is only viewed.
     expect(canManageOrg({ capabilities: null, orgs: [owned] }, 'below')).toBe(false);
@@ -44,9 +47,9 @@ describe('canManageOrg', () => {
     expect(canManageOrg(me, 'other')).toBe(false);
   });
 
-  it('allows every organisation when org.manage is held in the root', () => {
+  it('reaches no other organisation through org.manage held in the root (#873)', () => {
     const me = { capabilities: ['org.manage'], orgs: [{ ...root, capabilities: ['org.manage'] }] };
-    expect(canManageOrg(me, 'other')).toBe(true);
+    expect(canManageOrg(me, 'other')).toBe(false);
   });
 
   it('treats missing per-organisation capabilities as not held', () => {
@@ -83,19 +86,47 @@ describe('canInvite', () => {
     expect(canInvite(me)).toBe(false);
   });
 
-  it('is offered for a managed org that takes invites, or org.manage in the root', () => {
+  it('is offered for a managed org that takes invites, not for org.manage in the root alone', () => {
     expect(canInvite({ capabilities: ['org.manage'], orgs: [real] })).toBe(true);
     expect(
       canInvite({
         capabilities: ['org.manage'],
         orgs: [{ ...root, capabilities: ['org.manage'] }],
       }),
-    ).toBe(true);
+    ).toBe(false);
+  });
+
+  it('is offered to a network admin that manages the network admin org', () => {
+    const nao = { ...real, id: 'nao', is_network_admin_org: true };
+    const me = {
+      capabilities: ['org.manage'],
+      orgs: [{ ...root, capabilities: ['orgs.onboard'] }, dflt, nao],
+    };
+    expect(canInvite(me)).toBe(true);
   });
 });
 
 describe('canViewCoordinators', () => {
-  it('admits an org admin, not the network admin or others', () => {
+  it('admits the network admin only when it manages the network admin org', () => {
+    const nao = {
+      id: 'nao',
+      org_type: 'aggregator',
+      is_network_admin_org: true,
+      capabilities: ['org.manage'],
+    };
+    expect(
+      canViewCoordinators({ capabilities: ['org.manage'], orgs: [nao], is_network_admin: true }),
+    ).toBe(true);
+    expect(
+      canViewCoordinators({
+        capabilities: ['org.manage'],
+        orgs: [{ ...nao, capabilities: ['profiles.view'] }],
+        is_network_admin: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('admits an org admin, not a network admin without its team org, nor others', () => {
     expect(canViewCoordinators({ capabilities: ['org.manage'], orgs: [] })).toBe(true);
     expect(canViewCoordinators({ capabilities: ['network.administer'], orgs: [] })).toBe(false);
     expect(
@@ -216,6 +247,7 @@ describe('selfAddOrgs', () => {
     org_type: 'aggregator',
     role: 'owner',
     is_default: false,
+    is_network_admin_org: false,
     capabilities: ['org.manage'],
     ...over,
   });
@@ -241,14 +273,19 @@ describe('selfAddOrgs', () => {
     expect(selfAddOrgs(me([owned('a')], { own_coordinator_account_id: acct }))).toEqual([]);
   });
 
-  it('offers nothing to the network admin or a coordinator', () => {
-    expect(selfAddOrgs(me([owned('a')], { is_network_admin: true }))).toEqual([]);
+  it('offers nothing to a coordinator', () => {
     expect(selfAddOrgs(me([owned('a')], { kind: 'coordinator' }))).toEqual([]);
   });
 
-  it('offers nothing to an owner of the root', () => {
+  it('offers the network admin, and any owner of the root, only the network admin org', () => {
     const root = owned('root', { org_type: 'network_facilitator' });
+    const nao = owned('nao', { is_network_admin_org: true });
+    const dflt = owned('dflt', { is_default: true });
+    expect(selfAddOrgs(me([owned('a')], { is_network_admin: true }))).toEqual([]);
     expect(selfAddOrgs(me([root, owned('a')]))).toEqual([]);
+    expect(selfAddOrgs(me([root, dflt, owned('a'), nao], { is_network_admin: true }))).toEqual([
+      { id: 'nao', name: 'Org nao' },
+    ]);
   });
 
   it('leaves out the Default organisation, a member organisation and one not managed', () => {
@@ -265,5 +302,30 @@ describe('selfAddOrgs', () => {
     expect(selfAddOrgs(me([owned('a', { capabilities: null })], { capabilities: null }))).toEqual([
       { id: 'a', name: 'Org a' },
     ]);
+  });
+});
+
+describe('networkAdminOrgId', () => {
+  it('finds the network admin org only when the caller manages it', () => {
+    const nao = { id: 'nao', org_type: 'aggregator', is_network_admin_org: true };
+    expect(networkAdminOrgId({ capabilities: null, orgs: [nao] })).toBe('nao');
+    expect(
+      networkAdminOrgId({ capabilities: [], orgs: [{ ...nao, capabilities: ['org.manage'] }] }),
+    ).toBe('nao');
+    expect(
+      networkAdminOrgId({ capabilities: [], orgs: [{ ...nao, capabilities: [] }] }),
+    ).toBeNull();
+    expect(networkAdminOrgId({ capabilities: null, orgs: [] })).toBeNull();
+  });
+});
+
+describe('needsHomeOrgSetup', () => {
+  const root = { id: 'root', org_type: 'network_facilitator' };
+  const home = { id: 'home', org_type: 'aggregator', is_network_admin_org: true };
+
+  it('is true only for a network admin without its team org', () => {
+    expect(needsHomeOrgSetup({ is_network_admin: true, orgs: [root] })).toBe(true);
+    expect(needsHomeOrgSetup({ is_network_admin: true, orgs: [root, home] })).toBe(false);
+    expect(needsHomeOrgSetup({ is_network_admin: false, orgs: [] })).toBe(false);
   });
 });

@@ -30,7 +30,7 @@ import { OrgEditForm } from '@/components/console/OrgEditForm';
 import { KnownAsPicker } from '@/components/console/KnownAsPicker';
 import { OrgMoveDialog } from '@/components/console/OrgMoveDialog';
 import { OwnerAccessRepair } from '@/components/console/OwnerAccessRepair';
-import { can, canViewCoordinators } from '@/lib/capabilities';
+import { can, canViewCoordinators, networkAdminOrgId } from '@/lib/capabilities';
 import { loadOrgSchema } from '@/lib/org-schema.server';
 import {
   OrgHierarchyResponseSchema,
@@ -60,16 +60,21 @@ function orgPageAccess(me: Me, data: OrgData) {
     own,
     aggregatorOrg,
     parent,
-    // The org's users, for its owner; the network admin has no users page.
-    showUsers: own && canViewCoordinators(me),
+    // The org's users, for its owner; the network admin sees only its own team org.
+    showUsers:
+      own && canViewCoordinators(me) && (!me.is_network_admin || org.id === networkAdminOrgId(me)),
     editable: aggregatorOrg && own,
     canRename: me.is_network_admin && can(me.capabilities, 'network.administer'),
     isOwner: owner.id === me.user.id,
     // The API sends `parent` only to the parent's owner, the one who repairs access.
     canRepair: parent !== null && org.status === 'active',
     contactShown: own || (parent !== null && org.status === 'pending'),
-    // The Default org and the root never move; only pending and active orgs can.
-    movable: aggregatorOrg && (org.status === 'pending' || org.status === 'active'),
+    // The Default org, the network admin's home org and the root never move;
+    // only pending and active orgs can.
+    movable:
+      aggregatorOrg &&
+      !org.is_network_admin_org &&
+      (org.status === 'pending' || org.status === 'active'),
   };
 }
 

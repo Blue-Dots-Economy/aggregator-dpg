@@ -215,14 +215,21 @@ export const ERR = {
     status: 403,
     title: 'Organisation not available',
     detail: 'You cannot add yourself to this organisation.',
-    hint: 'POST /v1/user/self/add: the org is Default or not active, or the caller owns the root. See services/registration/owner-self-add.ts.',
+    hint: "POST /v1/user/self/add: the org is Default or not active, or the caller owns the root and the org is not the network admin's home org. See services/registration/owner-self-add.ts.",
+  },
+  HOME_ORG_EXISTS: {
+    code: 'HOME_ORG_EXISTS',
+    status: 409,
+    title: 'Team already set up',
+    detail: 'Your team is already set up. Manage it from My Team.',
+    hint: 'POST /v1/org/home/setup: the network admin home org (slug network-admin) already exists; there is one per network.',
   },
   OWNER_PHONE_REQUIRED: {
     code: 'OWNER_PHONE_REQUIRED',
     status: 400,
     title: 'Phone number needed',
     detail: 'Add a phone number to your contact details before adding yourself to the team.',
-    hint: "POST /v1/user/self/add: the owner's contact has no phone, and a coordinator contact needs one (the OTP login key).",
+    hint: "POST /v1/user/self/add: the owner's contact has no phone and the request sent none; a coordinator contact needs one (the OTP login key).",
   },
   ALREADY_COORDINATOR: {
     code: 'ALREADY_COORDINATOR',

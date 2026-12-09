@@ -22,6 +22,9 @@ vi.mock('next/navigation', () => ({
   notFound: vi.fn(() => {
     throw new Error('NOT_FOUND');
   }),
+  redirect: vi.fn((url: string) => {
+    throw new Error(`REDIRECT:${url}`);
+  }),
 }));
 vi.mock('@/lib/console-api.server', () => ({
   consoleRead: vi.fn(),
@@ -63,6 +66,7 @@ const org = (over: Partial<MeOrg>): MeOrg => ({
   org_type: 'aggregator',
   role: 'owner',
   is_default: false,
+  is_network_admin_org: false,
   capabilities: ['org.manage'],
   ...over,
 });
@@ -99,7 +103,7 @@ describe('console coordinators page — invite button', () => {
     expect(link).toHaveAttribute('href', '/console/invite');
   });
 
-  it('has no users page for the network admin', async () => {
+  it('sends a network admin without its team org to "Set up my team"', async () => {
     vi.mocked(getConsoleActor).mockResolvedValue({
       ok: true,
       me: me({
@@ -108,8 +112,41 @@ describe('console coordinators page — invite button', () => {
         orgs: [org({ org_type: 'network_facilitator', capabilities: ['network.administer'] })],
       }),
     });
-    await expect(renderPage()).rejects.toThrow('NOT_FOUND');
+    await expect(renderPage()).rejects.toThrow('REDIRECT:/console/team/setup');
     expect(consoleRead).not.toHaveBeenCalled();
+  });
+
+  it("lists only the network admin's team org, whatever org the URL asks for", async () => {
+    const NAO = '00000000-0000-4000-8000-0000000000e0';
+    const DEF = '00000000-0000-4000-8000-0000000000d0';
+    vi.mocked(getConsoleActor).mockResolvedValue({
+      ok: true,
+      me: me({
+        is_network_admin: true,
+        capabilities: ['network.administer', 'org.manage'],
+        orgs: [
+          org({
+            id: 'root',
+            org_type: 'network_facilitator',
+            capabilities: ['network.administer'],
+          }),
+          org({ id: DEF, name: 'Default', is_default: true }),
+          org({ id: NAO, name: 'Network Team', is_network_admin_org: true }),
+        ],
+      }),
+    });
+    show(await ConsoleCoordinatorsPage({ searchParams: Promise.resolve({ org_id: DEF }) }));
+    expect(consoleRead).toHaveBeenCalledWith(
+      '/v1/user/search',
+      expect.anything(),
+      expect.objectContaining({ filter: { org_id: NAO } }),
+    );
+    expect(consoleRead).not.toHaveBeenCalledWith(
+      '/v1/user/search',
+      expect.anything(),
+      expect.objectContaining({ filter: expect.objectContaining({ org_id: DEF }) }),
+    );
+    expect(screen.getByRole('link', { name: /console\.nav\.invite/ })).toBeInTheDocument();
   });
 
   it('offers Invite to everyone when access control is off', async () => {
@@ -134,6 +171,7 @@ const orgRow = (id: string, name: string, over: Partial<OrgRow> = {}): OrgRow =>
   org_type: 'aggregator',
   status: 'active',
   is_default: false,
+  is_network_admin_org: false,
   url: null,
   locations: [],
   legal_name: null,
@@ -331,6 +369,28 @@ describe('console coordinators page — adding the owner to My Team', () => {
     vi.mocked(getConsoleActor).mockResolvedValue({ ok: true, me: me({ orgs: [org({})] }) });
     show(await renderPage());
     expect(addMyself()).toBeNull();
+  });
+
+  it('offers it to the network admin for its team even when the deployment turns self-add off', async () => {
+    const NAO = '00000000-0000-4000-8000-0000000000e0';
+    vi.mocked(ownerSelfAddMode).mockResolvedValueOnce('off');
+    vi.mocked(getConsoleActor).mockResolvedValue({
+      ok: true,
+      me: me({
+        is_network_admin: true,
+        capabilities: ['network.administer', 'org.manage'],
+        orgs: [
+          org({
+            id: 'root',
+            org_type: 'network_facilitator',
+            capabilities: ['network.administer'],
+          }),
+          org({ id: NAO, name: 'Network Team', is_network_admin_org: true }),
+        ],
+      }),
+    });
+    show(await renderPage());
+    expect(addMyself()).toBeInTheDocument();
   });
 
   it('does not offer it for the Default organisation alone', async () => {

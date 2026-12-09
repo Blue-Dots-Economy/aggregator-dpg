@@ -247,6 +247,35 @@ describe('InMemoryUserStore CAS, list, search and counts', () => {
     expect(counts.ok && counts.value['org-b']).toEqual({ total: 0, pending: 0 });
   });
 
+  it('hideInactiveIn leaves out inactive accounts in those orgs only, from search and counts', async () => {
+    const store = new UserStoreFake();
+    store.seed([
+      buildCoordinator({ id: 't1', orgSlug: 't1', parentOrgId: 'team', status: 'active' }),
+      buildCoordinator({ id: 't2', orgSlug: 't2', parentOrgId: 'team', status: 'inactive' }),
+      buildCoordinator({ id: 'o1', orgSlug: 'x1', parentOrgId: 'other', status: 'inactive' }),
+    ]);
+    const ids = (r: Awaited<ReturnType<typeof store.search>>) =>
+      r.ok ? r.value.rows.map((x) => x.id).sort((a, b) => a.localeCompare(b)) : [];
+
+    expect(ids(await store.search({ orgIds: null, hideInactiveIn: ['team'] }))).toEqual([
+      'o1',
+      't1',
+    ]);
+    // Without the option nothing is left out.
+    expect(ids(await store.search({ orgIds: null }))).toEqual(['o1', 't1', 't2']);
+    expect(ids(await store.search({ orgIds: null, hideInactiveIn: [] }))).toEqual([
+      'o1',
+      't1',
+      't2',
+    ]);
+
+    const counts = await store.countByOrg(['team', 'other'], ['team']);
+    expect(counts.ok && counts.value['team']).toEqual({ total: 1, pending: 0 });
+    expect(counts.ok && counts.value['other']).toEqual({ total: 1, pending: 0 });
+    const all = await store.countByOrg(['team']);
+    expect(all.ok && all.value['team']).toEqual({ total: 2, pending: 0 });
+  });
+
   it('findByParentOrgId returns the org members', async () => {
     const store = new UserStoreFake();
     store.seed([

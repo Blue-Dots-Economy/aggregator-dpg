@@ -4,8 +4,10 @@
  * "Add myself to My Team" on the owner's team list: an org owner creates their
  * own coordinator account in an organisation they own.
  *
- * The dialog asks for the profile types (at least one) and, for an owner of
- * several organisations, the organisation. It then opens the same consent gate
+ * The dialog asks for the profile types (at least one), for an owner of
+ * several organisations the organisation, and for an owner with no phone on
+ * record (such as a new network admin after a handover) the phone, which a
+ * coordinator account needs; the API saves it as the owner's phone. It then opens the same consent gate
  * as coordinator registration, with the same Terms and Privacy documents and
  * agreement copy, and posts through `POST /api/console/user/self-add`. The
  * API's refusals show in the dialog; on success the page refreshes.
@@ -17,6 +19,7 @@ import { useTranslations } from 'next-intl';
 import { SelfAddRequestSchema } from '@aggregator-dpg/shared-primitives/user-org';
 import { Button } from '../ui/Button';
 import { Label } from '../ui/Label';
+import { PhoneInput } from '../forms/PhoneInput';
 import { SelectField } from '../ui/SelectField';
 import { ConsentGate } from '../consent/ConsentGate';
 import { toConsentDocs } from '../consent/consent-docs';
@@ -26,6 +29,13 @@ import { FieldMessage, useHandFieldErrors } from '../forms/useHandFieldErrors';
 import { addMyself, errorKey, RESPONSE_SHAPE_CODE } from '@/lib/console-client';
 import { stampConsent } from '@/app/(public)/register/registration-shared';
 import { I } from '@/icons';
+
+/** API codes about the phone the dialog asked for; shown under the phone field. */
+const PHONE_ERROR_CODES: ReadonlySet<string> = new Set([
+  'OWNER_PHONE_REQUIRED',
+  'INVALID_PHONE',
+  'PHONE_EXISTS',
+]);
 
 /** An organisation the owner may add themselves to. */
 export interface SelfAddOrg {
@@ -47,6 +57,8 @@ export interface AddMyselfButtonProps {
   domains: readonly SelfAddDomain[];
   /** Coordinator Terms and Privacy; `null` when they could not be loaded. */
   consent: ConsentDocContent | null;
+  /** Ask for the owner's phone: true when the owner has none on record. */
+  askPhone: boolean;
 }
 
 /**
@@ -54,7 +66,12 @@ export interface AddMyselfButtonProps {
  *
  * @param props - The organisations, the profile types and the consent documents.
  */
-export function AddMyselfButton({ orgs, domains, consent }: Readonly<AddMyselfButtonProps>) {
+export function AddMyselfButton({
+  orgs,
+  domains,
+  consent,
+  askPhone,
+}: Readonly<AddMyselfButtonProps>) {
   const t = useTranslations('console');
   const [open, setOpen] = useState(false);
   return (
@@ -72,6 +89,7 @@ export function AddMyselfButton({ orgs, domains, consent }: Readonly<AddMyselfBu
           orgs={orgs}
           domains={domains}
           consent={consent}
+          askPhone={askPhone}
           onClose={() => setOpen(false)}
         />
       ) : null}
@@ -84,6 +102,7 @@ function SelfAddDialog({
   orgs,
   domains,
   consent,
+  askPhone,
   onClose,
 }: Readonly<AddMyselfButtonProps & { onClose: () => void }>) {
   const t = useTranslations('console');
@@ -93,6 +112,7 @@ function SelfAddDialog({
   const onlyOrg = orgs.length === 1 ? orgs[0] : undefined;
   const [orgId, setOrgId] = useState(onlyOrg?.id ?? '');
   const [serves, setServes] = useState<readonly string[]>([]);
+  const [phone, setPhone] = useState<string | undefined>(undefined);
   const [message, setMessage] = useState<string | null>(null);
   const [gateOpen, setGateOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -107,10 +127,12 @@ function SelfAddDialog({
   }, []);
 
   const copy = useFieldErrorCopy();
-  const fe = useHandFieldErrors<'org' | 'serves'>('self-add', {
+  const fe = useHandFieldErrors<'org' | 'serves' | 'phone'>('self-add', {
     org: orgId ? null : { kind: 'required', message: copy.required(t('self_add.org')) },
     serves:
       serves.length > 0 ? null : { kind: 'required', message: copy.required(t('self_add.serves')) },
+    phone:
+      !askPhone || phone ? null : { kind: 'required', message: copy.required(t('self_add.phone')) },
   });
 
   const toggle = (id: string, on: boolean) => {
@@ -141,6 +163,7 @@ function SelfAddDialog({
       // Network order, whatever order the boxes were ticked in.
       serves: domains.filter((d) => serves.includes(d.id)).map((d) => d.id),
       consent: stampConsent({ value: true }),
+      ...(askPhone && phone ? { phone } : {}),
     });
     if (!body.success) {
       setMessage(t('errors.generic'));
@@ -156,6 +179,10 @@ function SelfAddDialog({
     }
     // The account may have been added: reload the page's copy.
     if (r.error.code === RESPONSE_SHAPE_CODE) router.refresh();
+    if (askPhone && PHONE_ERROR_CODES.has(r.error.code ?? '')) {
+      fe.setServerErrors({ phone: t(errorKey(r)) });
+      return;
+    }
     setMessage(t(errorKey(r)));
   }
 
@@ -190,6 +217,24 @@ function SelfAddDialog({
             <FieldMessage id={fe.errorId('org')} message={fe.message('org')} />
           </div>
         )}
+        {askPhone ? (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="self-add-phone">{t('self_add.phone')}</Label>
+            <p className="text-[12.5px] text-ink-500">{t('self_add.phone_hint')}</p>
+            <PhoneInput
+              id="self-add-phone"
+              value={phone}
+              required
+              onChange={(v) => {
+                setPhone(v);
+                setMessage(null);
+                fe.clearServer('phone');
+              }}
+              inputProps={fe.controlProps('phone')}
+            />
+            <FieldMessage id={fe.errorId('phone')} message={fe.message('phone')} />
+          </div>
+        ) : null}
         <fieldset
           {...fe.controlProps('serves')}
           tabIndex={-1}

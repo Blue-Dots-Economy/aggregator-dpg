@@ -1107,7 +1107,10 @@
       "already_coordinator": "You already have a coordinator account.",
       "org_not_eligible": "You can't add yourself to this [[org]].",
       "not_org_owner": "Only the [[org]] owner can add themselves.",
-      "owner_phone_required": "Add a phone number to your account first."
+      "owner_phone_required": "Add a phone number to your account first.",
+      "phone_invalid": "Enter a valid mobile number.",
+      "phone_exists": "This mobile number belongs to another account. Use a different number.",
+      "contact_shared": "Your contact details are also used by another account, so they cannot be changed here."
     },
     "roles": {
       "title": "Roles",
@@ -1265,8 +1268,20 @@
       "org": "[[Org]]",
       "org_placeholder": "Choose one",
       "serves": "Profile types",
+      "phone": "Your mobile number",
+      "phone_hint": "It is saved as your phone and used for your coordinator account.",
       "cancel": "Cancel",
       "submit": "Continue"
+    },
+    "home_setup": {
+      "title": "Set up my team",
+      "subtitle": "Your own [[org]], directly under the network",
+      "intro": "Your team works like any other [[org]]: you invite coordinators into it and see them in My Team. You also get your own coordinator account in it, so you can onboard participants yourself.",
+      "serves": "Profile types you onboard",
+      "serves_hint": "Your own coordinator account serves these.",
+      "submit": "Set up my team",
+      "submitting": "Setting up…",
+      "no_domains": "This network has no profile types yet, so your team can't be set up. Contact support."
     },
     "page_error": {
       "title": "This page couldn't load",
