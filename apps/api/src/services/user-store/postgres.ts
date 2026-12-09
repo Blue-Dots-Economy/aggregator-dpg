@@ -425,6 +425,24 @@ export class PostgresUserStore extends UserStoreBase {
     }
   }
 
+  async namesBySignalstackOrgId(
+    signalstackOrgIds: string[],
+  ): Promise<StoreResult<Record<string, string>>> {
+    if (signalstackOrgIds.length === 0) return { ok: true, value: {} };
+    try {
+      const rows = await getDb()
+        .select({ orgId: users.signalstackOrgId, name: contact.name })
+        .from(users)
+        .innerJoin(contact, eq(contact.id, users.contactId))
+        .where(coordinator(inArray(users.signalstackOrgId, signalstackOrgIds)));
+      const out: Record<string, string> = {};
+      for (const r of rows) if (r.orgId && r.name) out[r.orgId] = r.name;
+      return { ok: true, value: out };
+    } catch (err: unknown) {
+      return this.mapReadError('userStore.namesBySignalstackOrgId', err);
+    }
+  }
+
   // ─── Reads ────────────────────────────────────────────────────────────────
 
   /**

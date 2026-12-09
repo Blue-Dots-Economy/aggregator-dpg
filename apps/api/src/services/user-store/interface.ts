@@ -331,4 +331,13 @@ export abstract class UserStoreBase {
     orgIds: string[],
     hideInactiveIn?: readonly string[],
   ): Promise<StoreResult<Record<string, OrgCoordinatorCounts>>>;
+  /**
+   * Coordinator names by their Signals org id, for the "verified by" line.
+   *
+   * @param signalstackOrgIds - Signals org ids (empty → empty result).
+   * @returns Signals org id → name; ids with no coordinator are left out.
+   */
+  abstract namesBySignalstackOrgId(
+    signalstackOrgIds: string[],
+  ): Promise<StoreResult<Record<string, string>>>;
 }

@@ -525,6 +525,11 @@ export const bulkUploads = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     completedAt: timestamp('completed_at', { withTimezone: true }),
+    // NULL when verification is off for the participant type.
+    verificationConfirmed: boolean('verification_confirmed'),
+    verified: integer('verified').notNull().default(0),
+    notVerifiedMissingFields: integer('not_verified_missing_fields').notNull().default(0),
+    verificationNotRecorded: integer('verification_not_recorded').notNull().default(0),
   },
   (table) => [
     // Watchdog scan for stalled uploads.

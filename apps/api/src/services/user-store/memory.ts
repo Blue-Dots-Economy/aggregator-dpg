@@ -372,6 +372,19 @@ export class InMemoryUserStore extends UserStoreBase {
     return Promise.resolve({ ok: true, value: out });
   }
 
+  namesBySignalstackOrgId(
+    signalstackOrgIds: string[],
+  ): Promise<StoreResult<Record<string, string>>> {
+    const wanted = new Set(signalstackOrgIds);
+    const out: Record<string, string> = {};
+    for (const r of this.byId.values()) {
+      if (r.signalstackOrgId && wanted.has(r.signalstackOrgId) && r.name) {
+        out[r.signalstackOrgId] = r.name;
+      }
+    }
+    return Promise.resolve({ ok: true, value: out });
+  }
+
   // ─── Index maintenance ────────────────────────────────────────────────────
 
   protected indexInsert(row: Coordinator): void {

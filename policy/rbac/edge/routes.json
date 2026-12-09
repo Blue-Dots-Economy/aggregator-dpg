@@ -213,6 +213,13 @@
     },
     {
       "method": "GET",
+      "path": "/v1/participants/:itemId/verification",
+      "access": {
+        "capability": "profiles.verify"
+      }
+    },
+    {
+      "method": "GET",
       "path": "/v1/rbac/permissions",
       "access": {
         "capability": "network.administer"
@@ -453,6 +460,13 @@
           "org.manage",
           "orgs.onboard"
         ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/participants/:itemId/verify",
+      "access": {
+        "capability": "profiles.verify"
       }
     },
     {

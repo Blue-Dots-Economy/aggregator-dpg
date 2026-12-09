@@ -7,6 +7,7 @@
 
 import { z } from 'zod';
 import { storageConfigFields } from '@aggregator-dpg/object-storage/config';
+import { credentialServiceConfigFields } from '@aggregator-dpg/profile-verification/config';
 import { OwnerSelfAddModeSchema } from '@aggregator-dpg/shared-primitives/user-org';
 import { dumpFilesSchema } from './services/object-storage/dump-keys.js';
 import {
@@ -237,6 +238,7 @@ const ConfigSchema = z.object({
    * SIGNALSTACK_BASE_URL is set, so approval can register the aggregator in Signals.
    */
   SIGNALSTACK_ACTING_ORG_ID: z.string().optional(),
+  ...credentialServiceConfigFields,
   // ─── RBAC (docs/rbac/rbac-design-aggregator.md) ─────────────────────────
   /**
    * The one RBAC switch, for the API and its edge (Envoy + OPA in front of it,

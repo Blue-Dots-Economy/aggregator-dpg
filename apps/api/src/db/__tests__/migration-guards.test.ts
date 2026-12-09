@@ -38,6 +38,8 @@ const BOOT_SAFE_AFTER_UPGRADE = [
   '0039_registration_links_voice_bot_key',
   // Adds `user_identities.user_type` and swaps its unique; idempotent.
   '0040_user_identities_user_type',
+  '0041_coordinator_verify_permission',
+  '0042_bulk_upload_verification',
 ];
 
 const journal: JournalEntry[] = [

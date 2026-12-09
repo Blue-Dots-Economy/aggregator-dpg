@@ -685,6 +685,48 @@ export const ERR = {
     detail: 'This role cannot be given to this user in this organisation.',
     hint: 'A role rule refused it; see fields.reason (base_role, not_member, self, account_type, org_type, days_exceed_max). Rules: docs/rbac/rbac-permissions-and-roles.md §4.',
   },
+  DETAILS_CHANGED: {
+    code: 'DETAILS_CHANGED',
+    status: 409,
+    title: 'Details changed',
+    detail: 'This profile changed after you opened it. Review it again before verifying.',
+    hint: 'review_version no longer matches, or Signals refused the record; fields.changed_fields names the fields when Signals knows them.',
+  },
+  NOTHING_TO_CHECK: {
+    code: 'NOTHING_TO_CHECK',
+    status: 409,
+    title: 'Nothing to check',
+    detail: 'This profile is already verified and has no new details to check.',
+    hint: 'Verified profile with an empty fields_to_check_again.',
+  },
+  NOT_VERIFIABLE: {
+    code: 'NOT_VERIFIABLE',
+    status: 409,
+    title: 'Cannot be verified',
+    detail: 'This profile cannot be verified.',
+    hint: 'Draft, paused or retired profile, or verification is off for its domain.',
+  },
+  MISSING_REQUIRED: {
+    code: 'MISSING_REQUIRED',
+    status: 422,
+    title: 'Required details missing',
+    detail: 'Some details required for verification are empty.',
+    hint: 'fields.missing_required lists the empty required fields.',
+  },
+  VERIFICATION_UNAVAILABLE: {
+    code: 'VERIFICATION_UNAVAILABLE',
+    status: 503,
+    title: 'Verification unavailable',
+    detail: "Couldn't verify right now. Please try again.",
+    hint: 'Signing or attaching failed after the retry; see fields.reason and the credential-service logs.',
+  },
+  VERIFICATION_CONFIRMATION_REQUIRED: {
+    code: 'VERIFICATION_CONFIRMATION_REQUIRED',
+    status: 400,
+    title: 'Confirmation required',
+    detail: 'You must confirm that the details in this file have been verified.',
+    hint: 'bulk_upload_confirmation is mandatory for this participant type and verification_confirmed was not true.',
+  },
 } as const satisfies Record<string, ErrorCatalogueEntry>;
 
 export type ErrorCode = keyof typeof ERR;

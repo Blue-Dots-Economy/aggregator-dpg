@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyBaseLogger } from 'fastify';
 import pino from 'pino';
 import {
@@ -9,6 +9,9 @@ import {
 } from '../../organisation-store/index.js';
 import { IdpAdminFake, _setIdpAdmin } from '../../idp-admin/index.js';
 import { approveOrg, grantOwnerAccess } from '../org.js';
+import { CredentialServiceFake } from '@aggregator-dpg/profile-verification/testing';
+import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
+import { _setCredentialService } from '../../credential-service.js';
 
 const log = pino({ level: 'silent' }) as unknown as FastifyBaseLogger;
 const ORG_ID = '33333333-3333-4333-8333-333333333333';
@@ -119,6 +122,41 @@ describe('approveOrg', () => {
     };
     store.approve = async () => ({ ok: true, value: null });
     expect(await approve()).toEqual({ kind: 'not_found' });
+  });
+
+  describe('signing DID', () => {
+    let credentials: CredentialServiceFake;
+
+    beforeEach(() => {
+      credentials = new CredentialServiceFake();
+      _setCredentialService(credentials);
+    });
+
+    afterEach(() => {
+      _setCredentialService(null);
+    });
+
+    it('creates the approved org DID', async () => {
+      seedPending();
+      expect((await approve()).kind).toBe('approved');
+      await vi.waitFor(() => expect(credentials.dids.size).toBe(1));
+      expect([...credentials.dids][0]).toMatch(new RegExp(`:${ORG_ID}$`));
+    });
+
+    it('still approves when the credential service fails', async () => {
+      seedPending();
+      credentials.failNextRegister(
+        new UpstreamError('down', { code: 'CREDENTIAL_SERVICE_UNHEALTHY' }),
+      );
+      expect((await approve()).kind).toBe('approved');
+      expect(credentials.dids.size).toBe(0);
+    });
+
+    it('creates no DID when the approval loses', async () => {
+      seedPending({ status: 'active' });
+      expect((await approve()).kind).toBe('already_decided');
+      expect(credentials.dids.size).toBe(0);
+    });
   });
 });
 
