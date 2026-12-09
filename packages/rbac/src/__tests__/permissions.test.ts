@@ -24,7 +24,7 @@ const index = indexRoles([
     key: 'verifier',
     accountType: 'coordinator',
     assignedBy: 'org.manage',
-    permissions: ['profiles.verify'],
+    permissions: ['profiles.retire'],
   }),
 ]);
 
@@ -46,6 +46,7 @@ const COORD = [
   'campaigns.run',
   'profiles.export',
   'profiles.onboard',
+  'profiles.verify',
   'profiles.view',
   'profiles.view_pii',
 ];
@@ -66,7 +67,7 @@ describe('effectivePermissions', () => {
   it('adds a live additional role held in the organisation', () => {
     const held = [{ roleKey: 'verifier', orgId: 'A', expiresAt: null }];
     expect(effectivePermissions(index, coordinator(held), new Set(['A']), NOW)).toEqual(
-      [...COORD, 'profiles.verify'].sort((a, b) => a.localeCompare(b)),
+      [...COORD, 'profiles.retire'].sort((a, b) => a.localeCompare(b)),
     );
   });
 
@@ -78,7 +79,7 @@ describe('effectivePermissions', () => {
   it('counts a role with an expiry still in the future', () => {
     const held = [{ roleKey: 'verifier', orgId: 'A', expiresAt: NOW + 1 }];
     expect(effectivePermissions(index, coordinator(held), new Set(['A']), NOW)).toContain(
-      'profiles.verify',
+      'profiles.retire',
     );
   });
 

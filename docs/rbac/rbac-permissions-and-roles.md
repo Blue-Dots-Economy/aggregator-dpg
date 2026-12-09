@@ -80,7 +80,7 @@ flowchart LR
 | `profiles.export`        | ✓             | ✓         | -             | -           | -          | ✓           |
 | `profiles.view_pii`      | -             | -         | -             | -           | ✓          | -           |
 | `profiles.onboard`       | ✓             | ✓         | -             | ✓           | -          | -           |
-| `profiles.verify`        | ✓             | -         | ✓             | -           | -          | -           |
+| `profiles.verify`        | ✓             | -         | ✓             | ✓           | -          | -           |
 | `profiles.retire`        | ✓             | ✓         | -             | -           | -          | -           |
 | `profiles.move`          | ✓             | -         | ✓             | -           | -          | -           |
 | `profiles.act_on_behalf` | -             | -         | -             | -           | -          | -           |

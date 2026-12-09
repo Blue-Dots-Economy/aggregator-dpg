@@ -40,6 +40,7 @@ const MATRIX: Record<string, string[]> = {
     'campaigns.run',
     'profiles.export',
     'profiles.onboard',
+    'profiles.verify',
     'profiles.view',
     'profiles.view_pii',
   ],
