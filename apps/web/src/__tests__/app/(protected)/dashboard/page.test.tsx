@@ -170,10 +170,11 @@ vi.mock('@/services/bulk-actions', () => ({
 }));
 
 const mockVerificationScreen = vi.fn();
+const mockVerify = vi.fn();
 vi.mock('@/services/verification.service', () => ({
   verificationService: {
     screen: (...args: unknown[]) => mockVerificationScreen(...args),
-    verify: vi.fn(),
+    verify: (...args: unknown[]) => mockVerify(...args),
   },
 }));
 
@@ -1043,6 +1044,50 @@ describe('<DashboardPageRoot />', () => {
       expect(mockVerificationScreen).toHaveBeenCalledWith('p2');
       await userEvent.click(screen.getByRole('button', { name: 'Close' }));
       expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('tells the coordinator a refused draft must go live first', async () => {
+      mockUseDashboard.mockReturnValue({
+        data: dashboardPageFixture({
+          rollup: { verification: { needs_review: 1, verified: 0 } },
+          items: [
+            rawItem({
+              profile_item_id: 'p2',
+              name: 'Bob Draft',
+              lifecycle_status: 'draft',
+              verification: pendingBlock,
+            }),
+          ],
+        }),
+        isLoading: false,
+        isError: false,
+      });
+      mockVerificationScreen.mockResolvedValue({
+        item_id: 'p2',
+        values: { name: 'Bob Draft' },
+        status: 'pending',
+        required: ['name'],
+        optional: [],
+        missing_required: [],
+        changed_fields: [],
+        fields_to_check_again: [],
+        verified_by: null,
+        verified_by_name: null,
+        verified_at: null,
+        review_version: 'rv-1',
+      });
+      mockVerify.mockRejectedValue(new HttpError(409, 'NOT_VERIFIABLE'));
+      renderPage();
+      await userEvent.click(within(rowOf('Bob Draft')).getByText('Bob Draft'));
+      const dialog = screen.getByRole('dialog', { name: 'Bob Draft' });
+      const verify = within(dialog).getByRole('button', { name: 'Verify' });
+      await waitFor(() => expect(verify).toBeEnabled());
+      await userEvent.click(verify);
+      expect(
+        await within(dialog).findByText(
+          'This profile is still a draft. It can be verified once it is live.',
+        ),
+      ).toBeInTheDocument();
     });
 
     it('opens the popup from a row click but not from its checkbox', async () => {
