@@ -23,6 +23,7 @@ const TEAM_MEMBER_PERMISSIONS: RoleDefinition['permissions'] = [
   'campaigns.run',
   'profiles.export',
   'profiles.view_pii',
+  'profiles.verify',
 ];
 
 /**

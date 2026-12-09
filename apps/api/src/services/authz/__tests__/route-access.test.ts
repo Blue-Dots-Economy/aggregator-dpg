@@ -244,7 +244,6 @@ describe('declared route table', () => {
       'profiles.act_on_behalf',
       'profiles.move',
       'profiles.retire',
-      'profiles.verify',
     ]);
     // Checked inside a handler, not declared on a route — still enforced.
     expect(enforced.has('contact.unmask')).toBe(true);
