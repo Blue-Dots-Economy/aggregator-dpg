@@ -109,6 +109,9 @@ importers:
       '@aggregator-dpg/profile-csv':
         specifier: workspace:*
         version: link:../../packages/profile-csv
+      '@aggregator-dpg/profile-verification':
+        specifier: workspace:*
+        version: link:../../packages/profile-verification
       '@aggregator-dpg/queue':
         specifier: workspace:*
         version: link:../../packages/queue
@@ -721,6 +724,34 @@ importers:
       '@aggregator-dpg/signalstack-writer':
         specifier: workspace:*
         version: link:../signalstack-writer
+    devDependencies:
+      '@aggregator-dpg/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      '@types/node':
+        specifier: ^26.6.3
+        version: 26.6.4
+      '@vitest/coverage-v8':
+        specifier: ^4.1.12
+        version: 4.1.12(vitest@4.1.12)
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@26.6.4)(@vitest/coverage-v8@4.1.12)(jsdom@30.1.2)(vite@7.3.7(@types/node@26.6.4)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/profile-verification:
+    dependencies:
+      '@aggregator-dpg/shared-primitives':
+        specifier: workspace:*
+        version: link:../shared-primitives
+      '@aggregator-dpg/signalstack-writer':
+        specifier: workspace:*
+        version: link:../signalstack-writer
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@aggregator-dpg/tsconfig':
         specifier: workspace:*

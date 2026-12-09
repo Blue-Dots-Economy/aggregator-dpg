@@ -87,6 +87,8 @@ export const AudienceSchema = z.object({
      * `aggregator` audience uses it.
      */
     bulk_upload_attestation: DocSchema.optional(),
+    /** Confirmation that a bulk upload's details were verified. Optional; `aggregator` audience only. */
+    bulk_upload_verification: DocSchema.optional(),
   }),
 });
 
