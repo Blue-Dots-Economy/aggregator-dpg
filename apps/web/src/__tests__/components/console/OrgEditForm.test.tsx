@@ -6,8 +6,8 @@
  * deployment shows. Covers: the owner's form (fixed and schema fields in one
  * patch, clearing a schema field, schema checks before sending, server field
  * errors, the stored GSTIN after save), the "known as" value (shown
- * read-only, never sent), and read-only rendering (the Default org, an org
- * below the viewer's own, a non-owner).
+ * read-only, never sent), and read-only rendering (an org below the viewer's
+ * own, a non-owner).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -39,7 +39,6 @@ const baseOrg: Org = {
   name: 'Acme Org',
   org_type: 'aggregator',
   status: 'active',
-  is_default: false,
   is_network_admin_org: false,
   locations: [
     {
@@ -348,16 +347,8 @@ describe('<OrgEditForm />', () => {
   });
 
   describe('read-only', () => {
-    it('says the Default org is not editable, with no inputs or save button', () => {
-      renderForm({ ...baseOrg, is_default: true }, { canEdit: true });
-      expect(screen.getByText(messages.console.org.read_only)).toBeInTheDocument();
-      expect(screen.queryByRole('textbox')).toBeNull();
-      expect(screen.queryByRole('button', { name: messages.console.org.save })).toBeNull();
-    });
-
     it('shows an org below the viewer read-only, with no note', () => {
       renderForm(baseOrg, { editable: false });
-      expect(screen.queryByText(messages.console.org.read_only)).toBeNull();
       expect(screen.queryByText(messages.console.org.details_owner_only)).toBeNull();
       expect(screen.queryByRole('textbox')).toBeNull();
     });

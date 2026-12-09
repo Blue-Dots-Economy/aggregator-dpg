@@ -779,7 +779,6 @@
       "legal_name": "Legal name",
       "save": "Save",
       "saved": "Saved.",
-      "read_only": "The Default [[org]]'s details can't be edited here.",
       "details_owner_only": "Only the [[org]]'s owner can edit these details.",
       "description": "Description",
       "description_hint": "Plain text, up to 1,000 characters.",

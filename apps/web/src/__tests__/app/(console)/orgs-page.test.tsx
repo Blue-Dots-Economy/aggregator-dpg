@@ -77,7 +77,6 @@ const NETWORK_ADMIN: MeResponse = {
       slug: 'network',
       org_type: 'network_facilitator',
       role: 'owner',
-      is_default: false,
       is_network_admin_org: false,
       capabilities: ['orgs.onboard'],
     },
@@ -134,21 +133,19 @@ describe('console orgs page — hierarchy settings', () => {
     expect(screen.getByTestId('hierarchy-settings')).toHaveTextContent('State');
   });
 
-  it('lists joined, registered and invited organisations in one list, Default not counted', async () => {
+  it('lists joined, registered and invited organisations in one list', async () => {
     vi.mocked(readNetworkOrgs).mockResolvedValueOnce({
       orgs: [
-        { id: 'd', name: 'Default', parent_id: 'root', status: 'active', is_default: true },
         {
           id: 'x',
           name: 'Joined',
           parent_id: 'root',
           status: 'active',
-          is_default: false,
           is_network_admin_org: false,
           known_as: 'state',
         },
-        { id: 'y', name: 'Waiting', parent_id: 'root', status: 'pending', is_default: false },
-        { id: 'z', name: 'Rejected', parent_id: 'root', status: 'inactive', is_default: false },
+        { id: 'y', name: 'Waiting', parent_id: 'root', status: 'pending' },
+        { id: 'z', name: 'Rejected', parent_id: 'root', status: 'inactive' },
       ],
       more: false,
     } as never);
@@ -166,7 +163,7 @@ describe('console orgs page — hierarchy settings', () => {
     render(await ConsoleOrgsPage({ searchParams: Promise.resolve({ status: 'pending' }) }));
     const list = screen.getByTestId('list');
     expect(list).toHaveTextContent(
-      'x:active:state,y:pending:,d:active:,invite:new@org.test:pending:console.sent_on',
+      'x:active:state,y:pending:,invite:new@org.test:pending:console.sent_on',
     );
     expect(JSON.parse(list.dataset.counts ?? '')).toEqual({ all: '3', active: '1', pending: '2' });
     expect(list).toHaveAttribute('data-filter', 'pending');
@@ -189,7 +186,6 @@ describe('console orgs page — owner view', () => {
         slug: 'org-a',
         org_type: 'aggregator',
         role,
-        is_default: false,
         is_network_admin_org: false,
         capabilities: ['org.manage'],
       },

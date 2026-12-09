@@ -188,11 +188,10 @@ async function orgList(
   const format = await getFormatter();
   const joined: MemberRow[] = orgs
     .filter((o) => isListed(o.status))
-    .sort((a, b) => Number(a.is_default) - Number(b.is_default))
     .map((o) => ({
       id: o.id,
       name: o.name,
-      detail: o.is_default || !knownAs ? null : (o.known_as_name ?? o.known_as ?? null),
+      detail: knownAs ? (o.known_as_name ?? o.known_as ?? null) : null,
       status: o.status,
       href: `/console/orgs/${o.id}`,
       cells: [
@@ -207,8 +206,6 @@ async function orgList(
     }));
   const rows = [...joined, ...(await inviteRows(invites, 1, resend))];
   const allInvites = invites !== null && !invites.next_cursor;
-  const defaultIds = new Set(orgs.filter((o) => o.is_default).map((o) => o.id));
-  const counted = rows.filter((r) => !defaultIds.has(r.id));
   let footer: string | null = null;
   if (!complete) footer = t('org.children_more');
   else if (invites?.next_cursor) footer = t('open_invites.more', { count: invites.invites.length });
@@ -216,7 +213,7 @@ async function orgList(
     <MemberList
       kind="orgs"
       rows={rows}
-      counts={memberCounts(counted, {}, complete && allInvites)}
+      counts={memberCounts(rows, {}, complete && allInvites)}
       columns={[t('orgs.col_joined')]}
       footer={footer}
       initialFilter={initialFilter}

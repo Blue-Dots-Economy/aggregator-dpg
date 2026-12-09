@@ -83,7 +83,6 @@ const org = (over: Partial<Org> = {}): Org =>
     name: 'Alpha',
     org_type: 'aggregator',
     status: 'active',
-    is_default: false,
     is_network_admin_org: false,
     url: null,
     locations: [],
@@ -109,7 +108,6 @@ const me = (userId: string, ownOrgId = ORG_ID): MeResponse => ({
       slug: 'alpha',
       org_type: 'aggregator',
       role: 'owner',
-      is_default: false,
       is_network_admin_org: false,
       capabilities: ['org.manage'],
     },
@@ -238,10 +236,10 @@ describe('console org detail — "known as" picker', () => {
     expect(screen.queryByText(/review_heading/)).toBeNull();
   });
 
-  it('shows no child-organisations tile on the Default organisation', async () => {
-    mockPage(org({ is_default: true }));
+  it('shows the child-organisations tile to the owner of any aggregator organisation', async () => {
+    mockPage(org());
     await show();
-    expect(screen.queryByText('console.org.child_count')).toBeNull();
+    expect(screen.getByText('console.org.child_count')).toBeInTheDocument();
   });
 
   it("shows the owner its own org's coordinators", async () => {
@@ -266,13 +264,6 @@ describe('console org detail — "known as" picker', () => {
     });
     await show();
     expect(screen.getByTestId('known-as-picker')).toHaveAttribute('data-parent-values', '[]');
-  });
-
-  it('hides the picker on the Default organisation even with a parent block', async () => {
-    mockPage(org({ is_default: true }), 'parent-owner', { viewerOrgId: 'parent', parent: PARENT });
-    await show();
-    expect(screen.queryByTestId('known-as-picker')).toBeNull();
-    expect(screen.getByTestId('org-edit-form')).toHaveAttribute('data-known-as-picked', 'false');
   });
 });
 
@@ -342,7 +333,6 @@ describe("console org detail — the network admin's team org", () => {
         slug: 'network-admin',
         org_type: 'aggregator',
         role: 'owner',
-        is_default: false,
         is_network_admin_org: true,
         capabilities: ['org.manage'],
       },

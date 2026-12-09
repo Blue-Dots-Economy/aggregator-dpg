@@ -1,8 +1,6 @@
 /**
  * Invites coordinators into an active organisation where the actor holds
  * `org.manage`.
- *
- * The Default org is never offered.
  */
 
 import { getTranslations } from 'next-intl/server';
@@ -33,7 +31,7 @@ export default async function ConsoleInvitePage() {
     limit: 100,
   });
   const orgs = page.orgs
-    .filter((o) => !o.is_default && (!actor.ok || canManageOrg(actor.me, o.id)))
+    .filter((o) => !actor.ok || canManageOrg(actor.me, o.id))
     .map((o) => ({ id: o.id, name: o.name }));
   const coordinatorsHref = actor.ok && canViewCoordinators(actor.me) ? listHref(actor.me) : null;
   return (
