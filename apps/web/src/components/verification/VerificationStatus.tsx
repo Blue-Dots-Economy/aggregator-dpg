@@ -9,20 +9,32 @@ import { fieldLabel } from '../../lib/verification-fields';
 
 export function VerificationStatus({ verification }: Readonly<{ verification: RowVerification }>) {
   const t = useTranslations('dashboard.verify');
-  const verified = verification.status === 'verified';
   const note = rowNote(verification, (key, fields) => t(key, { fields }));
   return (
     <div className="flex flex-col items-start gap-0.5">
-      <span
-        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${
-          verified ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
-        }`}
-      >
-        {verified && <ShieldCheck size={12} />}
-        {verified ? t('status_verified') : t('status_pending')}
-      </span>
+      <VerificationPill status={verification.status} />
       {note && <span className="text-[11.5px] text-ink-500">{note}</span>}
     </div>
+  );
+}
+
+/** The Pending verification or Verified pill. */
+export function VerificationPill({ status }: Readonly<{ status: RowVerification['status'] }>) {
+  const t = useTranslations('dashboard.verify');
+  const verified = status === 'verified';
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${
+        verified ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+      }`}
+    >
+      {verified ? (
+        <ShieldCheck size={12} />
+      ) : (
+        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+      )}
+      {verified ? t('status_verified') : t('status_pending')}
+    </span>
   );
 }
 

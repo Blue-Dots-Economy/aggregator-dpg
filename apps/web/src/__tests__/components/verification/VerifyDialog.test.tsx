@@ -39,7 +39,16 @@ function open(onClose = vi.fn(), blocked: 'draft' | 'not_verifiable' | null = nu
   renderWithProviders(
     <>
       <button type="button">Opener</button>
-      <VerifyDialog itemId="item-1" name="Asha" blocked={blocked} onClose={onClose} />
+      <VerifyDialog
+        itemId="item-1"
+        name="Asha"
+        initials="AS"
+        typeLabel="Seeker"
+        lifecycle="live"
+        rowStatus="pending"
+        blocked={blocked}
+        onClose={onClose}
+      />
     </>,
   );
   return onClose;
@@ -52,7 +61,18 @@ beforeEach(() => {
 
 describe('<VerifyDialog />', () => {
   it('renders nothing without a profile', () => {
-    renderWithProviders(<VerifyDialog itemId={null} name="" blocked={null} onClose={vi.fn()} />);
+    renderWithProviders(
+      <VerifyDialog
+        itemId={null}
+        name=""
+        initials=""
+        typeLabel=""
+        lifecycle={undefined}
+        rowStatus={undefined}
+        blocked={null}
+        onClose={vi.fn()}
+      />,
+    );
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screenCall).not.toHaveBeenCalled();
   });
@@ -67,7 +87,22 @@ describe('<VerifyDialog />', () => {
     fireEvent.click(screen.getByRole('button', { name: 'verify' }));
     expect(await screen.findByText('success')).toBeInTheDocument();
     expect(verifyCall).toHaveBeenCalledWith('item-1', 'rv-1');
-    expect(screen.getByRole('button', { name: 'verify' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'verify' })).toBeNull();
+  });
+
+  it('shows the header, the check hint and Cancel for a pending profile', async () => {
+    screenCall.mockResolvedValue(pending);
+    open();
+    const dialog = screen.getByRole('dialog', { name: 'Asha' });
+    expect(dialog).toHaveTextContent('AS');
+    expect(dialog).toHaveTextContent('item-1');
+    expect(dialog).toHaveTextContent('Seeker');
+    expect(dialog).toHaveTextContent('live');
+    expect(await screen.findByText('check_hint')).toBeInTheDocument();
+    expect(screen.getByText('required')).toBeInTheDocument();
+    expect(screen.getByText('optional')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'cancel' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('status_verified')).toBeNull();
   });
 
   it('marks missing, changed and new fields and blocks Verify while one is missing', async () => {
@@ -78,12 +113,14 @@ describe('<VerifyDialog />', () => {
       fields_to_check_again: ['skills'],
     });
     open();
-    expect(await screen.findByText('missing:Email')).toBeInTheDocument();
-    expect(screen.getByText('changed:Phone')).toBeInTheDocument();
-    expect(screen.getByText('new_detail:Skills')).toBeInTheDocument();
-    expect(screen.getByText('empty')).toBeInTheDocument();
-    expect(screen.getAllByText('check')).toHaveLength(2);
+    expect(await screen.findByText('cannot_verify_missing:Email')).toBeInTheDocument();
+    expect(screen.getByText('row_changed:Phone')).toBeInTheDocument();
+    expect(screen.getByText('row_new_detail:Skills')).toBeInTheDocument();
+    expect(screen.getByText('not_added')).toBeInTheDocument();
+    expect(screen.getByText('tag_changed')).toBeInTheDocument();
+    expect(screen.getByText('tag_new')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'verify' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'cancel' })).toBeNull();
   });
 
   it('shows who verified and allows a new detail to be checked', async () => {
@@ -97,13 +134,17 @@ describe('<VerifyDialog />', () => {
     open();
     expect(await screen.findByText(/^verified_by:Sahayak Trust\|/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'verify' })).toBeEnabled();
+    expect(screen.getAllByLabelText('status_verified')).toHaveLength(2);
   });
 
-  it('names the organisation generically when the name is unknown, and blocks a re-verify', async () => {
+  it('says nothing is new on a verified profile and offers only Close', async () => {
     screenCall.mockResolvedValue({ ...pending, status: 'verified', verified_at: null });
     open();
-    expect(await screen.findByText('verified_by:your_organisation|')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'verify' })).toBeDisabled();
+    expect(
+      await screen.findByText('nothing_new:verified_by:your_organisation|'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'verify' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'close' })).toHaveLength(2);
   });
 
   it('blocks Verify when the profile cannot be signed', async () => {
