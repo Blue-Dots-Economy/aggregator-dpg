@@ -527,6 +527,9 @@ services:
       SIGNALS_SEARCH_URL: http://signals-search-api:3100
       MATCH_SCORE_PROVIDER: signals_search
       SIGNALS_SEARCH_ENDPOINT: http://signals-search-api:3100
+      VERIFICATION_HASH_KEY: ${VERIFICATION_HASH_KEY:-}
+      VERIFICATION_DID_HOST: ${VERIFICATION_DID_HOST:-}
+      VERIFICATION_DID_FETCH_BASE_URL: ${VERIFICATION_DID_FETCH_BASE_URL:-}
     ports:
       - "2742:2742"
     depends_on:
