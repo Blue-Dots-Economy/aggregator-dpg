@@ -10,6 +10,7 @@
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { VerificationScreenSchema } from '@aggregator-dpg/shared-primitives/profile-verification';
 import {
   reviewVersion,
   verifyProfile,
@@ -39,21 +40,6 @@ const VERIFY_RETRY: RetryPolicy = {
 
 const ParamsSchema = z.object({
   itemId: z.string().min(1).max(128).describe('Signals profile item id.'),
-});
-
-const VerificationScreenSchema = z.object({
-  item_id: z.string(),
-  values: z.record(z.string(), z.unknown()),
-  status: z.enum(['pending', 'verified', 'not_applicable']),
-  required: z.array(z.string()),
-  optional: z.array(z.string()),
-  missing_required: z.array(z.string()),
-  changed_fields: z.array(z.string()),
-  fields_to_check_again: z.array(z.string()),
-  verified_by: z.string().nullable(),
-  verified_by_name: z.string().nullable(),
-  verified_at: z.string().nullable(),
-  review_version: z.string().nullable(),
 });
 
 const VerifyBodySchema = z.object({
