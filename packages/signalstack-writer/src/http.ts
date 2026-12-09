@@ -28,6 +28,8 @@ import {
   SignalStackWriterBase,
   type SignalStackTokenProviderBase,
   type SignalStackAggregator,
+  type SignalStackAttachVerificationInput,
+  type SignalStackAttachVerificationResult,
   type SignalStackDashboardExport,
   type SignalStackDashboardExportQuery,
   type SignalStackDashboardPage,
@@ -41,6 +43,8 @@ import {
   type SignalStackUpsertAggregatorInput,
 } from './interface.js';
 import {
+  AttachVerificationErrorSchema,
+  AttachVerificationResponseSchema,
   DashboardResponseSchema,
   DecryptProfilesResponseSchema,
   ChosenItemSchema,
@@ -516,6 +520,7 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
     if (query.lifecycle && query.lifecycle.length > 0)
       params.set('lifecycle', query.lifecycle.join(','));
     if (query.refresh) params.set('refresh', 'true');
+    if (query.verification) params.set('verification', query.verification);
     const qs = params.toString();
     const url = `${this.baseUrl}/api/v1/aggregator/dashboard${qs ? `?${qs}` : ''}`;
 
@@ -662,6 +667,7 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
           item_ids: query.itemIds,
           ...(query.fields !== undefined ? { fields: query.fields } : {}),
           ...(query.contact !== undefined ? { contact: query.contact } : {}),
+          ...(query.verification ? { verification: true } : {}),
         }),
       });
 
@@ -686,6 +692,66 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       return ok(parsed.data);
     } catch (e) {
       return err(this.transportError('decrypt', e));
+    }
+  }
+
+  override async attachVerification(
+    input: SignalStackAttachVerificationInput,
+  ): Promise<Result<SignalStackAttachVerificationResult, BaseError>> {
+    if (!input?.actingOrgId || !input.itemId) {
+      return err(
+        new ValidationError('actingOrgId and itemId are required for verification attach', {
+          code: 'SIGNALSTACK_INPUT_INVALID',
+        }),
+      );
+    }
+
+    const url = `${this.baseUrl}/api/v1/aggregator/item/verification/attach`;
+    const headersResult = await this.buildHeaders();
+    if (!headersResult.success) return err(headersResult.error);
+    const headers = {
+      ...headersResult.value,
+      'x-acting-org-id': input.actingOrgId,
+      ...(input.requestId ? { 'x-request-id': input.requestId } : {}),
+    };
+
+    try {
+      const res = await this.requestWithRetry(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          item_id: input.itemId,
+          source: input.source,
+          upload_id: input.uploadId,
+          signed_record: input.signedRecord,
+        }),
+      });
+
+      if (!res.ok) {
+        const refusal = AttachVerificationErrorSchema.safeParse(
+          parseJsonObject(await safeReadText(res)),
+        );
+        const upstreamCode = refusal.success ? refusal.data.error : null;
+        const changedFields = refusal.success ? refusal.data.changed_fields : undefined;
+        return err(
+          new UpstreamError(`signalstack verification attach returned ${res.status}`, {
+            code: this.codeForStatus(res.status),
+            details: {
+              status: res.status,
+              ...(upstreamCode ? { upstreamCode } : {}),
+              ...(changedFields ? { changedFields } : {}),
+            },
+          }),
+        );
+      }
+
+      const json = await readJsonBody(res, 'signalstack verification attach');
+      if (!json.success) return json;
+      const parsed = AttachVerificationResponseSchema.safeParse(json.value);
+      if (!parsed.success) return err(badResponseError('verification attach', parsed.error));
+      return ok(parsed.data);
+    } catch (e) {
+      return err(this.transportError('verification attach', e));
     }
   }
 
