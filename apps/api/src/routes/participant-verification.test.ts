@@ -117,7 +117,7 @@ describe('participant verification routes', () => {
   afterEach(async () => {
     await app?.close();
     _setSignalStackWriter(null);
-    _setCredentialService(null);
+    _setCredentialService(undefined);
     _setUserStore(null);
     _setOrganisationStore(null);
     _setIdpAdmin(null);
@@ -261,6 +261,37 @@ describe('participant verification routes', () => {
       expect(errorOf(res)).toMatchObject({
         code: 'VERIFICATION_UNAVAILABLE',
         fields: { reason: 'signing_failed' },
+      });
+    });
+
+    it('403 FORBIDDEN when Signals refuses the acting organisation type', async () => {
+      const state = buildProfileVerification();
+      seedProfile(state);
+      writer.failNextAttach(
+        new UpstreamError('403', {
+          code: 'SIGNALSTACK_FORBIDDEN',
+          details: { upstreamCode: 'ACTING_ORG_TYPE_NOT_ALLOWED' },
+        }),
+      );
+      const res = await verify(reviewVersion(ITEM, state));
+      expect(res.statusCode).toBe(403);
+      expect(errorOf(res).code).toBe('FORBIDDEN');
+    });
+
+    it('503 with a non-retryable reason when Signals rejects the signature', async () => {
+      const state = buildProfileVerification();
+      seedProfile(state);
+      writer.failNextAttach(
+        new UpstreamError('422', {
+          code: 'SIGNALSTACK_UNPROCESSABLE',
+          details: { upstreamCode: 'INVALID_SIGNATURE' },
+        }),
+      );
+      const res = await verify(reviewVersion(ITEM, state));
+      expect(res.statusCode).toBe(503);
+      expect(errorOf(res)).toMatchObject({
+        code: 'VERIFICATION_UNAVAILABLE',
+        fields: { reason: 'attach_rejected' },
       });
     });
 

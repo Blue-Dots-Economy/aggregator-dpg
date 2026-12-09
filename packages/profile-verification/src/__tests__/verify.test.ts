@@ -160,7 +160,11 @@ describe('verifyProfile', () => {
       ['VERIFICATION_NOT_ENABLED', 'not_verifiable'],
       ['NOTHING_TO_CHECK', 'nothing_to_check'],
       ['ITEM_NOT_FOUND_OR_FORBIDDEN', 'not_found'],
-      ['INVALID_SIGNATURE', 'attach_failed'],
+      ['ACTING_ORG_TYPE_NOT_ALLOWED', 'forbidden'],
+      ['INVALID_SIGNATURE', 'attach_rejected'],
+      ['UNKNOWN_ISSUER', 'attach_rejected'],
+      ['UNTRUSTED_ISSUER', 'attach_rejected'],
+      ['INVALID_RECORD', 'attach_rejected'],
     ] as const;
     for (const [code, kind] of cases) {
       const { deps, signals } = setup();
@@ -183,6 +187,28 @@ describe('verifyProfile', () => {
       }),
     );
     expect((await verifyProfile(deps, INPUT)).kind).toBe('verified');
+  });
+
+  it('does not retry an attach that Signals refused', async () => {
+    const { deps, signals } = setup();
+    signals.failNextAttach(
+      new UpstreamError('422', {
+        code: 'SIGNALSTACK_UNPROCESSABLE',
+        details: { upstreamCode: 'INVALID_SIGNATURE' },
+      }),
+    );
+    const outcome = await verifyProfile(deps, INPUT);
+    expect(outcome).toMatchObject({ kind: 'attach_rejected', upstreamCode: 'INVALID_SIGNATURE' });
+    expect(signals.attached).toHaveLength(0);
+  });
+
+  it('reports attach_failed when a transient failure outlasts the retries', async () => {
+    const { deps, signals } = setup();
+    const down = () => new UpstreamError('503', { code: 'SIGNALSTACK_SERVER_ERROR' });
+    signals.failNextAttach(down());
+    signals.failNextAttach(down());
+    signals.failNextAttach(down());
+    expect((await verifyProfile(deps, INPUT)).kind).toBe('attach_failed');
   });
 
   it('reports a failed lookup', async () => {
