@@ -29,7 +29,6 @@ interface ManageScopeSource {
   orgs: ReadonlyArray<{
     id: string;
     org_type: string;
-    is_default?: boolean | undefined;
     is_network_admin_org?: boolean | undefined;
     capabilities?: readonly string[] | null | undefined;
   }>;
@@ -54,20 +53,19 @@ export function canManageOrg(me: ManageScopeSource, orgId: string): boolean {
 
 /**
  * Whether the caller can invite coordinators anywhere: it manages an
- * aggregator organisation that takes coordinator invites (any but the Default
- * org; the network admin org included).
+ * aggregator organisation (the network admin org included).
  *
  * @param me - The caller's `read/me` answer.
  * @returns True when the console should offer inviting.
  */
 export function canInvite(me: ManageScopeSource): boolean {
   if (me.capabilities == null) return true;
-  return me.orgs.some((o) => !o.is_default && canManageOrg(me, o.id));
+  return me.orgs.some((o) => canManageOrg(me, o.id));
 }
 
 /**
  * Whether an organisation the caller owns can take organisation invites from it: the network,
- * or a non-Default aggregator organisation, where the caller holds `orgs.onboard`.
+ * or an aggregator organisation, where the caller holds `orgs.onboard`.
  *
  * @param me - The caller's `read/me` answer.
  * @param org - One of the caller's organisations.
@@ -77,8 +75,7 @@ export function canOnboardOrgsUnder(
   me: Pick<ManageScopeSource, 'capabilities'>,
   org: ManageScopeSource['orgs'][number],
 ): boolean {
-  const takesInvites =
-    org.org_type === 'network_facilitator' || (org.org_type === 'aggregator' && !org.is_default);
+  const takesInvites = org.org_type === 'network_facilitator' || org.org_type === 'aggregator';
   if (!takesInvites) return false;
   return me.capabilities == null || (org.capabilities?.includes('orgs.onboard') ?? false);
 }
@@ -122,7 +119,7 @@ export function networkAdminOrgId(me: ManageScopeSource): string | null {
 }
 
 /**
- * The organisation shown as the caller's profile: the one non-Default
+ * The organisation shown as the caller's profile: the one aggregator
  * organisation an owner owns. `null` for the network admin, or an owner of several.
  *
  * @param me - The caller's `read/me` answer.
@@ -132,7 +129,7 @@ export function ownProfileOrgId(
   me: ManageScopeSource & { is_network_admin: boolean },
 ): string | null {
   if (me.is_network_admin) return null;
-  const owned = me.orgs.filter((o) => o.org_type === 'aggregator' && !o.is_default);
+  const owned = me.orgs.filter((o) => o.org_type === 'aggregator');
   return owned.length === 1 ? (owned[0]?.id ?? null) : null;
 }
 
@@ -149,7 +146,7 @@ const COORDINATORS_LIST_HREF = '/console/coordinators';
  */
 export function coordinatorsHref(me: ManageScopeSource & { is_network_admin: boolean }): string {
   if (me.is_network_admin) return COORDINATORS_LIST_HREF;
-  const owned = me.orgs.filter((o) => o.org_type === 'aggregator' && !o.is_default);
+  const owned = me.orgs.filter((o) => o.org_type === 'aggregator');
   return owned.length === 1 ? CONSOLE_HOME_HREF : COORDINATORS_LIST_HREF;
 }
 
@@ -163,7 +160,7 @@ interface SelfAddSource extends ManageScopeSource {
 
 /**
  * The organisations an owner may add their own coordinator account to: those
- * they own and manage, aggregator organisations other than Default. The
+ * they own and manage, aggregator organisations. The
  * network admin (the root's owner) is offered only the network admin org.
  * Empty for a coordinator and an owner who already has a coordinator account.
  * Mirrors the API's self-add checks.
@@ -181,7 +178,6 @@ export function selfAddOrgs(me: SelfAddSource): Array<{ id: string; name: string
       (o) =>
         o.role === 'owner' &&
         o.org_type === 'aggregator' &&
-        !o.is_default &&
         (!ownsRoot || o.is_network_admin_org === true) &&
         canManageOrg(me, o.id),
     )
