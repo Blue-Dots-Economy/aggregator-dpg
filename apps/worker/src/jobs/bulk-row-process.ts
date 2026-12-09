@@ -726,7 +726,7 @@ async function verifyRow(
         outcome: outcome.kind,
         upstream_code: outcome.upstreamCode,
       });
-      return notRecorded('Signals did not accept the verification');
+      return notRecorded('the profile could not be marked verified');
     case 'lookup_failed':
     case 'signing_failed':
     case 'attach_failed':
