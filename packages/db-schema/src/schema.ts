@@ -325,6 +325,9 @@ export const users = pgTable(
     // Target of the composite FK from `user_identities (user_id, user_type)`.
     unique('users_id_type_unique').on(table.id, table.userType),
     index('users_org_idx').on(table.orgId),
+    index('users_signalstack_org_id_idx')
+      .on(table.signalstackOrgId)
+      .where(sql`${table.signalstackOrgId} IS NOT NULL`),
     index('users_invite_idx')
       .on(table.inviteId)
       .where(sql`invite_id IS NOT NULL`),

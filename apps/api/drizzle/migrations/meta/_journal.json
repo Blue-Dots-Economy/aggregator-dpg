@@ -302,6 +302,13 @@
       "when": 1792700000000,
       "tag": "0042_bulk_upload_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1792800000000,
+      "tag": "0043_users_signalstack_org_id_idx",
+      "breakpoints": true
     }
   ]
 }
