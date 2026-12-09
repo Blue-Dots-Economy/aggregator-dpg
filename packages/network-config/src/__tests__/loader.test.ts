@@ -2,9 +2,35 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { FileNetworkConfigLoader } from '../loader.js';
-import { AggregatorConfigSchema, DEFAULT_ORGANISATION } from '../interface.js';
+import {
+  FileNetworkConfigLoader as RealFileNetworkConfigLoader,
+  type FileNetworkConfigLoaderOptions,
+} from '../loader.js';
+import {
+  AggregatorConfigSchema,
+  DEFAULT_ORGANISATION,
+  domainVerification,
+  verificationEnabledAnywhere,
+} from '../interface.js';
 import { URL_PATTERN } from '../uri-fields.js';
+
+/** The loader with `config.json` answered 404, for tests whose stub serves network.json for every URL. */
+class FileNetworkConfigLoader extends RealFileNetworkConfigLoader {
+  constructor(opts: FileNetworkConfigLoaderOptions) {
+    const inner = opts.fetchImpl;
+    super({
+      ...opts,
+      ...(inner
+        ? {
+            fetchImpl: async (url, init) =>
+              String(url).endsWith('/config.json')
+                ? new Response('not found', { status: 404 })
+                : inner(url, init),
+          }
+        : {}),
+    });
+  }
+}
 
 const BLUE_DOT_YAML = `
 aggregator:
@@ -1085,9 +1111,11 @@ describe('FileNetworkConfigLoader — default global fetch', () => {
   });
 
   it('falls back to the global fetch when no fetchImpl override is supplied', async () => {
-    const fetchSpy = vi
-      .fn()
-      .mockResolvedValue(new Response(JSON.stringify(BLUE_DOT_NETWORK), { status: 200 }));
+    const fetchSpy = vi.fn(async (url: string) =>
+      url.endsWith('/config.json')
+        ? new Response('not found', { status: 404 })
+        : new Response(JSON.stringify(BLUE_DOT_NETWORK), { status: 200 }),
+    );
     vi.stubGlobal('fetch', fetchSpy);
     // No `fetchImpl` supplied — the loader must use the stubbed global fetch.
     const loader = new FileNetworkConfigLoader({ configPath });
@@ -1556,5 +1584,139 @@ describe('FileNetworkConfigLoader — network.json shape checks', () => {
     expect(result.value.network.domains[0]?.['owner']).toBe('ops');
     expect(result.value.domains['seeker']?.statusRules).toEqual([{ status: 'new', when }]);
     expect(result.value.warnings).toBeUndefined();
+  });
+});
+
+describe('FileNetworkConfigLoader config.json', () => {
+  let tmpDir: string;
+  let configPath: string;
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agg-feat-'));
+    configPath = path.join(tmpDir, 'aggregator.config.yaml');
+    await fs.writeFile(configPath, BLUE_DOT_YAML, 'utf8');
+  });
+
+  afterEach(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  const serve =
+    (config: () => Response): typeof fetch =>
+    async (url) =>
+      String(url) === 'https://example.invalid/blue_dot/config.json'
+        ? config()
+        : new Response(JSON.stringify(BLUE_DOT_NETWORK), { status: 200 });
+
+  it('reads the verification block from the config.json beside network.json', async () => {
+    const loader = new RealFileNetworkConfigLoader({
+      configPath,
+      fetchImpl: serve(
+        () =>
+          new Response(
+            JSON.stringify({
+              domains: {
+                seeker: {
+                  verification: {
+                    enabled: true,
+                    bulk_upload_confirmation: 'optional',
+                    fields: { required: ['name'], optional: [] },
+                  },
+                },
+              },
+            }),
+            { status: 200 },
+          ),
+      ),
+    });
+    const result = await loader.load();
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(domainVerification(result.value, 'seeker')).toEqual({
+      enabled: true,
+      level: 'verification',
+      bulk_upload_confirmation: 'optional',
+      fields: { required: ['name'], optional: [] },
+    });
+    expect(domainVerification(result.value, 'provider').enabled).toBe(false);
+    expect(verificationEnabledAnywhere(result.value)).toBe(true);
+  });
+
+  it('turns every feature off when config.json does not exist', async () => {
+    const loader = new RealFileNetworkConfigLoader({
+      configPath,
+      fetchImpl: serve(() => new Response('not found', { status: 404 })),
+    });
+    const result = await loader.load();
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.value.features).toBeUndefined();
+    expect(verificationEnabledAnywhere(result.value)).toBe(false);
+  });
+
+  it('refuses level "vc"', async () => {
+    const loader = new RealFileNetworkConfigLoader({
+      configPath,
+      fetchImpl: serve(
+        () =>
+          new Response(
+            JSON.stringify({
+              domains: { seeker: { verification: { enabled: true, level: 'vc' } } },
+            }),
+            { status: 200 },
+          ),
+      ),
+    });
+    const result = await loader.load();
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.code).toBe('FEATURE_CONFIG_INVALID');
+  });
+
+  it('refuses a malformed bulk_upload_confirmation', async () => {
+    const loader = new RealFileNetworkConfigLoader({
+      configPath,
+      fetchImpl: serve(
+        () =>
+          new Response(
+            JSON.stringify({
+              domains: { seeker: { verification: { bulk_upload_confirmation: 'sometimes' } } },
+            }),
+            { status: 200 },
+          ),
+      ),
+    });
+    const result = await loader.load();
+    expect(result.success).toBe(false);
+  });
+
+  it('falls back to the cached config.json when the fetch fails', async () => {
+    const cacheDir = path.join(tmpDir, 'cache');
+    const body = JSON.stringify({ domains: { seeker: { verification: { enabled: true } } } });
+    const first = new RealFileNetworkConfigLoader({
+      configPath,
+      cacheDir,
+      fetchImpl: serve(() => new Response(body, { status: 200 })),
+    });
+    expect((await first.load()).success).toBe(true);
+
+    const second = new RealFileNetworkConfigLoader({
+      configPath,
+      cacheDir,
+      fetchImpl: serve(() => new Response('down', { status: 503 })),
+    });
+    const result = await second.load();
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(domainVerification(result.value, 'seeker').enabled).toBe(true);
+  });
+
+  it('fails when config.json is unreachable and nothing is cached', async () => {
+    const loader = new RealFileNetworkConfigLoader({
+      configPath,
+      fetchImpl: serve(() => new Response('down', { status: 503 })),
+    });
+    const result = await loader.load();
+    expect(result.success).toBe(false);
   });
 });

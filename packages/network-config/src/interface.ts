@@ -628,6 +628,58 @@ export const SignalstackNetworkSchema = z
   .loose();
 export type SignalstackNetwork = z.infer<typeof SignalstackNetworkSchema>;
 
+/** One domain's `verification` block from `config.json`; the field lists are read by Signals only. */
+export const DomainVerificationSchema = z.object({
+  enabled: z.boolean().default(false),
+  level: z
+    .literal('verification', { error: 'level "vc" is not supported' })
+    .default('verification'),
+  bulk_upload_confirmation: z.enum(['mandatory', 'optional']).default('mandatory'),
+  fields: z.unknown().optional(),
+});
+export type DomainVerification = z.infer<typeof DomainVerificationSchema>;
+
+/** The `config.json` beside `network.json`. A domain not listed has every feature off. */
+export const NetworkFeatureConfigSchema = z.object({
+  domains: z.record(
+    z.string(),
+    z.object({ verification: DomainVerificationSchema.optional() }).loose(),
+  ),
+});
+export type NetworkFeatureConfig = z.infer<typeof NetworkFeatureConfigSchema>;
+
+/**
+ * Returns a domain's verification settings, off when not configured.
+ *
+ * @param config - The resolved config.
+ * @param domainId - The domain id, e.g. `seeker`.
+ */
+export function domainVerification(
+  config: Pick<ResolvedNetworkConfig, 'features'>,
+  domainId: string,
+): DomainVerification {
+  return (
+    config.features?.domains[domainId]?.verification ?? {
+      enabled: false,
+      level: 'verification',
+      bulk_upload_confirmation: 'mandatory',
+    }
+  );
+}
+
+/**
+ * Returns whether verification is on for any domain.
+ *
+ * @param config - The resolved config.
+ */
+export function verificationEnabledAnywhere(
+  config: Pick<ResolvedNetworkConfig, 'features'>,
+): boolean {
+  return Object.values(config.features?.domains ?? {}).some(
+    (d) => d.verification?.enabled === true,
+  );
+}
+
 // ─── Resolved config (what callers read) ─────────────────────────────────────
 
 /**
@@ -686,6 +738,8 @@ export interface ResolvedNetworkConfig {
    * The web app then uses its on-disk participant `consent.json`.
    */
   participantConsent?: ParticipantConsentDoc;
+  /** The `config.json` beside `network.json`. Undefined when there is none: every feature is off. */
+  features?: NetworkFeatureConfig;
   /**
    * Parts of `network.json` the loader dropped as malformed.
    *
@@ -722,6 +776,7 @@ export type NetworkConfigError =
   | { code: 'CONFIG_PARSE_FAILED'; message: string; cause?: Error }
   | { code: 'NETWORK_FETCH_FAILED'; message: string; cause?: Error }
   | { code: 'NETWORK_PARSE_FAILED'; message: string; cause?: Error }
+  | { code: 'FEATURE_CONFIG_INVALID'; message: string }
   | { code: 'DOMAIN_RESOLUTION_FAILED'; message: string };
 
 /**
