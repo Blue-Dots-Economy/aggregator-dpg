@@ -156,6 +156,20 @@ describe('HttpSignalStackWriter verification', () => {
     if (result.success) return;
     expect(result.error.code).toBe('SIGNALSTACK_TRANSPORT_FAILED');
   });
+
+  it('makes one attach call even when the writer retries other calls', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response('{}', { status: 503 }));
+    const writer = new HttpSignalStackWriter({
+      baseUrl: 'http://signals.test',
+      apiKey: 'k',
+      fetchImpl,
+      maxRetries: 2,
+      retryBaseMs: 1,
+    });
+    const result = await writer.attachVerification(attachInput);
+    expect(result.success).toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('SignalStackWriterFake verification', () => {
