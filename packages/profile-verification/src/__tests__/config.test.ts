@@ -1,6 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { z } from 'zod';
-import { createCredentialService, credentialServiceConfigFields } from '../config.js';
+import {
+  createCredentialService,
+  createCredentialServiceHolder,
+  credentialServiceConfigFields,
+} from '../config.js';
+import { CredentialServiceFake } from '../testing.js';
 import { SunbirdRcCredentialService } from '../sunbird-rc.js';
 
 const parse = (env: Record<string, string>) => z.object(credentialServiceConfigFields).parse(env);
@@ -30,5 +35,59 @@ describe('createCredentialService', () => {
   it('refuses a provider other than sunbird-rc and a DID host with a path', () => {
     expect(() => parse({ CREDENTIAL_SERVICE: 'ooru' })).toThrow();
     expect(() => parse({ SUNBIRD_RC_DID_HOST: 'host/path' })).toThrow();
+  });
+});
+
+describe('createCredentialServiceHolder', () => {
+  const configured = () =>
+    parse({
+      CREDENTIAL_SERVICE: 'sunbird-rc',
+      SUNBIRD_RC_URL: 'http://identity:3332',
+      SUNBIRD_RC_DID_HOST: 'localhost:3332',
+    });
+
+  it('is null when nothing is configured', () => {
+    expect(createCredentialServiceHolder(parse({}), { error: vi.fn() }).get()).toBeNull();
+  });
+
+  it('builds the service from the settings on first use and keeps it', () => {
+    const holder = createCredentialServiceHolder(configured(), { error: vi.fn() });
+    const first = holder.get();
+    expect(first).toBeInstanceOf(SunbirdRcCredentialService);
+    expect(holder.get()).toBe(first);
+  });
+
+  it('logs and returns null, not a crash, when the settings are incomplete', () => {
+    const error = vi.fn();
+    const holder = createCredentialServiceHolder(parse({ CREDENTIAL_SERVICE: 'sunbird-rc' }), {
+      error,
+    });
+    expect(holder.get()).toBeNull();
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'CREDENTIAL_SERVICE_CONFIG_MISSING' }),
+    );
+  });
+
+  it('refuses to boot with verification on and no service configured', () => {
+    const holder = createCredentialServiceHolder(parse({}), { error: vi.fn() });
+    expect(() => holder.assertConfig(true)).toThrow(/required when verification is on/);
+    expect(() => holder.assertConfig(false)).not.toThrow();
+  });
+
+  it('keeps the service the boot check built', () => {
+    const holder = createCredentialServiceHolder(configured(), { error: vi.fn() });
+    holder.assertConfig(true);
+    expect(holder.get()).toBeInstanceOf(SunbirdRcCredentialService);
+  });
+
+  it('takes an injected service, and builds again after a reset', () => {
+    const holder = createCredentialServiceHolder(configured(), { error: vi.fn() });
+    const fake = new CredentialServiceFake();
+    holder.set(fake);
+    expect(holder.get()).toBe(fake);
+    holder.set(null);
+    expect(holder.get()).toBeNull();
+    holder.set(undefined);
+    expect(holder.get()).toBeInstanceOf(SunbirdRcCredentialService);
   });
 });
