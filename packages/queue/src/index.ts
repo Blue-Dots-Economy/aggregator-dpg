@@ -60,6 +60,8 @@ export interface BulkRowProcessJob {
   participantType: string;
   /** Parsed payload after CSV → object conversion. */
   payload: Record<string, unknown>;
+  /** The uploader confirmed the rows were checked; absent on jobs queued before verification existed. */
+  verificationConfirmed?: boolean;
 }
 
 export interface BulkFinaliseJob {
@@ -173,4 +175,5 @@ export {
   bulkRowCommitScript,
   type BulkRowCommitResult,
   type BulkRowOutcome,
+  type BulkRowVerification,
 } from './lua-loader.js';
