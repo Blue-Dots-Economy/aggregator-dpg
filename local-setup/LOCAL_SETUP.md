@@ -558,14 +558,23 @@ docker compose --profile verification up -d
 
 - The `identity` database is created only on a fresh Postgres volume. On an existing volume, create it once: `docker compose exec postgres psql -U dpg -c 'CREATE DATABASE identity'`.
 - The identity image is amd64-only, so on Apple silicon it runs under emulation and starts slowly.
-- Dev-mode Vault keeps keys in memory. After Vault restarts, every organisation's signing identity is gone; create them again (approve the org again, or run the Sunbird RC create-dids script).
+- Dev-mode Vault keeps keys in memory, but the `identity` database keeps every signing identity, so after Vault restarts (a Docker restart included) every identity is left without its key and all signing fails. Reset the identity database, then run the create-dids script in adhoc-scripts:
 
-Set these in `.env` for the containers, then recreate `aggregator-api` and `aggregator-worker`:
+  ```bash
+  docker compose stop sunbird-identity
+  docker compose exec postgres psql -U dpg -c 'DROP DATABASE identity' -c 'CREATE DATABASE identity'
+  docker compose --profile verification up -d sunbird-identity
+  ```
+
+Set these in `.env` for the containers, then recreate `aggregator-api`, `aggregator-worker` and `signals-api`:
 
 ```bash
 CREDENTIAL_SERVICE=sunbird-rc
 SUNBIRD_RC_URL=http://sunbird-identity:3332
 SUNBIRD_RC_DID_HOST=localhost:3332
+VERIFICATION_HASH_KEY=<openssl rand -base64 32>
+VERIFICATION_DID_HOST=localhost:3332
+VERIFICATION_DID_FETCH_BASE_URL=http://sunbird-identity:3332
 ```
 
 For the API and worker run from source (Track B), use `SUNBIRD_RC_URL=http://localhost:3332` instead. Verification also has to be turned on for a participant type in the network's `config.json` on the Signals side; see `docs/profile-verification.md`.
