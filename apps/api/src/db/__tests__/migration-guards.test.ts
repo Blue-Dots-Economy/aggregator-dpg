@@ -42,6 +42,7 @@ const BOOT_SAFE_AFTER_UPGRADE = [
   '0041_remove_default_org',
   '0042_coordinator_verify_permission',
   '0043_bulk_upload_verification',
+  '0044_users_signalstack_org_id_idx',
 ];
 
 const journal: JournalEntry[] = [
