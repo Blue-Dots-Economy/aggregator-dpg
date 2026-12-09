@@ -137,7 +137,6 @@ describe('POST /v1/user/activate', () => {
         buildCoordinator({
           id: COORD,
           parentOrgId: PARENT,
-          isDefaultOrg: false,
           status: 'pending',
           serves: ['seeker'],
           contact: { name: 'Asha', email: COORD_EMAIL, phone: '+919876543210' },
@@ -219,7 +218,6 @@ describe('POST /v1/user/activate', () => {
         buildCoordinator({
           id: COORD,
           parentOrgId: '00000000-0000-4000-8000-0000000000ff',
-          isDefaultOrg: false,
           status: 'pending',
           contact: { name: 'Asha', email: COORD_EMAIL, phone: '+919876543210' },
         }),
@@ -368,7 +366,6 @@ describe('POST /v1/user/activate', () => {
           buildCoordinator({
             id: TEAM,
             parentOrgId: CHILD,
-            isDefaultOrg: false,
             status: 'pending',
             serves: ['seeker'],
             contact: { name: 'Ravi', email: OWNER_EMAIL, phone: '+919876500000' },

@@ -2,7 +2,7 @@
  * Integration test for the organisation store's tree rules against a live
  * Postgres at the head schema (`@aggregator-dpg/api`): limits on create and
  * revival, moves with the depth shift, "known as" values (defaults, resets,
- * the root list, the Default org), parent options, counts, and the tree lock
+ * the root list), parent options, counts, and the tree lock
  * under concurrent writes.
  *
  * Skipped unless `INTEGRATION_DATABASE_URL` is set; the URL is only used to
@@ -51,7 +51,8 @@ suite('organisation store tree rules (Postgres)', () => {
   let dbName = '';
   const store = new PostgresOrganisationStore();
   let rootId = '';
-  let defaultId = '';
+  /** An org id that does not exist. */
+  const missingId = '00000000-0000-4000-8000-0000000000ff';
 
   const input = (slug: string, parentId?: string): CreateOrgInput => ({
     slug,
@@ -100,21 +101,15 @@ suite('organisation store tree rules (Postgres)', () => {
     _setDbClients(null, null);
     getPool({ url: url.toString() }).on('error', () => undefined);
     const root = await store.findRoot();
-    const def = await store.findDefault();
-    if (!root.ok || !root.value || !def.ok || !def.value)
-      throw new Error('root or Default missing');
+    if (!root.ok || !root.value) throw new Error('root missing');
     rootId = root.value.id;
-    defaultId = def.value.id;
   }, TIMEOUT_MS);
 
   beforeEach(async () => {
-    await pool.query(
-      `DELETE FROM organisations WHERE org_type = 'aggregator' AND slug <> 'default'`,
-    );
+    await pool.query(`DELETE FROM organisations WHERE org_type = 'aggregator'`);
     await pool.query('DELETE FROM org_known_as');
     await pool.query(
-      `UPDATE organisations SET known_as = 'aggregator'
-        WHERE org_type = 'network_facilitator' OR slug = 'default'`,
+      `UPDATE organisations SET known_as = 'aggregator' WHERE org_type = 'network_facilitator'`,
     );
   });
 
@@ -172,7 +167,7 @@ suite('organisation store tree rules (Postgres)', () => {
       const b = await org('b', a);
       const c = await org('c', b);
       const top = await store.childIds([rootId]);
-      expect(top.ok && top.value).toEqual(expect.arrayContaining([a, defaultId]));
+      expect(top.ok && top.value).toEqual([a]);
       expect(top.ok && top.value).not.toContain(b);
       const below = await store.childIds([a, b]);
       expect(below.ok && [...below.value].sort((a, b) => a.localeCompare(b))).toEqual(
@@ -208,7 +203,7 @@ suite('organisation store tree rules (Postgres)', () => {
 
     it('refuses INVALID_PARENT and DEPTH_LIMIT', async () => {
       const a = await org('a');
-      expect(code(await store.create(input('n', defaultId), permissiveTreeRules()))).toBe(
+      expect(code(await store.create(input('n', missingId), permissiveTreeRules()))).toBe(
         'INVALID_PARENT',
       );
       expect(code(await store.create(input('n', a), permissiveTreeRules({ maxDepth: 1 })))).toBe(
@@ -216,14 +211,14 @@ suite('organisation store tree rules (Postgres)', () => {
       );
     });
 
-    it('counts pending children, not rejected ones or the Default org', async () => {
+    it('counts pending children, not rejected ones', async () => {
       const c = await org('c');
       await org('p', c, 'pending');
       await org('x', c, 'inactive');
       expect(code(await store.create(input('n', c), permissiveTreeRules({ maxChildren: 1 })))).toBe(
         'CHILD_LIMIT',
       );
-      // The root holds c and Default; only c counts.
+      // The root holds c only.
       expect(code(await store.create(input('n'), permissiveTreeRules({ maxChildren: 2 })))).toBe(
         'ok',
       );
@@ -232,7 +227,7 @@ suite('organisation store tree rules (Postgres)', () => {
       );
     });
 
-    it('refuses TOTAL_LIMIT counting pending orgs, not rejected ones or the Default org', async () => {
+    it('refuses TOTAL_LIMIT counting pending orgs, not rejected ones', async () => {
       await org('a');
       await org('p', undefined, 'pending');
       await org('x', undefined, 'inactive');
@@ -299,11 +294,8 @@ suite('organisation store tree rules (Postgres)', () => {
       expect(code(await store.move(a, { parentId: a }, permissiveTreeRules()))).toBe(
         'PARENT_CYCLE',
       );
-      expect(code(await store.move(a, { parentId: defaultId }, permissiveTreeRules()))).toBe(
+      expect(code(await store.move(a, { parentId: missingId }, permissiveTreeRules()))).toBe(
         'INVALID_PARENT',
-      );
-      expect(code(await store.move(defaultId, { parentId: a }, permissiveTreeRules()))).toBe(
-        'NOT_MOVABLE',
       );
       expect(code(await store.move(x, { parentId: a }, permissiveTreeRules()))).toBe('NOT_MOVABLE');
     });
@@ -413,9 +405,6 @@ suite('organisation store tree rules (Postgres)', () => {
       expect(code(await store.setKnownAs(b, 'ward', a, 'x'))).toBe('KNOWN_AS_INVALID');
       expect(code(await store.setKnownAs(b, 'aggregator', a, 'x'))).toBe('KNOWN_AS_INVALID');
       expect(code(await store.setKnownAs(b, 'block', rootId, 'x'))).toBe('ORG_MOVED');
-      expect(code(await store.setKnownAs(defaultId, 'aggregator', rootId, 'x'))).toBe(
-        'NOT_EDITABLE',
-      );
       expect(code(await store.setKnownAs(rootId, 'aggregator', rootId, 'x'))).toBe('NOT_FOUND');
       expect((await knownAsRow(b))[0]).toBe('aggregator');
     });
@@ -481,12 +470,9 @@ suite('organisation store tree rules (Postgres)', () => {
       ]);
     });
 
-    it('writes the root list; the Default org is never reset and reads as Aggregator', async () => {
+    it('writes the root list and resets children whose key left it', async () => {
       const a = await org('a');
-      await pool.query(`UPDATE organisations SET known_as = 'gone' WHERE id IN ($1, $2)`, [
-        a,
-        defaultId,
-      ]);
+      await pool.query(`UPDATE organisations SET known_as = 'gone' WHERE id = $1`, [a]);
       const r = await store.setKnownAsValues(rootId, [{ name: 'State', default: true }], 'admin');
       expect(r.ok && [r.value.org.id, r.value.org.knownAsName, r.value.resetCount]).toEqual([
         rootId,
@@ -495,9 +481,6 @@ suite('organisation store tree rules (Postgres)', () => {
       ]);
       expect(await listOf(rootId)).toEqual([{ ...STATE, default: true }]);
       expect((await knownAsRow(a))[0]).toBe('state');
-      expect((await knownAsRow(defaultId))[0]).toBe('gone');
-      const def = await store.findDefault();
-      expect(def.ok && def.value?.knownAsName).toBe('Aggregator');
     });
 
     it('gives a re-added name a new key and resets the children of the removed entry', async () => {
@@ -581,8 +564,7 @@ suite('organisation store tree rules (Postgres)', () => {
       ]);
     });
 
-    it('refuses the Default org with NOT_EDITABLE and an unknown org with NOT_FOUND', async () => {
-      expect(code(await store.setKnownAsValues(defaultId, [BLOCK], 'x'))).toBe('NOT_EDITABLE');
+    it('refuses an unknown org with NOT_FOUND', async () => {
       expect(
         code(await store.setKnownAsValues('00000000-0000-0000-0000-000000000000', [BLOCK], 'x')),
       ).toBe('NOT_FOUND');
@@ -628,11 +610,7 @@ suite('organisation store tree rules (Postgres)', () => {
       const x = await org('x', a, 'inactive');
       await seedList(a, [BLOCK]);
       await pool.query(`UPDATE organisations SET known_as = 'block' WHERE id = $1`, [b]);
-      await pool.query(`UPDATE organisations SET known_as = 'gone' WHERE id IN ($1, $2, $3)`, [
-        p,
-        x,
-        defaultId,
-      ]);
+      await pool.query(`UPDATE organisations SET known_as = 'gone' WHERE id IN ($1, $2)`, [p, x]);
       const r = await store.countStaleKnownAs();
       expect(r.ok && r.value).toBe(1);
     });
@@ -729,7 +707,6 @@ suite('organisation store tree rules (Postgres)', () => {
         [p]: 'INVALID_PARENT',
         [full]: 'CHILD_LIMIT',
         [f1]: 'DEPTH_LIMIT',
-        [defaultId]: 'INVALID_PARENT',
         [rootId]: 'CHILD_LIMIT',
       });
       expect(r.value.options.some((o) => o.org.id === b)).toBe(false);
@@ -737,12 +714,12 @@ suite('organisation store tree rules (Postgres)', () => {
   });
 
   describe('counts and descendants', () => {
-    it('childCounts and countTotal count pending and active orgs, Default excluded', async () => {
+    it('childCounts and countTotal count pending and active orgs', async () => {
       const c = await org('c');
       await org('p', c, 'pending');
       await org('x', c, 'inactive');
-      const r = await store.childCounts([rootId, c, defaultId]);
-      expect(r).toEqual({ ok: true, value: { [rootId]: 1, [c]: 1, [defaultId]: 0 } });
+      const r = await store.childCounts([rootId, c]);
+      expect(r).toEqual({ ok: true, value: { [rootId]: 1, [c]: 1 } });
       expect(await store.countTotal()).toEqual({ ok: true, value: 2 });
     });
 

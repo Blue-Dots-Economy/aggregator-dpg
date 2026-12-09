@@ -61,8 +61,8 @@ export interface Coordinator {
   /** The contact's email, lowercased. */
   contactEmail: string;
   /**
-   * The coordinator's own address (`users.locations`), else the one a
-   * Default-org coordinator kept in `legacy_org_details`. Never the org's.
+   * The coordinator's own address (`users.locations`), else the one kept in
+   * `legacy_org_details`. Never the org's.
    */
   locations: BecknLocation[];
   /**
@@ -97,8 +97,6 @@ export interface Coordinator {
    * only for a store without org data.
    */
   parentOrgId: string | null;
-  /** Whether {@link parentOrgId} is the fixed Default org. */
-  isDefaultOrg: boolean;
   /**
    * Email the coordinator was invited at, from the invite or else
    * `profile.legacy_invite_email`. May differ from `contact.email`.
@@ -137,7 +135,7 @@ export interface CreateCoordinatorInput {
   updatedBy: string;
   /** The coordinator's org (`users.org_id`). */
   orgId: string;
-  /** The coordinator's own org-detail values. Set only for Default-org registrations. */
+  /** The coordinator's own org-detail values (`legacy_org_details`). */
   legacyOrgDetails?: LegacyOrgDetails | null;
   /** The coordinator's own address (`users.locations`). Defaults to `[]`. */
   locations?: BecknLocation[];

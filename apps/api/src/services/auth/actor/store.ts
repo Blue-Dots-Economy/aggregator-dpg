@@ -38,7 +38,6 @@ function coordinatorActor(row: Coordinator): Actor {
           id: row.parentOrgId,
           orgType: 'aggregator',
           relation: 'member',
-          isDefault: row.isDefaultOrg,
         },
       ]
     : [];
@@ -51,7 +50,6 @@ function ownedOrg(org: Organisation): ActorOrg {
     id: org.id,
     orgType: 'aggregator',
     relation: 'owner',
-    isDefault: org.isDefault,
   };
 }
 
@@ -143,7 +141,6 @@ export class StoreActorResolver extends ActorResolverBase {
         id: root.value.id,
         orgType: 'network_facilitator',
         relation: 'owner',
-        isDefault: false,
       });
     }
     for (const org of owned.value) if (org.status === 'active') orgs.push(ownedOrg(org));

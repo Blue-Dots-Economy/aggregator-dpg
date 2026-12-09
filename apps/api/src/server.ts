@@ -5,7 +5,7 @@
 
 import './env.js';
 import { buildApp } from './app.js';
-import { adminEmails, config, defaultOrgOwnerEmail } from './config.js';
+import { adminEmails, config } from './config.js';
 import { logger } from './logger.js';
 import { runMigrations } from './db/migrate.js';
 import { closeDb } from './db/client.js';
@@ -66,8 +66,8 @@ async function main(): Promise<void> {
     logger.warn({ err }, 'email brand seed failed — falling back to default');
   }
 
-  // Replace the seeded placeholders for the network root and Default org with
-  // configured values. Runs on every boot and never throws; a failure is logged
+  // Replace the seeded placeholders for the network root with configured
+  // values. Runs on every boot and never throws; a failure is logged
   // and retried next boot. The IdP mirror runs after `listen`.
   let rootState: RootState | null = null;
   {
@@ -82,9 +82,7 @@ async function main(): Promise<void> {
     } catch {
       network = null; // logged above by the brand seed
     }
-    rootState = await ensureRootOrganisation(
-      rootConfigFrom(network, adminEmails, defaultOrgOwnerEmail()),
-    );
+    rootState = await ensureRootOrganisation(rootConfigFrom(network, adminEmails));
   }
 
   // Warn about orgs outside the tree limits or "known as" config. Logs only.

@@ -2,8 +2,7 @@
  * In-memory organisation store for unit tests, in `@aggregator-dpg/api`.
  *
  * Matches the Postgres adapter's behaviour: slug uniqueness over live rows,
- * atomic approve/reject, lowercased owner email, Default org skipped by owner
- * lookups. It holds aggregator orgs only; the root is a separate slot (see
+ * atomic approve/reject, lowercased owner email. It holds aggregator orgs only; the root is a separate slot (see
  * `OrganisationStoreFake`). Each org's "known as" list is kept apart from
  * the row, one entry per org with a non-empty list, as in `org_known_as`.
  * `knownAsName` is resolved from the parent's
@@ -13,7 +12,6 @@
 import { randomUUID } from 'node:crypto';
 import { contactId } from '@aggregator-dpg/shared-primitives/contact';
 import {
-  SYSTEM_KNOWN_AS,
   knownAsChoices,
   type KnownAsValues,
   type KnownAsValuesRequest,
@@ -21,7 +19,6 @@ import {
 import { defaultKnownAsKey, fillKnownAsKeys, knownAsKeyValid, knownAsNameOf } from '../known-as.js';
 import {
   OrganisationStoreBase,
-  DEFAULT_ORG_SLUG,
   NETWORK_ADMIN_ORG_SLUG,
   LIVE_HOME_ORG_STATUSES,
   type Organisation,
@@ -128,7 +125,6 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
       updatedAt: now,
       updatedBy: 'self',
       rejectedAt: null,
-      isDefault: false,
       isNetworkAdminOrg: input.slug === NETWORK_ADMIN_ORG_SLUG,
       locations: input.locations ?? [],
       legalName: null,
@@ -242,14 +238,14 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
     const target = email.toLowerCase();
     return Promise.resolve({
       ok: true,
-      value: this.viewOrNull(pickOwned((o) => o.ownerEmail === target && !o.isDefault, this.byId)),
+      value: this.viewOrNull(pickOwned((o) => o.ownerEmail === target, this.byId)),
     });
   }
 
   findByOwnerPhone(phone: string): Promise<OrgStoreResult<Organisation | null>> {
     return Promise.resolve({
       ok: true,
-      value: this.viewOrNull(pickOwned((o) => o.ownerPhone === phone && !o.isDefault, this.byId)),
+      value: this.viewOrNull(pickOwned((o) => o.ownerPhone === phone, this.byId)),
     });
   }
 
@@ -270,13 +266,6 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
       .filter((o) => o.status === 'active')
       .sort((a, b) => a.displayName.toLowerCase().localeCompare(b.displayName.toLowerCase()));
     return Promise.resolve({ ok: true, value: rows.map((o) => this.view(o)) });
-  }
-
-  findDefault(): Promise<OrgStoreResult<Organisation | null>> {
-    return Promise.resolve({
-      ok: true,
-      value: this.viewOrNull([...this.byId.values()].find((o) => o.slug === DEFAULT_ORG_SLUG)),
-    });
   }
 
   /**
@@ -338,8 +327,6 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
 
   deleteById(id: string): Promise<OrgStoreResult<void>> {
     const gone = this.byId.get(id);
-    // As in Postgres: the Default org is never removable here.
-    if (gone?.isDefault) return Promise.resolve({ ok: true, value: undefined });
     this.byId.delete(id);
     this.knownAsLists.delete(id);
     // Release the owner's account once it owns no other org, as the database trigger does.
@@ -392,7 +379,6 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
     return this.withTreeLock(() => {
       const org = this.byId.get(id);
       if (!org) return Promise.resolve(err('NOT_FOUND', id));
-      if (org.isDefault) return Promise.resolve(err('NOT_EDITABLE', 'the Default org'));
       if (org.status === 'inactive') return Promise.resolve(err('NOT_EDITABLE', 'a rejected org'));
       if (org.parentId !== expectedParentId) {
         return Promise.resolve(err('ORG_MOVED', 'the org has a new parent'));
@@ -415,7 +401,6 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
       const isRoot = this.root?.id === id;
       const org = isRoot ? this.root : this.byId.get(id);
       if (!org) return Promise.resolve(err('NOT_FOUND', id));
-      if (org.isDefault) return Promise.resolve(err('NOT_EDITABLE', 'the Default org'));
       const filled = fillKnownAsKeys(requested, this.listOf(id));
       if (!filled.ok) {
         return Promise.resolve({
@@ -440,7 +425,7 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
       const fallback = defaultKnownAsKey(values);
       let resetCount = 0;
       for (const child of this.byId.values()) {
-        if (child.parentId !== id || child.isDefault || knownAsKeyValid(values, child.knownAs)) {
+        if (child.parentId !== id || knownAsKeyValid(values, child.knownAs)) {
           continue;
         }
         // An automatic reset keeps updated_at, as in Postgres.
@@ -560,12 +545,11 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
    * A stored row as a read returns it: `knownAsName` resolved from the parent's list.
    *
    * @param o - The stored row.
-   * @returns A copy with the name set; `null` for the root, "Aggregator" for the Default org.
+   * @returns A copy with the name set; `null` for the root.
    */
   protected view(o: Organisation): Organisation {
     let knownAsName: string | null;
     if (o === this.root) knownAsName = null;
-    else if (o.isDefault) knownAsName = SYSTEM_KNOWN_AS.name;
     else knownAsName = knownAsNameOf(this.listOf(o.parentId), o.knownAs);
     return { ...o, knownAsName };
   }
@@ -587,11 +571,7 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
     beforeCommit: () => Promise<boolean>,
   ): Promise<OrgStoreResult<OrgDeleteIfPendingOutcome>> {
     const row = this.byId.get(id);
-    if (
-      row?.status !== 'pending' ||
-      row?.isDefault ||
-      (row?.updatedAt.getTime() ?? 0) >= cutoff.getTime()
-    ) {
+    if (row?.status !== 'pending' || (row?.updatedAt.getTime() ?? 0) >= cutoff.getTime()) {
       return { ok: true, value: 'not_pending' };
     }
     if (!(await beforeCommit())) return { ok: true, value: 'aborted' };
@@ -621,7 +601,6 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
         depth: o.depth,
         status: o.status,
         isRoot: o === this.root,
-        isDefault: o.isDefault,
         isNetworkAdminOrg: o.isNetworkAdminOrg,
       })),
     );
@@ -651,7 +630,7 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
     if (requested === undefined) return this.root;
     if (this.root?.id === requested) return this.root;
     const o = this.byId.get(requested);
-    return o?.status === 'active' && !o.isDefault ? o : null;
+    return o?.status === 'active' ? o : null;
   }
 
   /** Ids of every org below `id`, at most {@link DESCENDANT_LEVEL_CAP} levels down. */

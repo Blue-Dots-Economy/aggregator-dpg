@@ -14,14 +14,12 @@ const ownerOrg = (id: string): ActorOrg => ({
   id,
   orgType: 'aggregator',
   relation: 'owner',
-  isDefault: false,
 });
 
 const rootOrg: ActorOrg = {
   id: 'root-1',
   orgType: 'network_facilitator',
   relation: 'owner',
-  isDefault: false,
 };
 
 const admin = (orgs: ActorOrg[]): Actor => ({
@@ -37,7 +35,7 @@ const coordinator: Actor = {
   userId: 'coord-1',
   userType: 'coordinator',
   active: true,
-  orgs: [{ id: 'org-c', orgType: 'aggregator', relation: 'member', isDefault: false }],
+  orgs: [{ id: 'org-c', orgType: 'aggregator', relation: 'member' }],
 };
 
 describe('reachableOrgIds', () => {

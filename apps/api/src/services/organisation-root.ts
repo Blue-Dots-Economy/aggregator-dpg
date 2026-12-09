@@ -1,28 +1,25 @@
 /**
- * Boot-time reconcile of the network-facilitator root and the Default org
- * (`@aggregator-dpg/api`).
+ * Boot-time reconcile of the network-facilitator root (`@aggregator-dpg/api`).
  *
- * Migration 0028 seeds both with placeholder values (slug `network`, name
+ * Migration 0028 seeds the root with placeholder values (slug `network`, name
  * `Network`, owner `network-admin@nf.invalid`). On every boot this module
  * applies the configured values:
  *
  * - root `slug` ← `brand.url_slug`; `name` ← `aggregator.legal_name` →
  *   `aggregator.name`; `legal_name` ← `aggregator.legal_name`;
  * - root owner ← the first `ADMIN_EMAILS` entry;
- * - Default owner ← `DEFAULT_ORG_OWNER_EMAIL`, else the root's owner;
  * - the network admin's home org (set up from the console, slug
  *   `network-admin`): owner ← the root's owner, always. A replaced owner's
  *   coordinator account in it is deactivated: it belongs to that person's login.
  *
- * A configured owner who is a coordinator, or a Default owner who already
- * owns another org, is refused: logged, and the current owner kept. A login
- * may hold one admin and one coordinator account, but the root and Default
- * owners hold no coordinator account, except the network admin's own in its
- * home org.
+ * A configured owner who is a coordinator is refused: logged, and the current
+ * owner kept. A login may hold one admin and one coordinator account, but the
+ * root owner holds no coordinator account, except the network admin's own in
+ * its home org.
  * In the IdP, an existing user that carries a `user_id` (a coordinator
  * login) is not granted owner access: logged, and nothing linked or enabled.
  *
- * Then, best-effort, it mirrors the three orgs and their owners into the IdP (a
+ * Then, best-effort, it mirrors the root and the home org and their owners into the IdP (a
  * group per org, a user per owner) and gives owners sign-in access (enabled,
  * `org_owner` role, the org's group). A replaced owner leaves the group; once
  * it owns nothing it loses the role and sessions, and is disabled if this app
@@ -48,20 +45,18 @@ import { getIdentityStore } from './identity-store/index.js';
 import { revokeRolesOnLeave } from './authz/roles.js';
 import { requestTokenRolesSync } from './authz/token-roles.js';
 import { errorType } from '@aggregator-dpg/shared-primitives/errors';
-import { DEFAULT_ORG_SLUG, NETWORK_ADMIN_ORG_SLUG } from './organisation-store/interface.js';
+import { NETWORK_ADMIN_ORG_SLUG } from './organisation-store/interface.js';
 
 /** The placeholder owner address 0028 seeds; never mirrored to the IdP. */
 export const PLACEHOLDER_OWNER_EMAIL = 'network-admin@nf.invalid';
 
-/** Configured values for the root and the Default org (absent = keep). */
+/** Configured values for the root (absent = keep). */
 export interface RootConfig {
   nfSlug: string | null;
   nfName: string | null;
   nfLegalName: string | null;
   /** First `ADMIN_EMAILS` entry, lowercased. */
   nfOwnerEmail: string | null;
-  /** `DEFAULT_ORG_OWNER_EMAIL`, lowercased. */
-  defaultOwnerEmail: string | null;
 }
 
 /** One org the IdP mirror covers. */
@@ -91,10 +86,9 @@ export interface ReplacedOwner {
 /** What the database reconcile found and changed. */
 export interface RootState {
   root: RootOrgState;
-  defaultOrg: RootOrgState;
   /** The network admin's home org; `null` until it is set up. */
   networkAdminOrg: RootOrgState | null;
-  changed: { slug: boolean; name: boolean; rootOwner: boolean; defaultOwner: boolean };
+  changed: { slug: boolean; name: boolean; rootOwner: boolean };
   /** Owners replaced in this run that had a recorded IdP subject. */
   replacedOwners: ReplacedOwner[];
   /** The former owner's coordinator accounts deactivated in the home org. */
@@ -106,13 +100,11 @@ export interface RootState {
  *
  * @param network - The resolved aggregator block (`url_slug`, names).
  * @param adminEmails - Parsed `ADMIN_EMAILS`.
- * @param defaultOwnerEmail - `DEFAULT_ORG_OWNER_EMAIL`, or `null`.
  * @returns The config to reconcile against.
  */
 export function rootConfigFrom(
   network: { urlSlug?: string | null; name?: string | null; legalName?: string | null } | null,
   adminEmails: readonly string[],
-  defaultOwnerEmail: string | null,
 ): RootConfig {
   const clean = (v: string | null | undefined) => (v?.trim() ? v.trim() : null);
   const legal = clean(network?.legalName);
@@ -121,7 +113,6 @@ export function rootConfigFrom(
     nfName: legal ?? clean(network?.name),
     nfLegalName: legal,
     nfOwnerEmail: clean(adminEmails[0])?.toLowerCase() ?? null,
-    defaultOwnerEmail: clean(defaultOwnerEmail)?.toLowerCase() ?? null,
   };
 }
 
@@ -159,20 +150,18 @@ async function releaseIfUnowned(tx: DbExecutor, userId: string): Promise<boolean
 }
 
 /**
- * Why a configured owner address may not own the root / Default org, or null.
+ * Why a configured owner address may not own the root, or null.
  *
  * - `owner_is_coordinator`: the address belongs to a coordinator. Two
  *   accounts in the network admin's home org do not count: the current network
  *   admin's own, and an inactive one (a former network admin keeps its own,
  *   deactivated). An active teammate there still counts.
- * - `owner_owns_other_org`: (Default only) the address already owns an org.
  */
 async function ownerConflict(
   tx: DbExecutor,
   email: string,
-  which: 'root' | 'default',
-): Promise<'owner_is_coordinator' | 'owner_owns_other_org' | null> {
-  const r = await tx.execute<{ coordinator: boolean; other_owner: boolean }>(sql`
+): Promise<'owner_is_coordinator' | null> {
+  const r = await tx.execute<{ coordinator: boolean }>(sql`
     SELECT EXISTS (SELECT 1 FROM users x JOIN contact c ON c.id = x.contact_id
                      JOIN organisations h ON h.id = x.org_id
                     WHERE c.email = ${email} AND x.user_type = 'coordinator'
@@ -180,40 +169,29 @@ async function ownerConflict(
                                AND (x.status = 'inactive' OR x.contact_id = (
                                  SELECT u.contact_id FROM organisations r
                                    JOIN users u ON u.id = r.org_owner
-                                  WHERE r.org_type = 'network_facilitator')))) AS coordinator,
-           EXISTS (SELECT 1 FROM organisations o
-                     JOIN users u ON u.id = o.org_owner
-                     JOIN contact c ON c.id = u.contact_id
-                    WHERE c.email = ${email} AND o.org_type = 'aggregator'
-                      AND o.slug NOT IN ('default', ${NETWORK_ADMIN_ORG_SLUG})) AS other_owner`);
-  const row = r.rows[0];
-  if (row?.coordinator) return 'owner_is_coordinator';
-  if (which === 'default' && row?.other_owner) return 'owner_owns_other_org';
-  return null;
+                                  WHERE r.org_type = 'network_facilitator')))) AS coordinator`);
+  return r.rows[0]?.coordinator ? 'owner_is_coordinator' : null;
 }
 
 /** Logs a refused owner config (no address: the env var names it). */
-function warnRefused(which: 'root' | 'default', reason: string): void {
+function warnRefused(reason: string): void {
   logger.warn(
-    { operation: 'ensureRootOrganisation', status: 'skipped', org: which, reason },
-    which === 'root'
-      ? 'the first ADMIN_EMAILS address cannot own the network root — keeping the current owner'
-      : 'DEFAULT_ORG_OWNER_EMAIL cannot own the Default org — keeping the current owner',
+    { operation: 'ensureRootOrganisation', status: 'skipped', org: 'root', reason },
+    'the first ADMIN_EMAILS address cannot own the network root — keeping the current owner',
   );
 }
 
 /** Which fixed org {@link readOrg} reads. */
-type FixedOrg = 'root' | 'default' | 'network_admin';
+type FixedOrg = 'root' | 'network_admin';
 
 /**
- * Reads the root, the Default org or the network admin org with its owner.
+ * Reads the root or the network admin org with its owner.
  * The network admin org is read only once set up (active); a setup still
  * pending is left to the next setup, which removes it.
  */
 async function readOrg(tx: DbExecutor, where: FixedOrg): Promise<RootOrgState | null> {
   const filter = {
     root: sql`o.org_type = 'network_facilitator'`,
-    default: sql`o.org_type = 'aggregator' AND o.slug = ${DEFAULT_ORG_SLUG}`,
     network_admin: sql`o.org_type = 'aggregator' AND o.status = 'active' AND o.slug = ${NETWORK_ADMIN_ORG_SLUG}`,
   }[where];
   const rows = await tx.execute<{
@@ -288,13 +266,12 @@ async function followRootOwner(
 
 /**
  * Releases the home org's former owner once it owns no org, unless it still
- * owns the root or the Default org (their own release covers that case).
+ * owns the root (the root's own release covers that case).
  *
  * @param tx - The caller's transaction.
  * @param nao - The home org as read before the handover, or `null`.
  * @param changed - Whether the handover moved the home org.
  * @param root - The root as read before the handover.
- * @param dflt - The Default org as read before the handover.
  * @returns The released account id, or `null`.
  */
 async function releaseFormerTeamOwner(
@@ -302,16 +279,8 @@ async function releaseFormerTeamOwner(
   nao: RootOrgState | null,
   changed: boolean,
   root: RootOrgState,
-  dflt: RootOrgState,
 ): Promise<string | null> {
-  if (
-    !changed ||
-    !nao ||
-    nao.ownerUserId === root.ownerUserId ||
-    nao.ownerUserId === dflt.ownerUserId
-  ) {
-    return null;
-  }
+  if (!changed || !nao || nao.ownerUserId === root.ownerUserId) return null;
   return (await releaseIfUnowned(tx, nao.ownerUserId)) ? nao.ownerUserId : null;
 }
 
@@ -354,26 +323,24 @@ async function applyRootConfig(
 }
 
 /**
- * Hands the root and the Default org to their configured owners, and the
- * network admin org to the root's owner, releasing an owner account left
- * with no org.
+ * Hands the root to its configured owner and the network admin org to the
+ * root's owner, releasing an owner account left with no org.
  *
  * @returns Replaced owners that had an IdP subject, read before their accounts
  *   are released, and the coordinator accounts deactivated in the home org.
  */
-async function applyOwners( // NOSONAR typescript:S3776 — inherently branchy decision flow; splitting would obscure it
+async function applyOwners(
   tx: DbExecutor,
   cfg: RootConfig,
   root: RootOrgState,
-  dflt: RootOrgState,
   nao: RootOrgState | null,
   changed: Changed,
 ): Promise<{ replaced: ReplacedOwner[]; deactivated: string[] }> {
   let rootOwner = root.ownerUserId;
   if (cfg.nfOwnerEmail && cfg.nfOwnerEmail !== root.ownerEmail) {
-    const refused = await ownerConflict(tx, cfg.nfOwnerEmail, 'root');
+    const refused = await ownerConflict(tx, cfg.nfOwnerEmail);
     if (refused) {
-      warnRefused('root', refused);
+      warnRefused(refused);
     } else {
       rootOwner = await adminAccountFor(tx, cfg.nfOwnerEmail);
       if (rootOwner !== root.ownerUserId) {
@@ -384,51 +351,26 @@ async function applyOwners( // NOSONAR typescript:S3776 — inherently branchy d
       }
     }
   }
-  let defaultOwner = rootOwner;
-  if (cfg.defaultOwnerEmail && cfg.defaultOwnerEmail !== dflt.ownerEmail) {
-    const refused = await ownerConflict(tx, cfg.defaultOwnerEmail, 'default');
-    if (refused) {
-      warnRefused('default', refused);
-      defaultOwner = dflt.ownerUserId;
-    } else {
-      defaultOwner = await adminAccountFor(tx, cfg.defaultOwnerEmail);
-    }
-  } else if (cfg.defaultOwnerEmail) {
-    defaultOwner = dflt.ownerUserId;
-  }
-  if (defaultOwner !== dflt.ownerUserId) {
-    await tx.execute(
-      sql`UPDATE organisations SET org_owner = ${defaultOwner} WHERE id = ${dflt.id}`,
-    );
-    changed.defaultOwner = true;
-  }
   const handover = await followRootOwner(tx, nao, rootOwner);
   const naoChanged = handover.changed;
   const released = new Set<string>();
-  const formerTeamOwner = await releaseFormerTeamOwner(tx, nao, naoChanged, root, dflt);
+  const formerTeamOwner = await releaseFormerTeamOwner(tx, nao, naoChanged, root);
   if (formerTeamOwner) released.add(formerTeamOwner);
   if (changed.rootOwner && (await releaseIfUnowned(tx, root.ownerUserId))) {
     released.add(root.ownerUserId);
-  }
-  if (changed.defaultOwner && (await releaseIfUnowned(tx, dflt.ownerUserId))) {
-    released.add(dflt.ownerUserId);
   }
   const replaced = (org: RootOrgState | null, didChange: boolean): ReplacedOwner[] =>
     didChange && org?.ownerSubject
       ? [{ orgId: org.id, subject: org.ownerSubject, released: released.has(org.ownerUserId) }]
       : [];
   return {
-    replaced: [
-      ...replaced(root, changed.rootOwner),
-      ...replaced(dflt, changed.defaultOwner),
-      ...replaced(nao, naoChanged),
-    ],
+    replaced: [...replaced(root, changed.rootOwner), ...replaced(nao, naoChanged)],
     deactivated: handover.deactivated,
   };
 }
 
 /**
- * Reconciles the root, the Default org and the home org with config in one transaction.
+ * Reconciles the root and the home org with config in one transaction.
  *
  * @param cfg - The configured values.
  * @param db - Executor (defaults to the pool).
@@ -445,26 +387,22 @@ export async function reconcileRootOrganisations(
     );
     if (!reg.rows[0]?.t) return null;
     const root = await readOrg(tx, 'root');
-    const dflt = await readOrg(tx, 'default');
-    if (!root || !dflt) return null;
+    if (!root) return null;
     const nao = await readOrg(tx, 'network_admin');
-    const changed = { slug: false, name: false, rootOwner: false, defaultOwner: false };
+    const changed = { slug: false, name: false, rootOwner: false };
     await applyRootConfig(tx, cfg, root, changed);
     const { replaced: replacedOwners, deactivated } = await applyOwners(
       tx,
       cfg,
       root,
-      dflt,
       nao,
       changed,
     );
 
     const nextRoot = await readOrg(tx, 'root');
-    const nextDefault = await readOrg(tx, 'default');
-    if (!nextRoot || !nextDefault) return null;
+    if (!nextRoot) return null;
     return {
       root: nextRoot,
-      defaultOrg: nextDefault,
       networkAdminOrg: await readOrg(tx, 'network_admin'),
       changed,
       replacedOwners,
@@ -478,7 +416,20 @@ export interface RootIdpRecorder {
   setGroupId(orgId: string, groupId: string): Promise<void>;
   /** Records the owner's IdP subject; resolves `false` when it conflicts. */
   linkSubject(userId: string, subject: string): Promise<boolean>;
+  /**
+   * The IdP group id of the removed Default org while its group is not yet
+   * deleted, else `null`.
+   */
+  pendingDefaultGroup(): Promise<string | null>;
+  /** Records that the removed Default org's group is deleted. */
+  markDefaultGroupRemoved(groupId: string): Promise<void>;
 }
+
+/** `iam_audit` event written by migration 0041; its details hold `kc_group_id`. */
+export const DEFAULT_ORG_REMOVED_EVENT = 'default_org_removed';
+
+/** `iam_audit` event written once the removed Default org's group is deleted. */
+export const DEFAULT_ORG_GROUP_REMOVED_EVENT = 'default_org_group_removed';
 
 /** Counts of what the IdP mirror did. */
 export interface RootIdpReport {
@@ -500,8 +451,8 @@ export interface RootIdpReport {
 const GROUP_ID_PREFIX_LENGTH = 8;
 
 /**
- * The Keycloak group name of a fixed org (the root, the Default org, the
- * network admin's home org): `org-<slug>-<first 8 of the org id>`, because
+ * The Keycloak group name of a fixed org (the root, the network admin's home
+ * org): `org-<slug>-<first 8 of the org id>`, because
  * these slugs are the same on every instance sharing a realm.
  *
  * @param org - The org's slug and id.
@@ -586,6 +537,36 @@ async function mirrorOrg(
   if (added && !added.ok) ctx.fail('addUserToGroup', added.error.code);
   if (enabled.ok && role.ok && (added === null || added.ok)) ctx.report.ownersGranted += 1;
   return subject;
+}
+
+/**
+ * Deletes the IdP group of the Default org that migration 0041 removed, then
+ * records it, so later boots skip it. A failure is retried on the next boot.
+ */
+async function removeDefaultOrgGroup(ctx: MirrorContext): Promise<void> {
+  let groupId: string | null;
+  try {
+    groupId = await ctx.recorder.pendingDefaultGroup();
+  } catch {
+    ctx.fail('pendingDefaultGroup', 'DB_ERROR');
+    return;
+  }
+  if (!groupId) return;
+  const deleted = await ctx.idp.deleteGroup(groupId);
+  if (!deleted.ok) {
+    ctx.fail('deleteGroup', deleted.error.code);
+    return;
+  }
+  try {
+    await ctx.recorder.markDefaultGroupRemoved(groupId);
+  } catch {
+    ctx.fail('markDefaultGroupRemoved', 'DB_ERROR');
+    return;
+  }
+  logger.info(
+    { operation: 'ensureRootOrganisation.idp', status: 'success', step: 'removeDefaultOrgGroup' },
+    'Removed the Default org group',
+  );
 }
 
 /** Roles every realm user holds; they do not mean another app uses the login. */
@@ -706,9 +687,8 @@ async function findOrCreateOwner(ctx: MirrorContext, email: string): Promise<str
 }
 
 /**
- * Mirrors the root, the Default org and the network admin org into the IdP:
- * a group per org and a
- * user per configured owner (existing or new). Owners get sign-in access;
+ * Mirrors the root and the network admin org into the IdP: a group per org and
+ * a user per configured owner (existing or new). Owners get sign-in access;
  * replaced owners leave the group; released owners lose the role and
  * sessions. Never throws.
  *
@@ -719,8 +699,7 @@ async function findOrCreateOwner(ctx: MirrorContext, email: string): Promise<str
  */
 export async function provisionRootIdp(
   idp: IdpAdminAdapter,
-  state: Pick<RootState, 'root' | 'defaultOrg'> &
-    Partial<Pick<RootState, 'replacedOwners' | 'networkAdminOrg'>>,
+  state: Pick<RootState, 'root'> & Partial<Pick<RootState, 'replacedOwners' | 'networkAdminOrg'>>,
   recorder: RootIdpRecorder,
 ): Promise<RootIdpReport> {
   const report: RootIdpReport = {
@@ -747,16 +726,15 @@ export async function provisionRootIdp(
   const nao = state.networkAdminOrg ?? null;
   const current = new Set([
     state.root.ownerSubject,
-    state.defaultOrg.ownerSubject,
     nao?.ownerSubject ?? null,
     await mirrorOrg(ctx, state.root, replaced),
-    await mirrorOrg(ctx, state.defaultOrg, replaced),
     nao ? await mirrorOrg(ctx, nao, replaced) : null,
   ]);
   const revoke = new Set(
     replaced.filter((r) => r.released && !current.has(r.subject)).map((r) => r.subject),
   );
   for (const subject of revoke) await revokeReleasedOwner(ctx, subject); // NOSONAR typescript:S9382 — sequential by design
+  await removeDefaultOrgGroup(ctx);
   return report;
 }
 
@@ -775,6 +753,21 @@ export const dbRootIdpRecorder: RootIdpRecorder = {
       if (e instanceof IdentityTakenError || e instanceof IdentityMismatchError) return false;
       throw e;
     }
+  },
+  async pendingDefaultGroup() {
+    const r = await getDb().execute<{ group_id: string | null }>(
+      sql`SELECT details ->> 'kc_group_id' AS group_id FROM iam_audit
+           WHERE event = ${DEFAULT_ORG_REMOVED_EVENT}
+             AND NOT EXISTS (SELECT 1 FROM iam_audit WHERE event = ${DEFAULT_ORG_GROUP_REMOVED_EVENT})
+           ORDER BY at DESC LIMIT 1`,
+    );
+    return r.rows[0]?.group_id ?? null;
+  },
+  async markDefaultGroupRemoved(groupId) {
+    await getDb().execute(
+      sql`INSERT INTO iam_audit (event, details)
+          VALUES (${DEFAULT_ORG_GROUP_REMOVED_EVENT}, jsonb_build_object('kc_group_id', ${groupId}::text))`,
+    );
   },
 };
 

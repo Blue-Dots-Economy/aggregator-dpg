@@ -5,7 +5,7 @@
  */
 
 import { contactId } from '@aggregator-dpg/shared-primitives/contact';
-import { InMemoryUserStore, MEMORY_DEFAULT_ORG_ID } from './memory.js';
+import { InMemoryUserStore, MEMORY_TEAM_ORG_ID } from './memory.js';
 import type { OrgDetailColumns } from './org-details.js';
 import type { Coordinator, CreateCoordinatorInput } from './interface.js';
 import { NO_CONSENT_WRITE } from '../consent-ledger/hook.js';
@@ -48,15 +48,6 @@ export class UserStoreFake extends InMemoryUserStore {
   }
 
   /**
-   * Changes which org id counts as the Default org.
-   *
-   * @param orgId - The Default org's id.
-   */
-  setDefaultOrgId(orgId: string): void {
-    this.defaultOrgId = orgId;
-  }
-
-  /**
    * Synchronous read of a seeded row (test setup only).
    *
    * @param id - Row id.
@@ -77,7 +68,6 @@ export class UserStoreFake extends InMemoryUserStore {
     this.byEmail.clear();
     this.orgDetails.clear();
     this.legacy.clear();
-    this.defaultOrgId = MEMORY_DEFAULT_ORG_ID;
   }
 
   /**
@@ -131,8 +121,7 @@ export function buildCoordinator(overrides: Partial<Coordinator> = {}): Coordina
     createdAt,
     updatedAt: createdAt,
     signalstackOrgId: null,
-    parentOrgId: MEMORY_DEFAULT_ORG_ID,
-    isDefaultOrg: true,
+    parentOrgId: MEMORY_TEAM_ORG_ID,
     inviteEmail: null,
     inviteId: null,
     rejectedAt: null,
@@ -152,7 +141,7 @@ export function buildCreateCoordinatorInput(
     consent: DEFAULT_CONSENT,
     createdBy: 'system',
     updatedBy: 'system',
-    orgId: MEMORY_DEFAULT_ORG_ID,
+    orgId: MEMORY_TEAM_ORG_ID,
     ...overrides,
   };
 }

@@ -127,7 +127,7 @@ type AccountMatch =
   | { kind: 'error' };
 
 /**
- * Looks the address up among coordinators, org owners and the root / Default owners.
+ * Looks the address up among coordinators, org owners and the root's owner.
  */
 async function accountFor(email: string, orgId: string, role: InviteRole): Promise<AccountMatch> {
   const coordinator = await getUserStore().findByContactEmail(email);
@@ -138,16 +138,12 @@ async function accountFor(email: string, orgId: string, role: InviteRole): Promi
       : { kind: 'other_account' };
   }
   const orgStore = getOrganisationStore();
-  const [owner, root, def] = await Promise.all([
-    orgStore.findByOwnerEmail(email),
-    orgStore.findRoot(),
-    orgStore.findDefault(),
-  ]);
-  if (!owner.ok || !root.ok || !def.ok) return { kind: 'error' };
+  const [owner, root] = await Promise.all([orgStore.findByOwnerEmail(email), orgStore.findRoot()]);
+  if (!owner.ok || !root.ok) return { kind: 'error' };
   if (role === 'org_owner' && owner.value?.parentId === orgId) {
     return { kind: 'own_member', status: owner.value.status };
   }
-  if (owner.value || root.value?.ownerEmail === email || def.value?.ownerEmail === email) {
+  if (owner.value || root.value?.ownerEmail === email) {
     return { kind: 'other_account' };
   }
   return { kind: 'none' };
