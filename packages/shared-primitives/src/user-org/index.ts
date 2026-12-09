@@ -184,8 +184,6 @@ export const MeOrgSchema = z.object({
   slug: z.string(),
   org_type: OrgTypeSchema,
   role: z.enum(['owner', 'member']),
-  /** Not sent by the API. Optional so that clients still reading it compile; always absent. */
-  is_default: z.boolean().optional(),
   /** The fixed network admin org, which takes the network admin's own coordinators. */
   is_network_admin_org: z.boolean(),
   /** The caller's permissions in this organisation (RBAC); `null` when access control is off. */
@@ -387,8 +385,6 @@ export const OrgSchema = z.object({
   name: z.string(),
   org_type: OrgTypeSchema,
   status: UserOrgStatusSchema,
-  /** Not sent by the API. Optional so that clients still reading it compile; always absent. */
-  is_default: z.boolean().optional(),
   /** The fixed network admin org, which takes the network admin's own coordinators. */
   is_network_admin_org: z.boolean(),
   locations: z.array(BecknLocationSchema),
