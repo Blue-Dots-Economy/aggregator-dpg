@@ -16,6 +16,8 @@ import { getOrganisationStore, type Organisation } from '../organisation-store/i
 import { getIdpAdmin, OWNER_REALM_ROLE } from '../idp-admin/index.js';
 import { requestTokenRolesSync } from '../authz/token-roles.js';
 import { getCredentialService } from '../credential-service.js';
+import { getNetworkConfig } from '../network-config.js';
+import { verificationEnabledAnywhere } from '@aggregator-dpg/network-config/interface';
 import { errorMessage } from '@aggregator-dpg/shared-primitives/errors';
 
 /** The realm role the portal gate admits owners by. */
@@ -152,7 +154,10 @@ export async function approveOrg(input: OrgApprovalInput): Promise<OrgApprovalOu
  */
 function registerIssuerInBackground(orgId: string, log: FastifyBaseLogger): void {
   const credentials = getCredentialService();
-  if (!credentials) return;
+  if (!credentials) {
+    void warnIfVerificationOn(orgId, log);
+    return;
+  }
   const did = credentials.issuerDid(orgId);
   const fields = {
     operation: 'org-approval.register-issuer',
@@ -168,4 +173,24 @@ function registerIssuerInBackground(orgId: string, log: FastifyBaseLogger): void
       log.error({ ...fields, status: 'failure', error: errorMessage(e) });
     }
   })();
+}
+
+/** Logs a warning when verification is on but no credential service is configured, so the DID is missing. */
+async function warnIfVerificationOn(orgId: string, log: FastifyBaseLogger): Promise<void> {
+  try {
+    if (!verificationEnabledAnywhere(await getNetworkConfig())) return;
+    log.warn({
+      operation: 'org-approval.register-issuer',
+      org_id: orgId,
+      status: 'skipped',
+      reason: 'credential_service_not_configured',
+    });
+  } catch (e) {
+    log.warn({
+      operation: 'org-approval.register-issuer',
+      org_id: orgId,
+      status: 'failure',
+      error: errorMessage(e),
+    });
+  }
 }

@@ -14,7 +14,7 @@ import { closeRedis } from './services/redis/index.js';
 import { closeBulkQueue } from './services/bulk-queue/index.js';
 import { closeCampaignProcessQueue } from './services/campaign-process-queue/index.js';
 import { getNetworkConfig } from './services/network-config.js';
-import { initCredentialService } from './services/credential-service.js';
+import { assertCredentialServiceConfig } from './services/credential-service.js';
 import { verificationEnabledAnywhere } from '@aggregator-dpg/network-config/interface';
 import {
   ensureRootOrganisation,
@@ -57,14 +57,12 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const verificationOn = await getNetworkConfig().then(verificationEnabledAnywhere, () => null);
-  if (verificationOn !== null) {
-    try {
-      initCredentialService(verificationOn);
-    } catch (err) {
-      logger.error({ err }, 'failed to initialise the credential service');
-      process.exit(1);
-    }
+  const verificationOn = await getNetworkConfig().then(verificationEnabledAnywhere, () => false);
+  try {
+    assertCredentialServiceConfig(verificationOn);
+  } catch (err) {
+    logger.error({ err }, 'failed to initialise the credential service');
+    process.exit(1);
   }
 
   try {

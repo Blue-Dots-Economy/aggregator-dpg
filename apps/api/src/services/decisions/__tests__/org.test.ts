@@ -12,6 +12,8 @@ import { approveOrg, grantOwnerAccess } from '../org.js';
 import { CredentialServiceFake } from '@aggregator-dpg/profile-verification/testing';
 import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import { _setCredentialService } from '../../credential-service.js';
+import { _setNetworkConfig } from '../../network-config.js';
+import { buildBlueDotConfig } from '@aggregator-dpg/network-config/testing';
 
 const log = pino({ level: 'silent' }) as unknown as FastifyBaseLogger;
 const ORG_ID = '33333333-3333-4333-8333-333333333333';
@@ -133,7 +135,7 @@ describe('approveOrg', () => {
     });
 
     afterEach(() => {
-      _setCredentialService(null);
+      _setCredentialService(undefined);
     });
 
     it('creates the approved org DID', async () => {
@@ -150,6 +152,34 @@ describe('approveOrg', () => {
       );
       expect((await approve()).kind).toBe('approved');
       expect(credentials.dids.size).toBe(0);
+    });
+
+    it('warns when verification is on but no credential service is configured', async () => {
+      _setCredentialService(null);
+      _setNetworkConfig({
+        ...buildBlueDotConfig(),
+        features: {
+          domains: {
+            seeker: {
+              verification: {
+                enabled: true,
+                level: 'verification',
+                bulk_upload_confirmation: 'mandatory',
+              },
+            },
+          },
+        },
+      });
+      const warn = vi.spyOn(log, 'warn');
+      seedPending();
+      expect((await approve()).kind).toBe('approved');
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          expect.objectContaining({ org_id: ORG_ID, reason: 'credential_service_not_configured' }),
+        ),
+      );
+      warn.mockRestore();
+      _setNetworkConfig(null);
     });
 
     it('creates no DID when the approval loses', async () => {
