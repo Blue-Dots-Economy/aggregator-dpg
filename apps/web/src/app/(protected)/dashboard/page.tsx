@@ -911,6 +911,10 @@ function ParticipantTable<R extends ParticipantBase>({
   // Rows with synthetic `row-<index>` keys are not selectable.
   const isSelectable = (r: ParticipantBase): boolean => !r.id.startsWith('row-');
   const selectablePageRows = visibleRows.filter(isSelectable);
+  const selectedRows = useMemo(() => {
+    const current = new Map(rows.map((r) => [r.id, r]));
+    return [...selected.values()].map((r) => current.get(r.id) ?? r);
+  }, [selected, rows]);
   const allPageSelected =
     selectablePageRows.length > 0 && selectablePageRows.every((r) => selected.has(r.id));
 
@@ -1084,18 +1088,14 @@ function ParticipantTable<R extends ParticipantBase>({
             />
           )}
           <VerifyButton
-            selected={[...selected.values()]}
-            onVerify={() => setVerifyRow([...selected.values()][0] ?? null)}
+            selected={selectedRows}
+            onVerify={() => setVerifyRow(selectedRows[0] ?? null)}
           />
         </div>
       )}
 
       {selected.size > 0 && (
-        <BulkActionBar
-          selectedRows={[...selected.values()]}
-          domain={bulkDomain}
-          onClear={clearSelection}
-        />
+        <BulkActionBar selectedRows={selectedRows} domain={bulkDomain} onClear={clearSelection} />
       )}
 
       {/* Banner to extend the selection to every matching row. */}
@@ -1309,7 +1309,10 @@ function ParticipantTable<R extends ParticipantBase>({
           typeLabel={domainCfg?.singular_label ?? headingEntity}
           lifecycle={verifyRow.lifecycle_status}
           rowStatus={verifyRow.verification?.status}
-          onClose={() => setVerifyRow(null)}
+          onClose={(verified) => {
+            setVerifyRow(null);
+            if (verified) clearSelection();
+          }}
         />
       )}
     </div>
