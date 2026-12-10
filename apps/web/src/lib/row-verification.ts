@@ -53,7 +53,7 @@ export type VerifyBlock =
 export const VERIFY_BLOCK_KEYS: Record<VerifyBlock, string> = {
   none_selected: 'block_none_selected',
   many_selected: 'block_many_selected',
-  nothing_new: 'block_nothing_new',
+  nothing_new: 'error_nothing_to_check',
   draft: 'not_verifiable_draft',
   not_verifiable: 'error_not_verifiable',
 };
