@@ -82,6 +82,7 @@ export function VerifyDialog({
   onClose: () => void;
 }>) {
   const t = useTranslations('dashboard.verify');
+  const tCommon = useTranslations('common');
   const locale = useLocale();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -186,7 +187,7 @@ export function VerifyDialog({
           </p>
           <div className="flex justify-end gap-2">
             <Button kind="ghost" onClick={onClose} className="min-h-11 justify-center sm:min-h-0">
-              {showCancel ? t('cancel') : t('close')}
+              {showCancel ? tCommon('cancel') : t('close')}
             </Button>
             {!hideVerify && (
               <Button

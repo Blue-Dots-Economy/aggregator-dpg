@@ -292,7 +292,6 @@
       "optional": "Optional",
       "block_none_selected": "Select a profile to verify.",
       "block_many_selected": "Only one profile can be verified at a time. Select one profile.",
-      "block_nothing_new": "This profile is already verified and has nothing new to check.",
       "tab_all": "All",
       "tab_needs_review": "Needs Review ({count})",
       "tab_verified": "Verified ({count})",
@@ -301,7 +300,6 @@
       "not_added": "Not added",
       "check_hint": "Check these details with the participant before you verify.",
       "cannot_verify_missing": "Can't verify yet. Missing: {fields}. The participant has to add these first.",
-      "cancel": "Cancel",
       "nothing_new": "{verified}. Nothing new to check.",
       "tag_changed": "Changed",
       "tag_new": "New"
