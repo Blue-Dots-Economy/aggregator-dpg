@@ -80,7 +80,58 @@ describe('GET /v1/aggregator-config', () => {
     const res = await app.inject({ method: 'GET', url: '/v1/aggregator-config' });
     const body = res.json() as { domains: { id: string; verification: unknown }[] };
     const byId = Object.fromEntries(body.domains.map((d) => [d.id, d.verification]));
-    expect(byId.seeker).toEqual({ enabled: true, bulk_upload_confirmation: 'optional' });
+    expect(byId.seeker).toEqual({
+      enabled: true,
+      bulk_upload_confirmation: 'optional',
+      field_labels: {},
+    });
+    expect(byId.provider).toEqual({ enabled: false, bulk_upload_confirmation: null });
+  });
+
+  it('serves the field titles of a domain with verification on, and none when off', async () => {
+    const base = buildBlueDotConfig();
+    _setNetworkConfig(
+      buildBlueDotConfig({
+        domains: {
+          ...base.domains,
+          seeker: {
+            ...base.domains['seeker']!,
+            schema: {
+              properties: {
+                name: { type: 'string', title: 'Full Name' },
+                workExperienceYearsConditional: {
+                  type: 'number',
+                  title: 'Years of Work Experience',
+                },
+                untitled: { type: 'string' },
+              },
+            },
+          },
+        },
+        features: {
+          domains: {
+            seeker: {
+              verification: {
+                enabled: true,
+                level: 'verification',
+                bulk_upload_confirmation: 'optional',
+              },
+            },
+          },
+        },
+      }),
+    );
+    const res = await app.inject({ method: 'GET', url: '/v1/aggregator-config' });
+    const body = res.json() as { domains: { id: string; verification: unknown }[] };
+    const byId = Object.fromEntries(body.domains.map((d) => [d.id, d.verification]));
+    expect(byId.seeker).toEqual({
+      enabled: true,
+      bulk_upload_confirmation: 'optional',
+      field_labels: {
+        name: 'Full Name',
+        workExperienceYearsConditional: 'Years of Work Experience',
+      },
+    });
     expect(byId.provider).toEqual({ enabled: false, bulk_upload_confirmation: null });
   });
 
