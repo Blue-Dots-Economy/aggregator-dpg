@@ -137,6 +137,37 @@ describe('HttpSignalStackWriter verification', () => {
     });
   });
 
+  it('reads no refusal code from a 500 with the default server error body', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      jsonResponse(500, {
+        statusCode: 500,
+        error: 'Internal Server Error',
+        message: 'Internal Server Error',
+      }),
+    );
+    const result = await writerWith(fetchImpl).attachVerification(attachInput);
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.code).toBe('SIGNALSTACK_SERVER_ERROR');
+    expect(result.error.details).not.toHaveProperty('upstreamCode');
+  });
+
+  it('reads no refusal code from a 400 with the default validation body', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      jsonResponse(400, {
+        statusCode: 400,
+        code: 'FST_ERR_VALIDATION',
+        error: 'Bad Request',
+        message: 'body/item_id must be string',
+      }),
+    );
+    const result = await writerWith(fetchImpl).attachVerification(attachInput);
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.code).toBe('SIGNALSTACK_BAD_REQUEST');
+    expect(result.error.details).not.toHaveProperty('upstreamCode');
+  });
+
   it('refuses an attach without an acting org', async () => {
     const fetchImpl = vi.fn<typeof fetch>();
     const result = await writerWith(fetchImpl).attachVerification({

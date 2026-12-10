@@ -316,6 +316,19 @@ describe('participant verification routes', () => {
       });
     });
 
+    it('retries an attach that hit a Signals 500 and verifies', async () => {
+      const state = buildProfileVerification();
+      seedProfile(state);
+      writer.failNextAttach(
+        new UpstreamError('500', {
+          code: 'SIGNALSTACK_SERVER_ERROR',
+          details: { status: 500, upstreamCode: 'Internal Server Error' },
+        }),
+      );
+      const res = await verify(reviewVersion(ITEM, state));
+      expect(res.statusCode).toBe(200);
+    });
+
     it('signs after one quick retry', async () => {
       const state = buildProfileVerification();
       seedProfile(state);
