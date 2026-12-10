@@ -85,6 +85,15 @@ Migration 0028 created a fixed Default org (`slug = 'default'`) for coordinators
 - 0041 deletes the Default org when nothing references it. Its role grants, invites and known-as row go with it; consent rows stay, with the org link cleared.
 - It refuses, with a count per table and no personal data, while anything still references the org: coordinators of any status, their onboarding batches, uploads, registration links, link submissions or campaign jobs, or a child org. The database is left unchanged and the new API pods do not start, so roll the deploy back.
 - **Before deploying to an existing instance:** count what is left in the Default org, then move or delete those coordinators with the adhoc script `coordinator-org-move` (adhoc-scripts repo) until its `verify` reports the source org empty.
+- **Also before deploying: check who owns the Default org.** When its owner is not the root's owner (possible only if `DEFAULT_ORG_OWNER_EMAIL` was once set), deleting the org also deletes that owner's admin account if it owns nothing else, but its Keycloak user keeps the `org_owner` role and its sessions. After deploying, remove that role and end its sessions in Keycloak. Read-only check (1 = same owner):
+
+  ```sql
+  SELECT (d.org_owner = r.org_owner)::int AS default_owned_by_network_admin
+    FROM organisations d, organisations r
+   WHERE d.slug = 'default' AND d.org_type = 'aggregator' AND r.org_type = 'network_facilitator';
+  ```
+
+- **Deploy the API and web images together.** The web before this release requires `is_default` in the org responses, which the API no longer sends, so console pages can fail while old web pods are still running. This clears when the web rollout finishes; do not leave the web paused or rolled back on the old tag.
 - 0041 keeps the org's Keycloak group id in `iam_audit` (`default_org_removed`). The API deletes that group at its next boot and records `default_org_group_removed`.
 - A fresh install still gets the Default org from 0028 and loses it in 0041, in the same migration run.
 - An instance upgraded from 0022 must give every coordinator an org first: the instance-upgrade check reports coordinators without one as `F14 coordinators_without_org`, a blocker. Upgrade with an earlier release, give them an org (or delete them), then upgrade to this one.
