@@ -158,8 +158,10 @@ suite('rbac catalogue (migrations 0030/0031) — integration', () => {
       await pool.query(`SELECT id FROM users WHERE user_type = 'admin' LIMIT 1`)
     ).rows[0]?.id;
     expect(admin).toBeTruthy();
-    const def = (await pool.query(`SELECT id FROM organisations WHERE slug = 'default'`)).rows[0]
-      .id;
+    // Any org works for the grant; the root always exists.
+    const rootOrg = (
+      await pool.query(`SELECT id FROM organisations WHERE org_type = 'network_facilitator'`)
+    ).rows[0].id;
     const role = buildRole({ key: 'auditor', permissions: ['profiles.view'] });
 
     expect(await store.createRole(role, admin)).toEqual({ ok: true, value: { created: true } });
@@ -182,7 +184,7 @@ suite('rbac catalogue (migrations 0030/0031) — integration', () => {
 
     await pool.query(
       `INSERT INTO user_role (user_id, role_key, org_id) VALUES ($1, 'auditor', $2)`,
-      [admin, def],
+      [admin, rootOrg],
     );
     expect(await store.deleteRole('auditor', admin)).toEqual({ ok: true, value: 'in_use' });
     await pool.query(`UPDATE user_role SET revoked_at = now() WHERE role_key = 'auditor'`);
