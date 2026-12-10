@@ -1141,6 +1141,30 @@ describe('<DashboardPageRoot />', () => {
       expect(screen.getByRole('dialog', { name: 'Alice Seeker' })).toBeInTheDocument();
     });
 
+    it("names a verified profile's new detail by the field's schema title", async () => {
+      mockUseAggregatorConfig.mockReturnValue({
+        data: {
+          ...CFG_FIXTURE,
+          domains: [
+            {
+              id: 'seeker',
+              label: 'Seekers',
+              plural_label: 'Seekers',
+              item_type: 'profile_1.0',
+              verification: {
+                enabled: true,
+                bulk_upload_confirmation: 'optional',
+                field_labels: { skills: 'Key Skills' },
+              },
+            },
+          ],
+        },
+      });
+      renderPage();
+      expect(screen.getAllByText('New detail to check: Key Skills').length).toBeGreaterThan(0);
+      expect(screen.queryByText('New detail to check: Skills')).toBeNull();
+    });
+
     it("names the profile type in the popup with the domain's singular label", async () => {
       mockUseAggregatorConfig.mockReturnValue({
         data: {

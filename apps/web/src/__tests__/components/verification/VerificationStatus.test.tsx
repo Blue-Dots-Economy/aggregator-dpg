@@ -40,4 +40,18 @@ describe('<VerificationStatus />', () => {
     expect(screen.getByText('status_verified')).toBeInTheDocument();
     expect(screen.getByText('row_new_detail:Date of birth')).toBeInTheDocument();
   });
+
+  it('names the fields by their schema titles', () => {
+    render(
+      <VerificationStatus
+        verification={{
+          ...base,
+          status: 'pending',
+          changed_fields: ['workExperienceYearsConditional', 'phone'],
+        }}
+        fieldLabels={{ workExperienceYearsConditional: 'Years of Work Experience' }}
+      />,
+    );
+    expect(screen.getByText('row_changed:Years of Work Experience, Phone')).toBeInTheDocument();
+  });
 });

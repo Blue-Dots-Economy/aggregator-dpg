@@ -35,7 +35,7 @@ const pending: VerificationScreen = {
   review_version: 'rv-1',
 };
 
-function open(onClose = vi.fn()) {
+function open(onClose = vi.fn(), fieldLabels?: Record<string, string>) {
   renderWithProviders(
     <>
       <button type="button">Opener</button>
@@ -46,6 +46,7 @@ function open(onClose = vi.fn()) {
         typeLabel="Seeker"
         lifecycle="live"
         rowStatus="pending"
+        fieldLabels={fieldLabels}
         onClose={onClose}
       />
     </>,
@@ -121,6 +122,22 @@ describe('<VerifyDialog />', () => {
     expect(screen.getByText('tag_new')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'verify' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'cancel' })).toBeNull();
+  });
+
+  it('names fields by their schema title, and by their key when a field has none', async () => {
+    screenCall.mockResolvedValue({
+      ...pending,
+      missing_required: ['email'],
+      changed_fields: ['phone'],
+      fields_to_check_again: ['skills'],
+    });
+    open(vi.fn(), { name: 'Full Name', phone: 'Mobile Number', skills: 'Key Skills' });
+    expect(await screen.findByText('cannot_verify_missing:Email')).toBeInTheDocument();
+    expect(screen.getByText('Full Name')).toBeInTheDocument();
+    expect(screen.getByText('Mobile Number')).toBeInTheDocument();
+    expect(screen.getByText('Key Skills')).toBeInTheDocument();
+    expect(screen.getByText('row_changed:Mobile Number')).toBeInTheDocument();
+    expect(screen.getByText('row_new_detail:Key Skills')).toBeInTheDocument();
   });
 
   it('shows who verified and allows a new detail to be checked', async () => {
