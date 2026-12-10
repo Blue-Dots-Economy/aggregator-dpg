@@ -470,9 +470,6 @@ services:
       # Approval flow
       APPROVAL_TOKEN_SECRET: ${APPROVAL_TOKEN_SECRET:?APPROVAL_TOKEN_SECRET must be set in .env (≥32 chars)}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@bluedots.local}
-      # Owner of the fixed Default org (migration 0028); optional. Unset: Default
-      # org approvals go to ADMIN_EMAILS.
-      DEFAULT_ORG_OWNER_EMAIL: ${DEFAULT_ORG_OWNER_EMAIL:-}
       # ─── Signals UI hand-off ──────────────────────────────────────────
       # Per-domain Signals UI login URLs (`domain=url` pairs). Without this
       # passed through, the feature was unreachable in the composed stack
