@@ -155,4 +155,4 @@ aggregator:
     hierarchy:
       max_depth: 3 # Default 1 (flat). Deepest allowed aggregator org.
       max_children: 50 # Direct children of any org, the network included. Omit for no limit.
-      max_total_orgs: 50 # Aggregator orgs in the instance (root and Default org not counted).
+      max_total_orgs: 50 # Aggregator orgs in the instance (the root not counted).
