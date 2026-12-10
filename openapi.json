@@ -24277,6 +24277,9 @@
                           "plural_label": {
                             "type": "string"
                           },
+                          "singular_label": {
+                            "type": "string"
+                          },
                           "item_type": {
                             "type": "string"
                           },
@@ -24387,6 +24390,7 @@
                           "id",
                           "label",
                           "plural_label",
+                          "singular_label",
                           "item_type",
                           "guardian_consent_required",
                           "go_live_required",

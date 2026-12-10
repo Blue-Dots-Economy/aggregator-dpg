@@ -635,6 +635,7 @@ function resolveDomains(
       id: d.id,
       label: tabLabel,
       pluralLabel: plural,
+      singularLabel: singular,
       itemType,
       schema,
       identity,
