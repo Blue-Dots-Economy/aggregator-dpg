@@ -91,6 +91,7 @@ const AggregatorConfigResponseSchema = z.object({
       id: z.string(),
       label: z.string(),
       plural_label: z.string(),
+      singular_label: z.string(),
       item_type: z.string(),
       /** From network.json; drives the registration birth-year field. */
       guardian_consent_required: z.boolean(),
@@ -194,6 +195,7 @@ export function registerAggregatorConfigRoutes(base: FastifyInstance): void {
             id: d.id,
             label: d.label,
             plural_label: d.pluralLabel,
+            singular_label: d.singularLabel,
             item_type: d.itemType,
             guardian_consent_required: d.guardianConsentRequired,
             go_live_required: d.goLiveRequired,

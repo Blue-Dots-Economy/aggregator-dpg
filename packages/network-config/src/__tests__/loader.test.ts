@@ -1089,9 +1089,11 @@ aggregator:
     if (!result.success) return;
     expect(result.value.domains['seeker']?.label).toBe('Job Seekers');
     expect(result.value.domains['seeker']?.pluralLabel).toBe('Job Seekers List');
+    expect(result.value.domains['seeker']?.singularLabel).toBe('Job Seeker');
     // provider has no override — falls back to the titleCase default.
     expect(result.value.domains['provider']?.label).toBe('Provider');
     expect(result.value.domains['provider']?.pluralLabel).toBe('Providers');
+    expect(result.value.domains['provider']?.singularLabel).toBe('Provider');
   });
 });
 

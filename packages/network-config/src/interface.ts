@@ -693,6 +693,8 @@ export interface ResolvedDomain {
   label: string;
   /** Plural label for tab + sidebar text. */
   pluralLabel: string;
+  /** Label for one profile of this domain. Defaults to the title-cased id. */
+  singularLabel: string;
   /** Default item type for this domain (first key of `item_schemas`). */
   itemType: string;
   /** JSON Schema for the default item type. */
