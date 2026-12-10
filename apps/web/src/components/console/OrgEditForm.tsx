@@ -104,7 +104,7 @@ export function OrgEditForm({
   showKnownAs,
 }: Readonly<{
   org: Org;
-  /** False for the Default org, the root and an org below the viewer's own. */
+  /** False for the root and an org below the viewer's own. */
   editable: boolean;
   /** The signed-in user owns this org: every detail but "known as". */
   canEdit: boolean;
@@ -344,7 +344,7 @@ export function OrgEditForm({
 
 /**
  * The organisation's details as plain text, for a viewer who cannot edit them:
- * the Default org, the root, an org below the viewer's own, or not the owner.
+ * the root, an org below the viewer's own, or not the owner.
  */
 function OrgDetailsReadOnly({
   current,
@@ -361,7 +361,7 @@ function OrgDetailsReadOnly({
   addresses: readonly string[];
   /** Whether the "known as" value is shown. */
   showKnownAs: boolean;
-  /** False for the Default org, the root and an org below the viewer's own. */
+  /** False for the root and an org below the viewer's own. */
   editable: boolean;
 }>) {
   const t = useTranslations('console');
@@ -398,9 +398,7 @@ function OrgDetailsReadOnly({
       value: addresses.length ? addresses.join('; ') : t('org.no_locations'),
     },
   ];
-  let note: string | null = null;
-  if (current.is_default) note = t('org.read_only');
-  else if (editable) note = t('org.details_owner_only');
+  const note = editable ? t('org.details_owner_only') : null;
   return (
     <ConsoleSection title={t('org.details')}>
       {note ? <p className="text-[13px] text-ink-500 mb-4">{note}</p> : null}

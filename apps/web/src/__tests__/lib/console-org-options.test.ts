@@ -22,7 +22,6 @@ const row = (
   name,
   org_type: 'aggregator',
   status: 'active',
-  is_default: false,
   is_network_admin_org: false,
   url: null,
   locations: [],

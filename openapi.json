@@ -3277,9 +3277,6 @@
                               "member"
                             ]
                           },
-                          "is_default": {
-                            "type": "boolean"
-                          },
                           "is_network_admin_org": {
                             "type": "boolean"
                           },
@@ -6372,9 +6369,6 @@
                             "retired"
                           ]
                         },
-                        "is_default": {
-                          "type": "boolean"
-                        },
                         "is_network_admin_org": {
                           "type": "boolean"
                         },
@@ -6965,9 +6959,6 @@
                               "retired"
                             ]
                           },
-                          "is_default": {
-                            "type": "boolean"
-                          },
                           "is_network_admin_org": {
                             "type": "boolean"
                           },
@@ -7507,9 +7498,6 @@
                         "inactive",
                         "retired"
                       ]
-                    },
-                    "is_default": {
-                      "type": "boolean"
                     },
                     "is_network_admin_org": {
                       "type": "boolean"
@@ -8131,9 +8119,6 @@
                         "retired"
                       ]
                     },
-                    "is_default": {
-                      "type": "boolean"
-                    },
                     "is_network_admin_org": {
                       "type": "boolean"
                     },
@@ -8746,9 +8731,6 @@
                         "inactive",
                         "retired"
                       ]
-                    },
-                    "is_default": {
-                      "type": "boolean"
                     },
                     "is_network_admin_org": {
                       "type": "boolean"

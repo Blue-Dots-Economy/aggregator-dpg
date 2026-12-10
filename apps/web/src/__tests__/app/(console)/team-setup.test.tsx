@@ -50,7 +50,6 @@ const org = (over: Partial<MeOrg>): MeOrg => ({
   slug: 'network',
   org_type: 'network_facilitator',
   role: 'owner',
-  is_default: false,
   is_network_admin_org: false,
   capabilities: ['network.administer'],
   ...over,

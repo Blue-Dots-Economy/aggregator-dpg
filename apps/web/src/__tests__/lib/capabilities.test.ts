@@ -61,16 +61,9 @@ describe('canManageOrg', () => {
 
 describe('canInvite', () => {
   const root = { id: 'root', org_type: 'network_facilitator' };
-  const dflt = {
-    id: 'dflt',
-    org_type: 'aggregator',
-    is_default: true,
-    capabilities: ['org.manage'],
-  };
   const real = {
     id: 'real',
     org_type: 'aggregator',
-    is_default: false,
     capabilities: ['org.manage'],
   };
 
@@ -78,10 +71,10 @@ describe('canInvite', () => {
     expect(canInvite({ capabilities: null, orgs: [] })).toBe(true);
   });
 
-  it('is not offered to a network admin that manages only the Default org', () => {
+  it('is not offered to a network admin that manages only the root', () => {
     const me = {
       capabilities: ['org.manage'],
-      orgs: [{ ...root, capabilities: ['orgs.onboard'] }, dflt],
+      orgs: [{ ...root, capabilities: ['orgs.onboard'] }],
     };
     expect(canInvite(me)).toBe(false);
   });
@@ -100,7 +93,7 @@ describe('canInvite', () => {
     const nao = { ...real, id: 'nao', is_network_admin_org: true };
     const me = {
       capabilities: ['org.manage'],
-      orgs: [{ ...root, capabilities: ['orgs.onboard'] }, dflt, nao],
+      orgs: [{ ...root, capabilities: ['orgs.onboard'] }, nao],
     };
     expect(canInvite(me)).toBe(true);
   });
@@ -138,10 +131,9 @@ describe('canViewCoordinators', () => {
 });
 
 describe('coordinatorsHref', () => {
-  const org = (id: string, over: { org_type?: string; is_default?: boolean } = {}) => ({
+  const org = (id: string, over: { org_type?: string } = {}) => ({
     id,
     org_type: 'aggregator',
-    is_default: false,
     ...over,
   });
 
@@ -161,27 +153,29 @@ describe('coordinatorsHref', () => {
     );
   });
 
-  it('does not count the Default organisation', () => {
+  it('does not count the root', () => {
     expect(
-      coordinatorsHref({ is_network_admin: false, orgs: [org('d', { is_default: true })] }),
-    ).toBe('/console/coordinators');
+      coordinatorsHref({
+        is_network_admin: false,
+        orgs: [org('root', { org_type: 'network_facilitator' }), org('a')],
+      }),
+    ).toBe('/console');
   });
 });
 
 describe('ownProfileOrgId', () => {
-  const org = (id: string, over: { org_type?: string; is_default?: boolean } = {}) => ({
+  const org = (id: string, over: { org_type?: string } = {}) => ({
     id,
     org_type: 'aggregator',
-    is_default: false,
     ...over,
   });
 
-  it('is the one organisation an owner owns, Default left out', () => {
+  it('is the one aggregator organisation an owner owns', () => {
     expect(
       ownProfileOrgId({
         is_network_admin: false,
         capabilities: null,
-        orgs: [org('a'), org('d', { is_default: true })],
+        orgs: [org('a')],
       }),
     ).toBe('a');
   });
@@ -202,22 +196,14 @@ describe('ownProfileOrgId', () => {
 
 describe('canOnboardOrgsUnder', () => {
   const root = { id: 'root', org_type: 'network_facilitator', capabilities: ['orgs.onboard'] };
-  const dflt = {
-    id: 'dflt',
-    org_type: 'aggregator',
-    is_default: true,
-    capabilities: ['orgs.onboard'],
-  };
   const own = {
     id: 'own',
     org_type: 'aggregator',
-    is_default: false,
     capabilities: ['orgs.onboard'],
   };
   const noOnboard = {
     id: 'x',
     org_type: 'aggregator',
-    is_default: false,
     capabilities: ['org.manage'],
   };
 
@@ -226,8 +212,10 @@ describe('canOnboardOrgsUnder', () => {
     expect(canOnboardOrgsUnder({ capabilities: ['orgs.onboard'] }, own)).toBe(true);
   });
 
-  it('never offers the Default organisation', () => {
-    expect(canOnboardOrgsUnder({ capabilities: null }, dflt)).toBe(false);
+  it('never offers an organisation that is neither the network nor an aggregator', () => {
+    expect(canOnboardOrgsUnder({ capabilities: null }, { id: 'odd', org_type: 'unknown' })).toBe(
+      false,
+    );
   });
 
   it('does not offer an organisation without orgs.onboard', () => {
@@ -246,7 +234,6 @@ describe('selfAddOrgs', () => {
     slug: id,
     org_type: 'aggregator',
     role: 'owner',
-    is_default: false,
     is_network_admin_org: false,
     capabilities: ['org.manage'],
     ...over,
@@ -280,17 +267,15 @@ describe('selfAddOrgs', () => {
   it('offers the network admin, and any owner of the root, only the network admin org', () => {
     const root = owned('root', { org_type: 'network_facilitator' });
     const nao = owned('nao', { is_network_admin_org: true });
-    const dflt = owned('dflt', { is_default: true });
     expect(selfAddOrgs(me([owned('a')], { is_network_admin: true }))).toEqual([]);
     expect(selfAddOrgs(me([root, owned('a')]))).toEqual([]);
-    expect(selfAddOrgs(me([root, dflt, owned('a'), nao], { is_network_admin: true }))).toEqual([
+    expect(selfAddOrgs(me([root, owned('a'), nao], { is_network_admin: true }))).toEqual([
       { id: 'nao', name: 'Org nao' },
     ]);
   });
 
-  it('leaves out the Default organisation, a member organisation and one not managed', () => {
+  it('leaves out a member organisation and one not managed', () => {
     const orgs = [
-      owned('dflt', { is_default: true }),
       owned('member', { role: 'member' }),
       owned('viewed', { capabilities: ['profiles.view'] }),
       owned('a'),
