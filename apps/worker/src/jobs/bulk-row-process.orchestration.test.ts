@@ -125,7 +125,7 @@ vi.mock('../config.js', () => ({
     LOG_LEVEL: 'silent',
     NODE_ENV: 'test',
     PHONE_COUNTRIES: ['IN'],
-    BULK_VERIFY_ATTEMPTS: 1,
+    BULK_VERIFY_ATTEMPTS: 2,
     BULK_VERIFY_RETRY_BASE_MS: 1,
   },
 }));
@@ -860,7 +860,9 @@ describe('processBulkRow — verification', () => {
 
   it('counts a row as not recorded when signing fails', async () => {
     _setSignalStackWriter(new VerifiableSignalStackWriter());
-    credentials.failNextSign(new UpstreamError('down', { code: 'CREDENTIAL_SERVICE_UNAVAILABLE' }));
+    const down = new UpstreamError('down', { code: 'CREDENTIAL_SERVICE_UNAVAILABLE' });
+    credentials.failNextSign(down);
+    credentials.failNextSign(down);
     await processBulkRow(makeJob({ verificationConfirmed: true }));
     const commit = commitArgs();
     expect(commit.outcome).toBe('passed');
@@ -868,6 +870,19 @@ describe('processBulkRow — verification', () => {
     expect(JSON.parse(commit.errorPayload).reasons).toEqual([
       'Verification not recorded (the verification service was unavailable)',
     ]);
+  });
+
+  it('retries an attach that hit a Signals 500 and verifies the row', async () => {
+    const writer = new VerifiableSignalStackWriter();
+    _setSignalStackWriter(writer);
+    writer.failNextAttach(
+      new UpstreamError('500', {
+        code: 'SIGNALSTACK_SERVER_ERROR',
+        details: { status: 500, upstreamCode: 'Internal Server Error' },
+      }),
+    );
+    await processBulkRow(makeJob({ verificationConfirmed: true }));
+    expect(commitArgs().verification).toBe('verified');
   });
 
   it('counts a row as not recorded when no credential service is configured', async () => {
