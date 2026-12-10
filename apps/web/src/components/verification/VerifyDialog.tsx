@@ -19,7 +19,7 @@ import { VerificationPill } from './VerificationStatus';
 import { HttpError } from '../../services/http';
 import type { VerificationScreen } from '../../services/verification.service';
 import type { LifecycleStatus } from '../../types';
-import { VERIFY_BLOCK_KEYS, type RowVerification } from '../../lib/row-verification';
+import type { RowVerification } from '../../lib/row-verification';
 import { useVerificationScreen, useVerifyProfile } from '../../hooks/useVerification';
 import { fieldLabel, formatFieldValue } from '../../lib/verification-fields';
 
@@ -64,7 +64,6 @@ export function VerifyDialog({
   typeLabel,
   lifecycle,
   rowStatus,
-  blocked,
   onClose,
 }: Readonly<{
   /** The profile to show; `null` keeps the popup closed. */
@@ -77,8 +76,6 @@ export function VerifyDialog({
   lifecycle: LifecycleStatus | undefined;
   /** The row's verification status, shown until the profile's fields load. */
   rowStatus: RowVerification['status'] | undefined;
-  /** Why the profile cannot be verified, from its row; `null` when it can. */
-  blocked: 'draft' | 'not_verifiable' | null;
   onClose: () => void;
 }>) {
   const t = useTranslations('dashboard.verify');
@@ -120,8 +117,8 @@ export function VerifyDialog({
         })
       : null;
   const nothingNew = data?.status === 'verified' && !canVerify(data) && missing.length === 0;
-  const hideVerify = verify.isSuccess || screen.isError || (nothingNew && blocked === null);
-  const showCancel = !hideVerify && blocked === null && missing.length === 0;
+  const hideVerify = verify.isSuccess || screen.isError || nothingNew;
+  const showCancel = !hideVerify && missing.length === 0;
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgb(13_21_48/0.35)] p-0 sm:items-center sm:p-5">
@@ -171,7 +168,6 @@ export function VerifyDialog({
         <div className="flex flex-col gap-3 border-t border-(--bd-border) px-5 py-3.5 sm:flex-row sm:items-center sm:px-[22px]">
           <p aria-live="polite" className="flex-1 text-[12.5px]">
             <FooterText
-              blocked={blocked}
               succeeded={verify.isSuccess}
               errorKey={
                 verify.isError && !detailsChanged
@@ -193,7 +189,7 @@ export function VerifyDialog({
               <Button
                 kind="primary"
                 icon={<ShieldCheck size={15} />}
-                disabled={blocked !== null || !data || !canVerify(data) || verify.isPending}
+                disabled={!data || !canVerify(data) || verify.isPending}
                 onClick={() => {
                   if (data?.review_version && itemId) {
                     verify.mutate({ itemId, reviewVersion: data.review_version });
@@ -213,7 +209,6 @@ export function VerifyDialog({
 }
 
 function FooterText({
-  blocked,
   succeeded,
   errorKey,
   loading,
@@ -222,7 +217,6 @@ function FooterText({
   verifiedLine,
   nothingNew,
 }: Readonly<{
-  blocked: 'draft' | 'not_verifiable' | null;
   succeeded: boolean;
   errorKey: string | null;
   loading: boolean;
@@ -232,7 +226,6 @@ function FooterText({
   nothingNew: boolean;
 }>) {
   const t = useTranslations('dashboard.verify');
-  if (blocked) return <span className="text-rose-600">{t(VERIFY_BLOCK_KEYS[blocked])}</span>;
   if (succeeded) return <span className="text-emerald-700">{t('success')}</span>;
   if (errorKey) return <span className="text-rose-600">{t(errorKey)}</span>;
   if (loading) return <span className="text-ink-400">{t('loading')}</span>;

@@ -35,7 +35,7 @@ const pending: VerificationScreen = {
   review_version: 'rv-1',
 };
 
-function open(onClose = vi.fn(), blocked: 'draft' | 'not_verifiable' | null = null) {
+function open(onClose = vi.fn()) {
   renderWithProviders(
     <>
       <button type="button">Opener</button>
@@ -46,7 +46,6 @@ function open(onClose = vi.fn(), blocked: 'draft' | 'not_verifiable' | null = nu
         typeLabel="Seeker"
         lifecycle="live"
         rowStatus="pending"
-        blocked={blocked}
         onClose={onClose}
       />
     </>,
@@ -69,7 +68,6 @@ describe('<VerifyDialog />', () => {
         typeLabel=""
         lifecycle={undefined}
         rowStatus={undefined}
-        blocked={null}
         onClose={vi.fn()}
       />,
     );
@@ -167,17 +165,6 @@ describe('<VerifyDialog />', () => {
     await screen.findByText('welding, driving');
     fireEvent.click(screen.getByRole('button', { name: 'verify' }));
     expect(await screen.findByText(text)).toBeInTheDocument();
-  });
-
-  it.each([
-    ['draft', 'not_verifiable_draft'],
-    ['not_verifiable', 'error_not_verifiable'],
-  ] as const)('explains up front why a %s profile cannot be verified', async (blocked, text) => {
-    screenCall.mockResolvedValue(pending);
-    open(vi.fn(), blocked);
-    await screen.findByText('welding, driving');
-    expect(screen.getByText(text)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'verify' })).toBeDisabled();
   });
 
   it('reads an unknown failure as try again', async () => {

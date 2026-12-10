@@ -77,13 +77,3 @@ export function verifyBlock(selected: readonly VerifyCandidate[]): VerifyBlock |
   if (only?.verification?.status === 'verified') return 'nothing_new';
   return only?.lifecycle_status === 'draft' ? 'draft' : 'not_verifiable';
 }
-
-/**
- * Says why a single row cannot be verified at all, for the verify popup.
- *
- * @returns `draft` or `not_verifiable`, or `null` when Verify may run or the row only has nothing new.
- */
-export function unverifiableReason(row: VerifyCandidate): 'draft' | 'not_verifiable' | null {
-  const block = verifyBlock([row]);
-  return block === 'draft' || block === 'not_verifiable' ? block : null;
-}
