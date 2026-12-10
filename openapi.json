@@ -24377,6 +24377,12 @@
                                   "mandatory",
                                   "optional"
                                 ]
+                              },
+                              "field_labels": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string"
+                                }
                               }
                             },
                             "required": [
