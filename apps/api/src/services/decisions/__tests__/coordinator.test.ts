@@ -6,7 +6,7 @@ import { SignalStackWriterFake } from '@aggregator-dpg/signalstack-writer/testin
 import { UserStoreFake, buildCoordinator, _setUserStore } from '../../user-store/index.js';
 import {
   OrganisationStoreFake,
-  buildDefaultOrg,
+  buildOrganisation,
   _setOrganisationStore,
 } from '../../organisation-store/index.js';
 import { IdpAdminFake, KC_ATTR, _setIdpAdmin } from '../../idp-admin/index.js';
@@ -15,6 +15,12 @@ import { _setSignalStackWriter } from '../../signalstack.js';
 import { approveCoordinator } from '../coordinator.js';
 
 const ID = '11111111-1111-4111-8111-111111111111';
+/** The coordinator's org. */
+const TEAM_ORG = buildOrganisation({
+  id: '00000000-0000-4000-8000-0000000000d0',
+  slug: 'team',
+  status: 'active',
+});
 const log = pino({ level: 'silent' }) as unknown as FastifyBaseLogger;
 
 describe('approveCoordinator', () => {
@@ -29,12 +35,11 @@ describe('approveCoordinator', () => {
         id: ID,
         status: 'pending',
         type: 'seeker',
-        parentOrgId: buildDefaultOrg().id,
-        isDefaultOrg: true,
+        parentOrgId: TEAM_ORG.id,
       }),
     ]);
     const orgs = new OrganisationStoreFake();
-    orgs.seed([buildDefaultOrg()]);
+    orgs.seed([TEAM_ORG]);
     idp = new IdpAdminFake();
     const user = await idp.createUser({
       email: 'c@x.test',
@@ -125,7 +130,7 @@ describe('approveCoordinator', () => {
 
   it('refuses to approve into an inactive org', async () => {
     const orgs = new OrganisationStoreFake();
-    orgs.seed([{ ...buildDefaultOrg(), status: 'inactive' }]);
+    orgs.seed([{ ...TEAM_ORG, status: 'inactive' }]);
     _setOrganisationStore(orgs);
     expect(await approve()).toEqual({ kind: 'org_inactive' });
   });

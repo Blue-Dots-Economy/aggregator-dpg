@@ -60,16 +60,6 @@ const ConfigSchema = z.object({
   /** Comma-separated list of admin recipient email addresses. */
   ADMIN_EMAILS: z.string().default(''),
   /**
-   * Optional owner of the Default org. When set, boot makes this account the
-   * Default org's owner and its coordinator reviews go here; otherwise to `ADMIN_EMAILS`.
-   */
-  DEFAULT_ORG_OWNER_EMAIL: z
-    .string()
-    .trim()
-    .transform((v) => v.toLowerCase())
-    .pipe(z.union([z.literal(''), z.email()]))
-    .default(''),
-  /**
    * Per-domain Signals UI login URLs, as comma-separated `domain=url` pairs:
    *
    *   SIGNALS_UI_URLS=seeker=https://signals-seeker.example/auth/login,provider=https://...
@@ -302,17 +292,6 @@ assertSignalStackClientIdentity(config);
 export const corsOrigins: string[] = config.CORS_ORIGINS.split(',')
   .map((s) => s.trim())
   .filter(Boolean);
-
-/**
- * The configured owner of the Default org, or `null`.
- *
- * Read from the environment at call time, so tests can change it.
- *
- * @returns The lowercased email, or `null` when unset or blank.
- */
-export function defaultOrgOwnerEmail(): string | null {
-  return process.env.DEFAULT_ORG_OWNER_EMAIL?.trim().toLowerCase() || null;
-}
 
 /**
  * Recipient address for contact-support submissions.

@@ -135,9 +135,13 @@ export async function runMigrationGuards(
 
 /**
  * Whether the database holds any registration data: a coordinator, an
- * aggregator org other than Default, or an invite. Probes old and new table names.
+ * aggregator org other than the Default org, or an invite. Probes old and new
+ * table names.
  *
- * Rows seeded by migrations or boot (root, Default org, their owners) do not count.
+ * Rows seeded by migrations or boot (the root, their owners and, from 0028 to
+ * 0040, the Default org) do not count. The guard runs before pending
+ * migrations, so a database that has not applied 0041 still has the Default
+ * org; the `slug <> 'default'` probe keeps it from counting as data.
  *
  * @param pool - Postgres pool.
  * @returns `true` when any such row exists.

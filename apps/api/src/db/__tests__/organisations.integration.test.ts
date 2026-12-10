@@ -25,6 +25,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { hasRegistrationData } from '../migration-guards.js';
 import { _setDbClients, closeDb, getDb, getPool } from '../client.js';
 import { reconcileRootOrganisations } from '../../services/organisation-root.js';
+import { LAST_WITH_DEFAULT_ORG_IDX, migrationsUpTo } from './migration-folder.js';
 
 const adminUrl = process.env.INTEGRATION_DATABASE_URL;
 const suite = adminUrl ? describe : describe.skip;
@@ -142,6 +143,8 @@ async function seedOrg(
 suite('organisations (migration 0028) — integration', () => {
   let admin: pg.Client;
   let tmpDir: string;
+  /** Upgrades stop at 0040: 0041 removes the Default org this suite seeds into. */
+  let upToLastWithDefault: string;
   let beforeFolder: string;
   let upToFolder: string;
   const created: string[] = [];
@@ -193,6 +196,7 @@ suite('organisations (migration 0028) — integration', () => {
     ) as { entries: JournalEntry[] } & Record<string, unknown>;
     const before = journal.entries.filter((e) => e.idx <= LAST_BEFORE_IDX);
     tmpDir = await mkdtemp(path.join(os.tmpdir(), 'organisations-'));
+    upToLastWithDefault = await migrationsUpTo(tmpDir, LAST_WITH_DEFAULT_ORG_IDX);
     beforeFolder = path.join(tmpDir, 'migrations');
     await mkdir(path.join(beforeFolder, 'meta'), { recursive: true });
     for (const e of before) {
@@ -534,9 +538,9 @@ suite('organisations (migration 0028) — integration', () => {
     expect(ins.org_id).toBe(ids.orgC);
   });
 
-  describe("at the current head (the boot reconcile is today's app code)", () => {
+  describe("at 0040, the last migration with the Default org (the boot reconcile is today's app code)", () => {
     beforeAll(async () => {
-      await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_DIR });
+      await migrate(drizzle(pool), { migrationsFolder: upToLastWithDefault });
     }, TIMEOUT_MS);
 
     it('is at the head schema', async () => {
@@ -557,19 +561,11 @@ suite('organisations (migration 0028) — integration', () => {
           nfName: 'Blue Dots Network',
           nfLegalName: 'Blue Dots Foundation',
           nfOwnerEmail: 'ops@x.test',
-          defaultOwnerEmail: 'default.owner@x.test',
         },
         getDb(),
       );
       expect(state?.root.slug).toBe('blue-dots');
       expect(state?.root.ownerEmail).toBe('ops@x.test');
-      expect(state?.defaultOrg.ownerEmail).toBe('default.owner@x.test');
-      // The placeholder owner and its contact are gone.
-      const ph = await one<{ n: number }>(
-        pool,
-        `SELECT count(*)::int AS n FROM contact WHERE email = 'network-admin@nf.invalid'`,
-      );
-      expect(ph.n).toBe(0);
       // Idempotent.
       const again = await reconcileRootOrganisations(
         {
@@ -577,16 +573,10 @@ suite('organisations (migration 0028) — integration', () => {
           nfName: 'Blue Dots Network',
           nfLegalName: 'Blue Dots Foundation',
           nfOwnerEmail: 'ops@x.test',
-          defaultOwnerEmail: 'default.owner@x.test',
         },
         getDb(),
       );
-      expect(again?.changed).toEqual({
-        slug: false,
-        name: false,
-        rootOwner: false,
-        defaultOwner: false,
-      });
+      expect(again?.changed).toEqual({ slug: false, name: false, rootOwner: false });
       expect(await hasRegistrationData(pool as never)).toBe(true);
     });
 
@@ -602,7 +592,6 @@ suite('organisations (migration 0028) — integration', () => {
           nfName: 'Blue Dots Network',
           nfLegalName: 'Blue Dots Foundation',
           nfOwnerEmail: 'owner.c@x.test',
-          defaultOwnerEmail: 'default.owner@x.test',
         },
         getDb(),
       );
@@ -636,7 +625,6 @@ suite('organisations (migration 0028) — integration', () => {
         nfName: null,
         nfLegalName: null,
         nfOwnerEmail: 'ops@x.test',
-        defaultOwnerEmail: null,
       },
       getDb(),
     );

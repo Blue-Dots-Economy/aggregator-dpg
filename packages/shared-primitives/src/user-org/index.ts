@@ -184,7 +184,8 @@ export const MeOrgSchema = z.object({
   slug: z.string(),
   org_type: OrgTypeSchema,
   role: z.enum(['owner', 'member']),
-  is_default: z.boolean(),
+  /** Not sent by the API. Optional so that clients still reading it compile; always absent. */
+  is_default: z.boolean().optional(),
   /** The fixed network admin org, which takes the network admin's own coordinators. */
   is_network_admin_org: z.boolean(),
   /** The caller's permissions in this organisation (RBAC); `null` when access control is off. */
@@ -386,7 +387,8 @@ export const OrgSchema = z.object({
   name: z.string(),
   org_type: OrgTypeSchema,
   status: UserOrgStatusSchema,
-  is_default: z.boolean(),
+  /** Not sent by the API. Optional so that clients still reading it compile; always absent. */
+  is_default: z.boolean().optional(),
   /** The fixed network admin org, which takes the network admin's own coordinators. */
   is_network_admin_org: z.boolean(),
   locations: z.array(BecknLocationSchema),
@@ -441,14 +443,14 @@ export const OrgReadOrgSchema = OrgSchema.extend({
   /**
    * Only with `fields=known_as_values`. The "known as" values the org defines
    * for its direct children. Null when the org cannot have child orgs: it is
-   * at `max_depth`, or it is the Default org.
+   * at `max_depth`.
    */
   known_as_values: KnownAsValuesSchema.nullable().optional(),
   /**
    * Only with `fields=parent.known_as_values`. The parent org and its stored
    * "known as" list, which holds this org's choices (see {@link knownAsChoices}).
    * Null when the caller cannot set this org's `known_as`: it does not own the
-   * parent, or the org is the root, the Default org or rejected.
+   * parent, or the org is the root or rejected.
    */
   parent: OrgReadParentSchema.nullable().optional(),
 });

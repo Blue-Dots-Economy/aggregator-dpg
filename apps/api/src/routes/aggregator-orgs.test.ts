@@ -6,7 +6,6 @@ import { buildApp } from '../app.js';
 import {
   OrganisationStoreFake,
   buildOrganisation,
-  buildDefaultOrg,
   _setOrganisationStore,
   OrganisationStoreBase,
   type Organisation,
@@ -504,6 +503,14 @@ describe('aggregator-orgs routes', () => {
       parentId: ROOT_ID,
       knownAs: 'state',
     });
+    const REJECTED_PARENT = buildOrganisation({
+      id: '00000000-0000-4000-8000-0000000000f9',
+      slug: 'rejected-parent',
+      displayName: 'Rejected Parent',
+      ownerEmail: 'rejected@test.local',
+      status: 'inactive',
+      parentId: ROOT_ID,
+    });
     const create = (payload: Record<string, unknown>) => acceptInvite(payload);
     const storedParent = async (orgId: string) => {
       const r = await orgStore.findById(orgId);
@@ -590,11 +597,11 @@ describe('aggregator-orgs routes', () => {
 
     it.each([
       ['an unknown org', '00000000-0000-4000-8000-0000000000ff'],
-      ['the Default org', buildDefaultOrg().id],
+      ['a rejected org', REJECTED_PARENT.id],
     ])(
       '409 TARGET_ORG_INACTIVE for an invite from %s, creating nothing',
       async (_label, parentId) => {
-        orgStore.seed([buildDefaultOrg()]);
+        orgStore.seed([REJECTED_PARENT]);
         const createGroup = vi.spyOn(idp, 'createGroup');
         const res = await create({ ...orgBody, parent_id: parentId });
         expect(res.statusCode).toBe(409);
@@ -770,9 +777,6 @@ describe('aggregator-orgs routes', () => {
         return { ok: true, value: null };
       }
       async findBySlug(): Promise<OrgStoreResult<Organisation | null>> {
-        return { ok: true, value: null };
-      }
-      async findDefault(): Promise<OrgStoreResult<Organisation | null>> {
         return { ok: true, value: null };
       }
       async findNetworkAdminOrg(): Promise<OrgStoreResult<Organisation | null>> {

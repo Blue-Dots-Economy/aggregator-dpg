@@ -58,8 +58,6 @@ interface FakeState {
   takenSlugs: string[];
   /** Users the reconcile asked to release. */
   released: string[];
-  /** Addresses that own an aggregator org other than Default. */
-  orgOwnerEmails?: string[];
   /** Coordinator accounts: their owner's admin account (same contact), org and status. */
   coordinators?: Array<{ id: string; sameContactAs: string; orgId: string; status: string }>;
   sql: string[];
@@ -110,7 +108,7 @@ function fakeDb(state: FakeState) {
       const owns = state.orgs.some((o) => o.owner === params[0]);
       return owns ? [] : [{ id: params[0] }];
     }
-    if (/AS other_owner/.test(text)) {
+    if (/AS coordinator\b/.test(text)) {
       const email = params[0] as string;
       return [
         {
@@ -120,7 +118,6 @@ function fakeDb(state: FakeState) {
               u.coordinator &&
               !(u.inHomeOrg && (u.inactive || u.email === rootOwnerEmail())),
           ),
-          other_owner: (state.orgOwnerEmails ?? []).includes(email),
         },
       ];
     }
@@ -183,7 +180,7 @@ function fakeDb(state: FakeState) {
   return db;
 }
 
-/** A freshly migrated database: both orgs owned by the placeholder account. */
+/** A freshly migrated database: the root owned by the placeholder account. */
 function migratedState(over: Partial<FakeState> = {}): FakeState {
   return {
     hasTable: true,
@@ -193,15 +190,6 @@ function migratedState(over: Partial<FakeState> = {}): FakeState {
         type: 'network_facilitator',
         slug: 'network',
         name: 'Network',
-        legalName: null,
-        kcGroupId: null,
-        owner: 'u-ph',
-      },
-      {
-        id: 'dflt-1',
-        type: 'aggregator',
-        slug: 'default',
-        name: 'Default',
         legalName: null,
         kcGroupId: null,
         owner: 'u-ph',
@@ -221,7 +209,6 @@ const config = (over: Partial<RootConfig> = {}): RootConfig => ({
   nfName: 'Blue Dots Foundation',
   nfLegalName: 'Blue Dots Foundation',
   nfOwnerEmail: 'ops@example.org',
-  defaultOwnerEmail: null,
   ...over,
 });
 
@@ -231,29 +218,26 @@ describe('rootConfigFrom', () => {
       rootConfigFrom(
         { urlSlug: 'blue-dots', name: 'Blue Dots', legalName: 'Blue Dots Foundation' },
         ['Ops@Example.org', 'second@example.org'],
-        'Default@Example.org',
       ),
     ).toEqual({
       nfSlug: 'blue-dots',
       nfName: 'Blue Dots Foundation',
       nfLegalName: 'Blue Dots Foundation',
       nfOwnerEmail: 'ops@example.org',
-      defaultOwnerEmail: 'default@example.org',
     });
   });
 
   it('keeps everything when nothing is configured', () => {
-    expect(rootConfigFrom(null, [], null)).toEqual({
+    expect(rootConfigFrom(null, [])).toEqual({
       nfSlug: null,
       nfName: null,
       nfLegalName: null,
       nfOwnerEmail: null,
-      defaultOwnerEmail: null,
     });
   });
 
   it('falls back to the name when there is no legal name', () => {
-    expect(rootConfigFrom({ name: 'Net' }, [], null).nfName).toBe('Net');
+    expect(rootConfigFrom({ name: 'Net' }, []).nfName).toBe('Net');
   });
 });
 
@@ -269,9 +253,10 @@ describe('provisionRootIdp', () => {
     ...over,
   });
 
-  function recorder(conflict = false) {
+  function recorder(conflict = false, pendingGroup: string | null = null) {
     const groups = new Map<string, string>();
     const subjects = new Map<string, string>();
+    const removedGroups: string[] = [];
     const r: RootIdpRecorder = {
       async setGroupId(orgId, groupId) {
         groups.set(orgId, groupId);
@@ -281,9 +266,58 @@ describe('provisionRootIdp', () => {
         subjects.set(userId, subject);
         return true;
       },
+      async pendingDefaultGroup() {
+        return removedGroups.length > 0 ? null : pendingGroup;
+      },
+      async markDefaultGroupRemoved(groupId) {
+        removedGroups.push(groupId);
+      },
     };
-    return { r, groups, subjects };
+    return { r, groups, subjects, removedGroups };
   }
+
+  it('deletes the removed Default org group once and records it', async () => {
+    const idp = new IdpAdminFake();
+    const g = await idp.createGroup('org-default-0123abcd', { org_id: 'gone' });
+    if (!g.ok) throw new Error('seed');
+    const { r, removedGroups } = recorder(false, g.value.id);
+    const report = await provisionRootIdp(idp, { root: org({}) }, r);
+    expect(report.failures).toBe(0);
+    expect(idp.getGroup(g.value.id)).toBeUndefined();
+    expect(removedGroups).toEqual([g.value.id]);
+    const del = vi.spyOn(idp, 'deleteGroup');
+    await provisionRootIdp(idp, { root: org({}) }, r);
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it('keeps the removed Default org group pending when deleting it fails', async () => {
+    const idp = new IdpAdminFake();
+    const { r, removedGroups } = recorder(false, 'g-default');
+    vi.spyOn(idp, 'deleteGroup').mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'IDP_UNAVAILABLE', message: 'down' },
+    });
+    const report = await provisionRootIdp(idp, { root: org({}) }, r);
+    expect(report.failures).toBeGreaterThan(0);
+    expect(removedGroups).toEqual([]);
+  });
+
+  it('does not touch groups when no Default org group is pending', async () => {
+    const idp = new IdpAdminFake();
+    const del = vi.spyOn(idp, 'deleteGroup');
+    const { r } = recorder();
+    await provisionRootIdp(idp, { root: org({}) }, r);
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it('counts a failed read of the pending group as a failure and carries on', async () => {
+    const idp = new IdpAdminFake();
+    const { r } = recorder();
+    r.pendingDefaultGroup = () => Promise.reject(new Error('db down'));
+    const report = await provisionRootIdp(idp, { root: org({}) }, r);
+    expect(report.failures).toBe(1);
+    expect(report.groupsCreated).toBe(1);
+  });
 
   it('creates a group per org and a disabled user per configured owner', async () => {
     const idp = new IdpAdminFake();
@@ -292,12 +326,12 @@ describe('provisionRootIdp', () => {
       idp,
       {
         root: org({}),
-        defaultOrg: org({
+        networkAdminOrg: org({
           id: 'org-2',
-          slug: 'default',
-          name: 'Default',
+          slug: 'network-admin',
+          name: 'Network Team',
           ownerUserId: 'u-2',
-          ownerEmail: 'def@example.org',
+          ownerEmail: 'team@example.org',
         }),
       },
       r,
@@ -328,18 +362,17 @@ describe('provisionRootIdp', () => {
       idp,
       {
         root: org({}),
-        defaultOrg: org({ id: 'org-2', slug: 'default', name: 'Default' }),
         networkAdminOrg: org({ id: 'org-3', slug: 'network-admin', name: 'Network Team' }),
       },
       r,
     );
     expect(report.failures).toBe(0);
-    expect(report.groupsCreated).toBe(3);
+    expect(report.groupsCreated).toBe(2);
     expect(idp.getGroup(groups.get('org-3')!)?.name).toBe('org-network-admin-org-3');
-    // One owner for all three orgs: one IdP user, in every group.
+    // One owner for both orgs: one IdP user, in both groups.
     expect(report.usersCreated).toBe(1);
     expect(idp.groupsOf(subjects.get('u-1')!)).toEqual(
-      expect.arrayContaining([groups.get('org-1'), groups.get('org-2'), groups.get('org-3')]),
+      expect.arrayContaining([groups.get('org-1'), groups.get('org-3')]),
     );
   });
 
@@ -352,7 +385,12 @@ describe('provisionRootIdp', () => {
       idp,
       {
         root: org({}),
-        defaultOrg: org({ id: 'org-2', slug: 'default', kcGroupId: 'g-x', ownerSubject: 'sub-x' }),
+        networkAdminOrg: org({
+          id: 'org-2',
+          slug: 'network-admin',
+          kcGroupId: 'g-x',
+          ownerSubject: 'sub-x',
+        }),
       },
       r,
     );
@@ -369,7 +407,11 @@ describe('provisionRootIdp', () => {
       idp,
       {
         root: org({ ownerEmail: PLACEHOLDER_OWNER_EMAIL }),
-        defaultOrg: org({ id: 'o2', slug: 'default', ownerEmail: PLACEHOLDER_OWNER_EMAIL }),
+        networkAdminOrg: org({
+          id: 'o2',
+          slug: 'network-admin',
+          ownerEmail: PLACEHOLDER_OWNER_EMAIL,
+        }),
       },
       r,
     );
@@ -385,13 +427,18 @@ describe('provisionRootIdp', () => {
       idp,
       {
         root: org({}),
-        defaultOrg: org({ id: 'o2', slug: 'default', kcGroupId: 'g', ownerSubject: 's' }),
+        networkAdminOrg: org({
+          id: 'o2',
+          slug: 'network-admin',
+          kcGroupId: 'g',
+          ownerSubject: 's',
+        }),
       },
       r,
     );
-    // The root's group create fails, its owner link conflicts, and the Default
-    // owner's subject is unknown to the IdP: enabling it, granting the role and
-    // adding it to the group all fail.
+    // The root's group create fails, its owner link conflicts, and the home
+    // org owner's subject is unknown to the IdP: enabling it, granting the role
+    // and adding it to the group all fail.
     expect(report.failures).toBe(5);
   });
 
@@ -399,14 +446,18 @@ describe('provisionRootIdp', () => {
     const idp = new IdpAdminFake();
     // An earlier attempt created the root's group but its id was never stored.
     await idp.createGroup('org-network-org-1', { org_id: 'org-1' });
-    // A group with the Default org's name already names another org.
-    await idp.createGroup('org-default-org-2', { org_id: 'someone-else' });
+    // A group with the home org's name already names another org.
+    await idp.createGroup('org-network-admin-org-2', { org_id: 'someone-else' });
     const { r, groups } = recorder();
     const report = await provisionRootIdp(
       idp,
       {
         root: org({ ownerEmail: PLACEHOLDER_OWNER_EMAIL }),
-        defaultOrg: org({ id: 'org-2', slug: 'default', ownerEmail: PLACEHOLDER_OWNER_EMAIL }),
+        networkAdminOrg: org({
+          id: 'org-2',
+          slug: 'network-admin',
+          ownerEmail: PLACEHOLDER_OWNER_EMAIL,
+        }),
       },
       r,
     );
@@ -427,7 +478,12 @@ describe('provisionRootIdp', () => {
       idp,
       {
         root: org({ kcGroupId: g.value.id }),
-        defaultOrg: org({ id: 'org-2', slug: 'default', kcGroupId: 'g2', ownerSubject: 's' }),
+        networkAdminOrg: org({
+          id: 'org-2',
+          slug: 'network-admin',
+          kcGroupId: 'g2',
+          ownerSubject: 's',
+        }),
         replacedOwners: [{ orgId: 'org-1', subject: old.value.id, released: false }],
       },
       r,
@@ -454,7 +510,12 @@ describe('provisionRootIdp', () => {
       idp,
       {
         root: org({ kcGroupId: 'g1', ownerSubject: 's-new' }),
-        defaultOrg: org({ id: 'org-2', slug: 'default', kcGroupId: 'g2', ownerSubject: 's-new' }),
+        networkAdminOrg: org({
+          id: 'org-2',
+          slug: 'network-admin',
+          kcGroupId: 'g2',
+          ownerSubject: 's-new',
+        }),
         replacedOwners: [
           { orgId: 'org-1', subject: ours.value.id, released: true },
           { orgId: 'org-2', subject: shared.value.id, released: true },
@@ -487,7 +548,12 @@ describe('provisionRootIdp', () => {
       idp,
       {
         root: org({ kcGroupId: 'g1', ownerSubject: 's-new' }),
-        defaultOrg: org({ id: 'org-2', slug: 'default', kcGroupId: 'g2', ownerSubject: 's-new' }),
+        networkAdminOrg: org({
+          id: 'org-2',
+          slug: 'network-admin',
+          kcGroupId: 'g2',
+          ownerSubject: 's-new',
+        }),
         replacedOwners: [{ orgId: 'org-1', subject: shared.value.id, released: true }],
       },
       r,
@@ -507,7 +573,12 @@ describe('provisionRootIdp', () => {
       {
         // The new owner has no recorded subject yet; findByEmail reuses `person`.
         root: org({ kcGroupId: 'g1', ownerSubject: null }),
-        defaultOrg: org({ id: 'org-2', slug: 'default', kcGroupId: 'g2', ownerSubject: null }),
+        networkAdminOrg: org({
+          id: 'org-2',
+          slug: 'network-admin',
+          kcGroupId: 'g2',
+          ownerSubject: null,
+        }),
         replacedOwners: [{ orgId: 'org-1', subject: person.value.id, released: true }],
       },
       r,
@@ -526,9 +597,9 @@ describe('provisionRootIdp', () => {
       idp,
       {
         root: org({ kcGroupId: 'g1', ownerSubject: 's-new' }),
-        defaultOrg: org({
+        networkAdminOrg: org({
           id: 'org-2',
-          slug: 'default',
+          slug: 'network-admin',
           kcGroupId: 'g2',
           ownerSubject: kept.value.id,
         }),
@@ -546,7 +617,7 @@ describe('provisionRootIdp', () => {
     const { r, subjects } = recorder();
     const report = await provisionRootIdp(
       idp,
-      { root: org({}), defaultOrg: org({ id: 'org-2', slug: 'default' }) },
+      { root: org({}), networkAdminOrg: org({ id: 'org-2', slug: 'network-admin' }) },
       r,
     );
     expect(subjects.get('u-1')).toBeDefined();
@@ -566,7 +637,7 @@ describe('provisionRootIdp', () => {
     const { r, subjects } = recorder();
     const report = await provisionRootIdp(
       idp,
-      { root: org({}), defaultOrg: org({ id: 'org-2', slug: 'default' }) },
+      { root: org({}), networkAdminOrg: org({ id: 'org-2', slug: 'network-admin' }) },
       r,
     );
     expect(warn).toHaveBeenCalledWith(
@@ -597,7 +668,7 @@ describe('provisionRootIdp', () => {
       idp,
       {
         root: org({}),
-        defaultOrg: org({ id: 'org-2', slug: 'default', ownerSubject: 'sub-x' }),
+        networkAdminOrg: org({ id: 'org-2', slug: 'network-admin', ownerSubject: 'sub-x' }),
         replacedOwners: [{ orgId: 'org-1', subject: old.value.id, released: true }],
       },
       r,
@@ -616,7 +687,7 @@ describe('provisionRootIdp', () => {
       idp,
       {
         root: org({}),
-        defaultOrg: org({ id: 'org-2', slug: 'default', ownerSubject: 'sub-x' }),
+        networkAdminOrg: org({ id: 'org-2', slug: 'network-admin', ownerSubject: 'sub-x' }),
         replacedOwners: [{ orgId: 'org-1', subject: old.value.id, released: true }],
       },
       r,
@@ -634,20 +705,16 @@ describe('reconcileRootOrganisations', () => {
   });
 
   it('puts the configured slug, names and owners in place and releases the placeholder', async () => {
-    const state = await reconcileRootOrganisations(
-      config({ defaultOwnerEmail: 'def@example.org' }),
-    );
-    expect(state?.changed).toEqual({ slug: true, name: true, rootOwner: true, defaultOwner: true });
+    const state = await reconcileRootOrganisations(config());
+    expect(state?.changed).toEqual({ slug: true, name: true, rootOwner: true });
     expect(state?.root).toMatchObject({
       slug: 'blue-dots',
       name: 'Blue Dots Foundation',
       ownerEmail: 'ops@example.org',
       ownerUserId: 'admin-c-ops',
     });
-    // The Default owner had no contact yet: a phone-less one is created.
-    expect(state?.defaultOrg.ownerEmail).toBe('def@example.org');
     expect(h.state!.orgs[0]!.legalName).toBe('Blue Dots Foundation');
-    expect(h.state!.released).toEqual(['u-ph', 'u-ph']);
+    expect(h.state!.released).toEqual(['u-ph']);
     // The placeholder never had an IdP user, so there is nothing to remove.
     expect(state?.replacedOwners).toEqual([]);
     expect(h.state!.sql[0]).toMatch(/pg_advisory_xact_lock/);
@@ -658,15 +725,8 @@ describe('reconcileRootOrganisations', () => {
     h.state!.sql = [];
     h.state!.released = [];
     const again = await reconcileRootOrganisations(config({ nfLegalName: null }));
-    expect(again?.changed).toEqual({
-      slug: false,
-      name: false,
-      rootOwner: false,
-      defaultOwner: false,
-    });
+    expect(again?.changed).toEqual({ slug: false, name: false, rootOwner: false });
     expect(h.state!.sql.some((s) => /UPDATE|DELETE/.test(s))).toBe(false);
-    // Without DEFAULT_ORG_OWNER_EMAIL the Default org follows the root's owner.
-    expect(again?.defaultOrg.ownerUserId).toBe(again?.root.ownerUserId);
   });
 
   it('keeps the current slug when another live org holds the configured one', async () => {
@@ -689,11 +749,8 @@ describe('reconcileRootOrganisations', () => {
     });
     for (const o of h.state.orgs) o.owner = 'u-old';
     const state = await reconcileRootOrganisations(config());
-    expect(state?.replacedOwners).toEqual([
-      { orgId: 'root-1', subject: 's-old', released: true },
-      { orgId: 'dflt-1', subject: 's-old', released: true },
-    ]);
-    expect(h.state.released).toEqual(['u-old', 'u-old']);
+    expect(state?.replacedOwners).toEqual([{ orgId: 'root-1', subject: 's-old', released: true }]);
+    expect(h.state.released).toEqual(['u-old']);
   });
 
   it('refuses a root owner address that is a coordinator’s, keeping the current owner', async () => {
@@ -717,49 +774,9 @@ describe('reconcileRootOrganisations', () => {
     );
   });
 
-  it('refuses a Default owner address that is a coordinator’s, keeping the current owner', async () => {
-    h.state = migratedState();
-    h.state.users.set('coord-2', {
-      email: 'dflt@example.org',
-      subject: 's-coord2',
-      coordinator: true,
-    });
-    h.state.contacts.set('dflt@example.org', 'c-dflt');
-    const warn = vi.spyOn(logger, 'warn');
-    const state = await reconcileRootOrganisations(
-      config({ defaultOwnerEmail: 'dflt@example.org' }),
-    );
-    expect(state?.changed.defaultOwner).toBe(false);
-    expect(state?.defaultOrg.ownerEmail).not.toBe('dflt@example.org');
-    expect(warn).toHaveBeenCalledWith(
-      expect.objectContaining({ org: 'default', reason: 'owner_is_coordinator' }),
-      expect.any(String),
-    );
-  });
-  it('refuses a Default owner who already owns another org (C12)', async () => {
-    h.state = migratedState({
-      orgOwnerEmails: ['def@example.org'],
-      contacts: new Map([
-        ['ops@example.org', 'c-ops'],
-        ['def@example.org', 'c-def'],
-      ]),
-    });
-    const warn = vi.spyOn(logger, 'warn');
-    const state = await reconcileRootOrganisations(
-      config({ defaultOwnerEmail: 'def@example.org' }),
-    );
-    expect(state?.changed.rootOwner).toBe(true);
-    expect(state?.defaultOrg.ownerEmail).not.toBe('def@example.org');
-    expect(warn).toHaveBeenCalledWith(
-      expect.objectContaining({ org: 'default', reason: 'owner_owns_other_org' }),
-      expect.any(String),
-    );
-  });
-
   it('keeps the owners when no admin email is configured', async () => {
     const state = await reconcileRootOrganisations(config({ nfOwnerEmail: null }));
     expect(state?.changed.rootOwner).toBe(false);
-    expect(state?.changed.defaultOwner).toBe(false);
     expect(state?.root.ownerEmail).toBe(PLACEHOLDER_OWNER_EMAIL);
   });
 
@@ -782,7 +799,7 @@ describe('reconcileRootOrganisations', () => {
     const state = await reconcileRootOrganisations(config());
     const nao = h.state.orgs.find((o) => o.slug === 'network-admin');
     expect(nao?.owner).toBe(state?.root.ownerUserId);
-    // The placeholder owned only the root, Default and the network admin org: released.
+    // The placeholder owned only the root and the network admin org: released.
     expect(h.state.released).toContain('u-ph');
     expect(h.state.orgs.some((o) => o.owner === 'u-ph')).toBe(false);
     // A second boot changes nothing.
@@ -900,10 +917,10 @@ describe('reconcileRootOrganisations', () => {
     expect(h.state.orgs.find((o) => o.slug === 'network-admin')?.owner).toBe('u-ph');
   });
 
-  it('returns null when the Default org is missing', async () => {
-    h.state = migratedState();
-    h.state.orgs = h.state.orgs.filter((o) => o.slug !== 'default');
-    await expect(reconcileRootOrganisations(config())).resolves.toBeNull();
+  it('reconciles the root and never reads or writes an org with the slug default', async () => {
+    const state = await reconcileRootOrganisations(config());
+    expect(state?.root.ownerEmail).toBe('ops@example.org');
+    expect(h.state!.sql.some((q) => /'default'/.test(q))).toBe(false);
   });
 });
 
@@ -989,6 +1006,18 @@ describe('dbRootIdpRecorder', () => {
     vi.mocked(linkIdentity).mockRejectedValueOnce(new Error('down'));
     await expect(dbRootIdpRecorder.linkSubject('u-1', 's-1')).rejects.toThrow('down');
   });
+
+  it('reads the pending Default org group from the audit log, skipping a removed one', async () => {
+    await expect(dbRootIdpRecorder.pendingDefaultGroup()).resolves.toBeNull();
+    const q = h.state!.sql.at(-1)!;
+    expect(q).toMatch(/FROM iam_audit/);
+    expect(q).toMatch(/NOT EXISTS/);
+  });
+
+  it('records the removed Default org group in the audit log', async () => {
+    await dbRootIdpRecorder.markDefaultGroupRemoved('g-1');
+    expect(h.state!.sql.at(-1)).toMatch(/INSERT INTO iam_audit/);
+  });
 });
 
 describe('mirrorRootOrganisations', () => {
@@ -1003,7 +1032,7 @@ describe('mirrorRootOrganisations', () => {
     await mirrorRootOrganisations(state!, new IdpAdminFake());
     expect(h.state.orgs.every((o) => o.kcGroupId)).toBe(true);
     expect(info).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'success', groupsCreated: 2, failures: 0 }),
+      expect.objectContaining({ status: 'success', groupsCreated: 1, failures: 0 }),
     );
   });
 

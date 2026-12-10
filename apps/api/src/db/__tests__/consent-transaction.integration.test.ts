@@ -49,7 +49,7 @@ suite('consent in the create transaction (migration 0029) — integration', () =
   const aggStore = new PostgresUserStore();
   const orgStore = new PostgresOrganisationStore();
   let ledger: PostgresConsentLedger;
-  let defaultOrgId = '';
+  let teamOrgId = '';
 
   /** The routes' hook: a ledger row through the store's transaction; `err` throws. */
   const writes =
@@ -79,8 +79,16 @@ suite('consent in the create transaction (migration 0029) — integration', () =
     await migrate(getDb(), { migrationsFolder: MIGRATIONS_DIR });
     ledger = new PostgresConsentLedger(getDb());
     pool = new pg.Pool({ connectionString: realUrl, max: 4 });
-    defaultOrgId = (await pool.query(`SELECT id FROM organisations WHERE slug = 'default'`)).rows[0]
-      .id;
+    teamOrgId = (
+      await pool.query(
+        `INSERT INTO organisations (slug, name, org_type, parent_id, status, org_owner, profile,
+                                  created_by, updated_by)
+       SELECT $1, $1, 'aggregator', r.id, 'active', r.org_owner, '{}'::jsonb, 'it', 'it'
+         FROM organisations r WHERE r.org_type = 'network_facilitator'
+       RETURNING id`,
+        [`ct-team-${randomUUID().slice(0, 8)}`],
+      )
+    ).rows[0].id;
   });
 
   afterAll(async () => {
@@ -98,7 +106,7 @@ suite('consent in the create transaction (migration 0029) — integration', () =
       recordConsent,
       createdBy: 'it',
       updatedBy: 'it',
-      orgId: defaultOrgId,
+      orgId: teamOrgId,
       ...extra,
     };
   }
@@ -164,7 +172,7 @@ suite('consent in the create transaction (migration 0029) — integration', () =
     await pool.query(
       `INSERT INTO registration_invites (jti, org_id, email, status, expires_at, created_by, consumed_at)
        VALUES ($1, $2, 'invited@example.org', 'consumed', now() + interval '1 day', 'it', now())`,
-      [jti, defaultOrgId],
+      [jti, teamOrgId],
     );
     const viaInvite = await aggStore.create(
       coordinatorInput(email(), writes('user'), { inviteId: jti }),

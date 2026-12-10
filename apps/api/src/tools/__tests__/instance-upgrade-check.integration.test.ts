@@ -114,7 +114,7 @@ const CATEGORIES: Record<string, 'blocker' | 'info'> = {
   'F12 rows_to_migrate': 'info',
   'F12b database_mb': 'info',
   'F13 coordinators_seeing_org_values': 'info',
-  'F14 coordinators_into_default': 'info',
+  'F14 coordinators_without_org': 'blocker',
   'F15 owner_with_several_subjects': 'blocker',
   'F15b subject_on_several_owners': 'blocker',
   'F16 unknown_dependent_objects': 'blocker',
@@ -336,7 +336,7 @@ const CASES: Case[] = [
     n: 1,
   },
   {
-    check: 'F14 coordinators_into_default',
+    check: 'F14 coordinators_without_org',
     seed: [
       org(O1, 'o1', { email: 'a@x.test' }),
       ...C_OK(),

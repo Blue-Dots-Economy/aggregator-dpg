@@ -20,6 +20,7 @@ import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { runChecks } from '../../tools/instance-upgrade-db.js';
+import { LAST_WITH_DEFAULT_ORG_IDX, migrationsUpTo } from './migration-folder.js';
 
 const adminUrl = process.env.INTEGRATION_DATABASE_URL;
 const suite = adminUrl ? describe : describe.skip;
@@ -66,6 +67,8 @@ async function seedOrg(pool: pg.Pool, slug: string, parentId: string): Promise<s
 suite('org depth (migration 0032) — integration', () => {
   let admin: pg.Client;
   let tmpDir: string;
+  /** Upgrades stop at 0040: 0041 removes the Default org this suite seeds into. */
+  let upToLastWithDefault: string;
   let pool: pg.Pool;
   let dbName: string;
   const ids = {} as Record<'root' | 'def' | 'a' | 'b' | 'top2', string>;
@@ -85,6 +88,7 @@ suite('org depth (migration 0032) — integration', () => {
     ) as { entries: JournalEntry[] } & Record<string, unknown>;
     const before = journal.entries.filter((e) => e.idx <= LAST_BEFORE_IDX);
     tmpDir = await mkdtemp(path.join(os.tmpdir(), 'org-depth-'));
+    upToLastWithDefault = await migrationsUpTo(tmpDir, LAST_WITH_DEFAULT_ORG_IDX);
     const beforeFolder = path.join(tmpDir, 'migrations');
     await mkdir(path.join(beforeFolder, 'meta'), { recursive: true });
     for (const e of before) {
@@ -125,7 +129,7 @@ suite('org depth (migration 0032) — integration', () => {
     ids.b = await seedOrg(pool, 'org-b', ids.a);
     ids.top2 = await seedOrg(pool, 'org-top2', ids.root);
 
-    await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_DIR });
+    await migrate(drizzle(pool), { migrationsFolder: upToLastWithDefault });
   }, TIMEOUT_MS);
 
   afterAll(async () => {

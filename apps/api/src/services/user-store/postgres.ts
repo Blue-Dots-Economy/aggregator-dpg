@@ -24,7 +24,6 @@ import {
   consentRecord,
   registrationInvites,
 } from '../../db/schema.js';
-import { DEFAULT_ORG_SLUG } from '../organisation-store/interface.js';
 import { coordinatorLocations, renderOrgDetails } from './org-details.js';
 import { servesForCreate, servesOf } from './serves.js';
 import {
@@ -650,7 +649,6 @@ function toDomain(row: JoinedRow): Coordinator {
     updatedAt: a.updatedAt,
     signalstackOrgId: a.signalstackOrgId,
     parentOrgId: a.orgId,
-    isDefaultOrg: o?.slug === DEFAULT_ORG_SLUG,
     inviteEmail: row.inviteEmail,
     inviteId: a.inviteId,
     rejectedAt: a.rejectedAt,

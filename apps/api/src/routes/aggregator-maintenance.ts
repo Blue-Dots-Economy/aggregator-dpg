@@ -204,7 +204,7 @@ export function registerAggregatorMaintenanceRoutes(base: FastifyInstance): void
       );
 
       // Prune stale pending orgs with the same cutoff, plus their Keycloak group.
-      // The root and Default orgs are never pending.
+      // The root is never pending.
       const orgStore = getOrganisationStore();
       let orgsScanned = 0;
       let orgsPrunedIds: string[] = [];

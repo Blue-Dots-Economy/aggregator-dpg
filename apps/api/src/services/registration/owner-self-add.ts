@@ -227,7 +227,6 @@ interface SelfAddTarget {
  * Why the org cannot take a self-add, or null when it can.
  */
 function orgEligibility(actor: Actor, org: Organisation): string | null {
-  if (org.isDefault) return 'the Default org';
   if (isNetworkAdmin(actor) && !org.isNetworkAdminOrg) return 'caller owns the root';
   if (org.status !== 'active') return 'organisation is not active';
   return null;

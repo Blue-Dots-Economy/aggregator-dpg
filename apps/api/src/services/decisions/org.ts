@@ -116,7 +116,7 @@ export async function approveOrg(input: OrgApprovalInput): Promise<OrgApprovalOu
   const store = getOrganisationStore();
   const found = await store.findById(input.orgId);
   if (!found.ok) return { kind: 'unavailable', dependency: 'db' };
-  if (!found.value || found.value.isDefault) return { kind: 'not_found' };
+  if (!found.value) return { kind: 'not_found' };
   const org = found.value;
   if (org.status !== 'pending') return { kind: 'already_decided', status: org.status };
 

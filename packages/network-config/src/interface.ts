@@ -309,7 +309,7 @@ export const RegistrationModeSchema = z.object({
 });
 export type RegistrationMode = z.infer<typeof RegistrationModeSchema>;
 
-/** Tree limits. Pending and active orgs count; the root and the Default org do not. */
+/** Tree limits. Pending and active orgs count; the root does not. */
 export const HierarchyConfigSchema = z.object({
   /** The deepest an aggregator org can be; 1 keeps every org directly under the network. */
   max_depth: z.number().int().min(1).max(10).default(1),

@@ -3297,7 +3297,6 @@
                           "slug",
                           "org_type",
                           "role",
-                          "is_default",
                           "is_network_admin_org"
                         ],
                         "additionalProperties": false
@@ -4199,7 +4198,7 @@
         "tags": [
           "console"
         ],
-        "description": "Mints and mails a 14-day invite per address (the invitee registers and consents themselves). The Default org takes no invites. An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent.",
+        "description": "Mints and mails a 14-day invite per address (the invitee registers and consents themselves). An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5328,7 +5327,7 @@
         "tags": [
           "console"
         ],
-        "description": "Creates the owner's own coordinator account in `org_id` on the owner's contact and sign-in, and approves it at once. `serves` lists one or more network domain ids. `consent` is the coordinator Terms and Privacy consent, the same block as `POST /v1/user/invite/accept`; it is recorded in the consent ledger with the account. `phone` is the owner's mobile number for an owner with none on record (a coordinator account needs one, `400 OWNER_PHONE_REQUIRED` without it): it is saved as the owner's phone first, `400 INVALID_PHONE` for a number that is not a valid mobile, `409 PHONE_EXISTS` for another person's; it is ignored when the owner has a phone. The owner's Keycloak user is not changed. Refused for the Default org, an org that is not active and an org the caller does not own; the network admin (the root's owner) may add itself only to its home org. One coordinator account per person: a second self-add answers 409, except that a deactivated account in the same org is reactivated, and so is the pending account an `auto` instance created at registration. 403 SELF_ADD_DISABLED when `OWNER_SELF_ADD_MODE` is `off`, except for the network admin adding itself to its home org.",
+        "description": "Creates the owner's own coordinator account in `org_id` on the owner's contact and sign-in, and approves it at once. `serves` lists one or more network domain ids. `consent` is the coordinator Terms and Privacy consent, the same block as `POST /v1/user/invite/accept`; it is recorded in the consent ledger with the account. `phone` is the owner's mobile number for an owner with none on record (a coordinator account needs one, `400 OWNER_PHONE_REQUIRED` without it): it is saved as the owner's phone first, `400 INVALID_PHONE` for a number that is not a valid mobile, `409 PHONE_EXISTS` for another person's; it is ignored when the owner has a phone. The owner's Keycloak user is not changed. Refused for an org that is not active and an org the caller does not own; the network admin (the root's owner) may add itself only to its home org. One coordinator account per person: a second self-add answers 409, except that a deactivated account in the same org is reactivated, and so is the pending account an `auto` instance created at registration. 403 SELF_ADD_DISABLED when `OWNER_SELF_ADD_MODE` is `off`, except for the network admin adding itself to its home org.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6314,7 +6313,7 @@
         "tags": [
           "console"
         ],
-        "description": "An owner also reads, read-only, the direct children of its own organisations, and nothing deeper; the owner contact of such an organisation is masked, except to the parent's owner while the organisation is pending. The network admin reads the top-level organisations the same way. For such an organisation coordinator_count, pending_count and child_count are 0. The fields query adds data that is left out by default. fields=known_as_values adds org.known_as_values: the values the organisation defines for its direct children, or null when it cannot have child organisations (the Default organisation, or an organisation at max_depth). fields=parent.known_as_values adds org.parent: the parent's id, name and stored known_as_values list ([] when it has none), which holds the choices for this org's known_as (the list, or only \"aggregator\" when it is empty). org.parent is null unless the caller owns the parent (the network admin for a top-level organisation), and for the root, the Default organisation and a rejected organisation. An unknown name in fields answers 400 SCHEMA_VALIDATION.",
+        "description": "An owner also reads, read-only, the direct children of its own organisations, and nothing deeper; the owner contact of such an organisation is masked, except to the parent's owner while the organisation is pending. The network admin reads the top-level organisations the same way. For such an organisation coordinator_count, pending_count and child_count are 0. The fields query adds data that is left out by default. fields=known_as_values adds org.known_as_values: the values the organisation defines for its direct children, or null when it cannot have child organisations (an organisation at max_depth). fields=parent.known_as_values adds org.parent: the parent's id, name and stored known_as_values list ([] when it has none), which holds the choices for this org's known_as (the list, or only \"aggregator\" when it is empty). org.parent is null unless the caller owns the parent (the network admin for a top-level organisation), and for the root and a rejected organisation. An unknown name in fields answers 400 SCHEMA_VALIDATION.",
         "parameters": [
           {
             "schema": {
@@ -6581,7 +6580,6 @@
                         "name",
                         "org_type",
                         "status",
-                        "is_default",
                         "is_network_admin_org",
                         "locations",
                         "legal_name",
@@ -7111,7 +7109,6 @@
                           "name",
                           "org_type",
                           "status",
-                          "is_default",
                           "is_network_admin_org",
                           "locations",
                           "legal_name",
@@ -7359,7 +7356,7 @@
         "tags": [
           "console"
         ],
-        "description": "Every field, the name included, is the org's owner's only (the slug never changes); the network admin views other owners' orgs but does not edit them (403). known_as changes through PATCH /v1/org/known-as/update/:id and the parent through PATCH /v1/org/parent/update/:id. The Default org's details are not editable. `profile` changes fields of the deployment's org-registration schema (e.g. website, GST number, domains): only fields marked x-updatable, checked against that schema; null removes a field. A bad field answers 400 with fields.field_errors and saves nothing. Locations, legal name, website and GST number are rendered for every coordinator of the org; description is shown in the console only.",
+        "description": "Every field, the name included, is the org's owner's only (the slug never changes); the network admin views other owners' orgs but does not edit them (403). known_as changes through PATCH /v1/org/known-as/update/:id and the parent through PATCH /v1/org/parent/update/:id. `profile` changes fields of the deployment's org-registration schema (e.g. website, GST number, domains): only fields marked x-updatable, checked against that schema; null removes a field. A bad field answers 400 with fields.field_errors and saves nothing. Locations, legal name, website and GST number are rendered for every coordinator of the org; description is shown in the console only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7640,7 +7637,6 @@
                     "name",
                     "org_type",
                     "status",
-                    "is_default",
                     "is_network_admin_org",
                     "locations",
                     "legal_name",
@@ -8026,7 +8022,7 @@
         "tags": [
           "console"
         ],
-        "description": "The body has exactly one of known_as or known_as_values. An organisation the caller cannot see answers 404.\n\nknown_as sets the organisation's own value. Only the owner of the organisation's parent sets it: the network admin for a top-level organisation, else the owner of the parent organisation (an active organisation it owns); anyone else gets 403. known_as must be a key of the parent's list, or aggregator when that list is empty (400 SCHEMA_VALIDATION with fields.known_as otherwise). The network, the Default organisation and a rejected organisation answer 409, and so does an organisation moved while the request ran (fields.reason: moved). The organisation's owner is emailed when it is not the caller. Sending the current value answers 200 with the organisation unchanged and sends no email.\n\nknown_as_values replaces the whole list the organisation defines for its direct children, and the response adds the saved known_as_values with every key set. Only the organisation's owner sets it (an active organisation it owns; the network's list for the network admin): 403 when the caller sees but does not own it, 409 for the Default organisation. An entry that is already saved sends its key back and keeps it; a new entry sends only a name, and the API makes its key from the name. A key that is not already in the list answers 400 SCHEMA_VALIDATION (fields.known_as_values: unknown_key, fields.index). At most one entry is the default; new organisations under this one get it, else aggregator. Organisations under this one whose value leaves the list take the default, else aggregator; a renamed entry keeps its key, so they keep it too.",
+        "description": "The body has exactly one of known_as or known_as_values. An organisation the caller cannot see answers 404.\n\nknown_as sets the organisation's own value. Only the owner of the organisation's parent sets it: the network admin for a top-level organisation, else the owner of the parent organisation (an active organisation it owns); anyone else gets 403. known_as must be a key of the parent's list, or aggregator when that list is empty (400 SCHEMA_VALIDATION with fields.known_as otherwise). The network and a rejected organisation answer 409, and so does an organisation moved while the request ran (fields.reason: moved). The organisation's owner is emailed when it is not the caller. Sending the current value answers 200 with the organisation unchanged and sends no email.\n\nknown_as_values replaces the whole list the organisation defines for its direct children, and the response adds the saved known_as_values with every key set. Only the organisation's owner sets it (an active organisation it owns; the network's list for the network admin): 403 when the caller sees but does not own it. An entry that is already saved sends its key back and keeps it; a new entry sends only a name, and the API makes its key from the name. A key that is not already in the list answers 400 SCHEMA_VALIDATION (fields.known_as_values: unknown_key, fields.index). At most one entry is the default; new organisations under this one get it, else aggregator. Organisations under this one whose value leaves the list take the default, else aggregator; a renamed entry keeps its key, so they keep it too.",
         "requestBody": {
           "required": true,
           "content": {
@@ -8299,7 +8295,6 @@
                     "name",
                     "org_type",
                     "status",
-                    "is_default",
                     "is_network_admin_org",
                     "locations",
                     "legal_name",
@@ -8685,7 +8680,7 @@
         "tags": [
           "console"
         ],
-        "description": "Moves the organisation and every organisation below it; their depths follow. The org must be pending or active, not the Default org. The parent must be the network or an active organisation, not the org or one below it, with room for another child, and the moved orgs must stay within max_depth. The moved org keeps its known_as when the new parent's list has it; otherwise it takes the new parent's default value, else aggregator. Organisations below it keep theirs. The owner is told when the org moved.",
+        "description": "Moves the organisation and every organisation below it; their depths follow. The org must be pending or active. The parent must be the network or an active organisation, not the org or one below it, with room for another child, and the moved orgs must stay within max_depth. The moved org keeps its known_as when the new parent's list has it; otherwise it takes the new parent's default value, else aggregator. Organisations below it keep theirs. The owner is told when the org moved.",
         "requestBody": {
           "required": true,
           "content": {
@@ -8881,7 +8876,6 @@
                     "name",
                     "org_type",
                     "status",
-                    "is_default",
                     "is_network_admin_org",
                     "locations",
                     "legal_name",

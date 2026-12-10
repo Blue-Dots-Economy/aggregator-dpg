@@ -17,7 +17,6 @@ import { UserStoreFake, buildCoordinator, _setUserStore } from '../services/user
 import {
   OrganisationStoreFake,
   buildOrganisation,
-  buildDefaultOrg,
   buildNetworkAdminOrg,
   _setOrganisationStore,
 } from '../services/organisation-store/index.js';
@@ -55,7 +54,8 @@ const storeErr = (code = 'DB_UNAVAILABLE') =>
 const cursorOf = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 
 const ROOT = '00000000-0000-4000-8000-000000000001';
-const DEFAULT = buildDefaultOrg().id;
+/** An ordinary top-level org the network admin owns. */
+const NA_ORG = '00000000-0000-4000-8000-0000000000d0';
 /** The network admin's home org, seeded only by the tests that use it. */
 const networkAdminOrg = () =>
   buildNetworkAdminOrg({ parentId: ROOT, ownerUserId: NA, ownerEmail: 'na@net.org' });
@@ -118,7 +118,6 @@ describe('console routes /v1/user, /v1/org', () => {
       name: `Coordinator ${n}`,
       type: 'seeker',
       parentOrgId: orgId,
-      isDefaultOrg: false,
       status,
       contact: { name: `C${n}`, phone: `+91900000010${n}`, email: `c${n}@x.org` },
       contactPhone: `+91900000010${n}`,
@@ -186,7 +185,15 @@ describe('console routes /v1/user, /v1/org', () => {
       }),
     );
     orgs.seed([
-      { ...buildDefaultOrg(), parentId: ROOT, ownerUserId: NA, ownerEmail: 'na@net.org' },
+      buildOrganisation({
+        id: NA_ORG,
+        parentId: ROOT,
+        slug: 'delta',
+        displayName: 'Delta',
+        status: 'active',
+        ownerUserId: NA,
+        ownerEmail: 'na@net.org',
+      }),
       buildOrganisation({
         id: ORG_A,
         parentId: ROOT,
@@ -331,7 +338,7 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(body.kind).toBe('admin');
       expect(body.is_network_admin).toBe(true);
       expect(body.orgs.map((o) => o.id).sort((a, b) => a.localeCompare(b))).toEqual(
-        [ROOT, DEFAULT].sort((a, b) => a.localeCompare(b)),
+        [ROOT, NA_ORG].sort((a, b) => a.localeCompare(b)),
       );
       expect(body.user.contact.email).toBe('na@net.org');
     });
@@ -566,7 +573,6 @@ describe('console routes /v1/user, /v1/org', () => {
       // Beta is two levels below the network now, so the network admin does not see it.
       expect((await get(`/v1/org/read/${ORG_B}`, 'na')).statusCode).toBe(404);
       expect(await read(ROOT, 'na')).toBeNull();
-      expect(await read(DEFAULT, 'na')).toBeNull();
       // A rejected org is not changed.
       await setOrg(ORG_B, { status: 'inactive' });
       expect(await read(ORG_B, 'a')).toBeNull();
@@ -581,7 +587,7 @@ describe('console routes /v1/user, /v1/org', () => {
       ).toBe(503);
     });
 
-    it('reads known_as_values as null at max_depth and for the Default org', async () => {
+    it('reads known_as_values as null at max_depth', async () => {
       useHierarchy({ max_depth: 2 });
       await setOrg(ORG_A, { knownAsValues: [BLOCK] });
       await setOrg(ORG_B, { parentId: ORG_A, parentName: 'Alpha', depth: 2 });
@@ -591,7 +597,6 @@ describe('console routes /v1/user, /v1/org', () => {
           .known_as_values;
       expect(await values(ORG_A, 'a')).toEqual([BLOCK]);
       expect(await values(ORG_B, 'b')).toBeNull();
-      expect(await values(DEFAULT, 'na')).toBeNull();
       expect(await values(ROOT, 'na')).toEqual([]);
     });
 
@@ -1094,9 +1099,9 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(codeOf(res)).toBe('NOT_ORG_OWNER');
     });
 
-    it('403 ORG_NOT_ELIGIBLE for the network admin on the Default org', async () => {
-      await setOrg(DEFAULT, { ownerPhone: '+919000000198', status: 'active' });
-      const res = await selfAdd('na', { org_id: DEFAULT });
+    it('403 ORG_NOT_ELIGIBLE for the network admin on an org other than its home org', async () => {
+      await setOrg(NA_ORG, { ownerPhone: '+919000000198', status: 'active' });
+      const res = await selfAdd('na', { org_id: NA_ORG });
       expect(res.statusCode).toBe(403);
       expect(codeOf(res)).toBe('ORG_NOT_ELIGIBLE');
     });
@@ -1182,14 +1187,6 @@ describe('console routes /v1/user, /v1/org', () => {
       });
       expect(res.statusCode).toBe(404);
     });
-
-    it('refuses the Default org, even for the network admin (R8)', async () => {
-      const res = await post('/v1/user/invite', 'na', {
-        org_id: DEFAULT,
-        recipients: [{ email: 'new@x.org' }],
-      });
-      expect(res.statusCode).toBe(409);
-    });
   });
 
   describe('POST /v1/user/invite', () => {
@@ -1259,7 +1256,6 @@ describe('console routes /v1/user, /v1/org', () => {
     it.each([
       ['an org the owner does not own', 'a', ORG_B],
       ['the root for an owner', 'a', ROOT],
-      ['the Default org', 'na', DEFAULT],
     ] as const)('answers 404 for %s', async (_label, who, parentId) => {
       useHierarchy();
       const res = await post('/v1/org/invite', who, {
@@ -1357,7 +1353,7 @@ describe('console routes /v1/user, /v1/org', () => {
     it('scopes an owner to its org; the network admin sees every aggregator org', async () => {
       expect(ids(await post('/v1/org/search', 'a', {}))).toEqual([ORG_A]);
       expect(ids(await post('/v1/org/search', 'na', {}))).toEqual(
-        [DEFAULT, ORG_A, ORG_B, ORG_P].sort((a, b) => a.localeCompare(b)),
+        [NA_ORG, ORG_A, ORG_B, ORG_P].sort((a, b) => a.localeCompare(b)),
       );
     });
 
@@ -1506,13 +1502,6 @@ describe('console routes /v1/user, /v1/org', () => {
       const res = await patch(`/v1/org/metadata/update/${ORG_A}`, 'a', { name: 'beta' });
       expect(res.statusCode).toBe(409);
       expect((res.json() as { error: { code: string } }).error.code).toBe('ORG_NAME_TAKEN');
-    });
-
-    it('never edits the Default org', async () => {
-      const res = await patch(`/v1/org/metadata/update/${DEFAULT}`, 'na', {
-        profile: { website: 'https://x.example.org' },
-      });
-      expect(res.statusCode).toBe(409);
     });
 
     it('refuses an empty body and an empty profile', async () => {
@@ -1798,10 +1787,7 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(mailer.outbox).toHaveLength(0);
     });
 
-    it.each([
-      ['the network', ROOT],
-      ['the Default org', DEFAULT],
-    ])('refuses %s (409)', async (_label, id) => {
+    it.each([['the network', ROOT]])('refuses %s (409)', async (_label, id) => {
       expect((await setKnownAs('na', { known_as: 'state' }, id)).statusCode).toBe(409);
     });
 
@@ -1953,10 +1939,6 @@ describe('console routes /v1/user, /v1/org', () => {
       expect((await setList('a', [], ROOT)).statusCode).toBe(404);
     });
 
-    it('refuses the Default org (409)', async () => {
-      expect((await setList('na', [], DEFAULT)).statusCode).toBe(409);
-    });
-
     it('answers 503 when the store fails', async () => {
       vi.spyOn(orgs, 'setKnownAsValues').mockResolvedValueOnce(storeErr());
       expect((await setList('a', [])).statusCode).toBe(503);
@@ -2026,12 +2008,6 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(404);
     });
 
-    it('refuses the Default org with CONFLICT not_movable', async () => {
-      const res = await move('na', { parent_id: ORG_B }, DEFAULT);
-      expect(res.statusCode).toBe(409);
-      expect(errorOf(res)).toMatchObject({ code: 'CONFLICT', fields: { reason: 'not_movable' } });
-    });
-
     it('answers CONFLICT busy when the org row is locked', async () => {
       vi.spyOn(orgs, 'move').mockResolvedValueOnce(storeErr('ORG_BUSY'));
       const res = await move('na', { parent_id: ORG_B });
@@ -2039,17 +2015,17 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(errorOf(res)).toMatchObject({ code: 'CONFLICT', fields: { reason: 'busy' } });
     });
 
-    it.each([
-      ['a pending org', ORG_P],
-      ['the Default org', DEFAULT],
-    ])('refuses %s as parent (400 parent_id invalid)', async (_c, parentId) => {
-      const res = await move('na', { parent_id: parentId });
-      expect(res.statusCode).toBe(400);
-      expect(errorOf(res)).toMatchObject({
-        code: 'SCHEMA_VALIDATION',
-        fields: { parent_id: 'invalid' },
-      });
-    });
+    it.each([['a pending org', ORG_P]])(
+      'refuses %s as parent (400 parent_id invalid)',
+      async (_c, parentId) => {
+        const res = await move('na', { parent_id: parentId });
+        expect(res.statusCode).toBe(400);
+        expect(errorOf(res)).toMatchObject({
+          code: 'SCHEMA_VALIDATION',
+          fields: { parent_id: 'invalid' },
+        });
+      },
+    );
 
     it('refuses an org or a new parent the network admin cannot see (404)', async () => {
       await setOrg(ORG_B, {
@@ -2107,12 +2083,12 @@ describe('console routes /v1/user, /v1/org', () => {
           { id: ROOT, name: 'The Network', depth: 0, known_as_name: null, ok: true, reason: null },
           { id: ORG_B, name: 'Beta', depth: 1, known_as_name: 'State', ok: true, reason: null },
           {
-            id: DEFAULT,
-            name: 'Default',
+            id: NA_ORG,
+            name: 'Delta',
             depth: 1,
             known_as_name: 'Aggregator',
-            ok: false,
-            reason: 'INVALID_PARENT',
+            ok: true,
+            reason: null,
           },
           {
             id: ORG_P,
@@ -2203,7 +2179,8 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.json()).toEqual({
         network: { id: ROOT, name: 'The Network' },
         limits: { max_depth: 3, max_children: 10, max_total_orgs: 50 },
-        total_orgs: 3,
+        // Delta, Alpha, Beta and the pending org.
+        total_orgs: 4,
       });
       expect(lists).not.toHaveBeenCalled();
       const withList = await get('/v1/org/hierarchy?fields=known_as_values', 'na');
@@ -2357,7 +2334,7 @@ describe('console routes /v1/user, /v1/org', () => {
   const C4 = '00000000-0000-4000-8000-0000000000c4'; // ORG_A, active, null contact
   const C5 = '00000000-0000-4000-8000-0000000000c5'; // ORG_A, pending
   const C6 = '00000000-0000-4000-8000-0000000000c6'; // ORG_A, rejected, null contact
-  const C7 = '00000000-0000-4000-8000-0000000000c7'; // DEFAULT, pending
+  const C7 = '00000000-0000-4000-8000-0000000000c7'; // NA_ORG, pending
 
   describe('v1-user: store failures and not-found', () => {
     it('503 when loading the target coordinator fails (coordinatorInReach)', async () => {
@@ -2378,7 +2355,7 @@ describe('console routes /v1/user, /v1/org', () => {
     it('503 when loading the invite org fails (loadOrg)', async () => {
       orgs.findById = async () => storeErr();
       const res = await post('/v1/user/invite', 'na', {
-        org_id: DEFAULT,
+        org_id: NA_ORG,
         recipients: [{ email: 'new@x.org' }],
       });
       expect(res.statusCode).toBe(503);
@@ -2997,10 +2974,10 @@ describe('console routes /v1/user, /v1/org', () => {
 
       it('refuses the wrong account type and assigning to yourself', async () => {
         // Org Onboarder is admin-only; the network admin may assign it (network.administer).
-        coordinators.seed([coordinator(C7, DEFAULT, 'active', 7)]);
-        const type = await assign('na', C7, { role_key: 'org_onboarder', org_id: DEFAULT });
+        coordinators.seed([coordinator(C7, NA_ORG, 'active', 7)]);
+        const type = await assign('na', C7, { role_key: 'org_onboarder', org_id: NA_ORG });
         expect([type.statusCode, reasonOf(type)]).toEqual([409, 'account_type']);
-        const self = await assign('na', NA, { role_key: 'org_onboarder', org_id: DEFAULT });
+        const self = await assign('na', NA, { role_key: 'org_onboarder', org_id: NA_ORG });
         expect([self.statusCode, reasonOf(self)]).toEqual([409, 'self']);
       });
 
@@ -3085,7 +3062,7 @@ describe('console routes /v1/user, /v1/org', () => {
       const C9 = '00000000-0000-4000-8000-0000000000c9';
 
       it('limits an owner’s view to its own coordinators', async () => {
-        coordinators.seed([coordinator(C9, DEFAULT, 'pending', 9)]);
+        coordinators.seed([coordinator(C9, NA_ORG, 'pending', 9)]);
         expect(await searchIds('b')).toEqual([C2]);
         expect((await get(`/v1/user/read/${C3}`, 'b')).statusCode).toBe(404);
       });

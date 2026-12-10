@@ -9,7 +9,7 @@ import {
   enrichIdentities,
   removeAggregatorIdAttribute,
 } from '../instance-upgrade-online.js';
-import { buildOrganisation, buildDefaultOrg } from '../../services/organisation-store/index.js';
+import { buildOrganisation } from '../../services/organisation-store/index.js';
 import type { Organisation } from '../../services/organisation-store/index.js';
 import { PLACEHOLDER_OWNER_EMAIL } from '../../services/organisation-root.js';
 
@@ -350,9 +350,9 @@ describe('enableOwnersStep', () => {
     expect(granted).toEqual([C1]);
   });
 
-  it('skips the Default org and placeholder owners', async () => {
+  it('skips placeholder owners', async () => {
     const report = await enableOwnersStep(
-      deps([buildDefaultOrg(), org(C1, { ownerEmail: PLACEHOLDER_OWNER_EMAIL })]),
+      deps([org(C1, { ownerEmail: PLACEHOLDER_OWNER_EMAIL })]),
       { dryRun: false, ratePerSecond: 100 },
     );
     expect(report.orgs).toBe(0);

@@ -101,7 +101,6 @@ export function toWireOrg(
     name: o.displayName,
     org_type: orgType,
     status: o.status,
-    is_default: o.isDefault,
     is_network_admin_org: o.isNetworkAdminOrg,
     locations: o.locations,
     legal_name: o.legalName,

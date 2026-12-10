@@ -522,7 +522,6 @@ async function meOf(
     slug: found.slug,
     org_type: o.orgType,
     role: o.relation,
-    is_default: found.isDefault,
     is_network_admin_org: found.isNetworkAdminOrg,
     capabilities: capabilitiesByOrg ? (capabilitiesByOrg.get(o.id) ?? []) : null,
   }));
@@ -661,8 +660,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
       });
     }
     const org = await loadOrg(body.org_id);
-    // The Default org takes no invites.
-    if (org.status !== 'active' || org.isDefault) throw httpError('TARGET_ORG_INACTIVE');
+    if (org.status !== 'active') throw httpError('TARGET_ORG_INACTIVE');
 
     const log = req.log.child({ operation: 'console.user.invite', actor_id: actor.userId });
     const summary = await mintInviteBatch({
@@ -701,7 +699,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: 'Invite coordinators into an organisation',
         description:
-          'Mints and mails a 14-day invite per address (the invitee registers and consents themselves). The Default org takes no invites. An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent.',
+          'Mints and mails a 14-day invite per address (the invitee registers and consents themselves). An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent.',
         body: UserInviteRequestSchema,
         response: {
           200: UserInviteResponseSchema,
@@ -796,7 +794,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: 'Add the signed-in owner to the team of an organisation they own',
         description:
-          "Creates the owner's own coordinator account in `org_id` on the owner's contact and sign-in, and approves it at once. `serves` lists one or more network domain ids. `consent` is the coordinator Terms and Privacy consent, the same block as `POST /v1/user/invite/accept`; it is recorded in the consent ledger with the account. `phone` is the owner's mobile number for an owner with none on record (a coordinator account needs one, `400 OWNER_PHONE_REQUIRED` without it): it is saved as the owner's phone first, `400 INVALID_PHONE` for a number that is not a valid mobile, `409 PHONE_EXISTS` for another person's; it is ignored when the owner has a phone. The owner's Keycloak user is not changed. Refused for the Default org, an org that is not active and an org the caller does not own; the network admin (the root's owner) may add itself only to its home org. One coordinator account per person: a second self-add answers 409, except that a deactivated account in the same org is reactivated, and so is the pending account an `auto` instance created at registration. 403 SELF_ADD_DISABLED when `OWNER_SELF_ADD_MODE` is `off`, except for the network admin adding itself to its home org.",
+          "Creates the owner's own coordinator account in `org_id` on the owner's contact and sign-in, and approves it at once. `serves` lists one or more network domain ids. `consent` is the coordinator Terms and Privacy consent, the same block as `POST /v1/user/invite/accept`; it is recorded in the consent ledger with the account. `phone` is the owner's mobile number for an owner with none on record (a coordinator account needs one, `400 OWNER_PHONE_REQUIRED` without it): it is saved as the owner's phone first, `400 INVALID_PHONE` for a number that is not a valid mobile, `409 PHONE_EXISTS` for another person's; it is ignored when the owner has a phone. The owner's Keycloak user is not changed. Refused for an org that is not active and an org the caller does not own; the network admin (the root's owner) may add itself only to its home org. One coordinator account per person: a second self-add answers 409, except that a deactivated account in the same org is reactivated, and so is the pending account an `auto` instance created at registration. 403 SELF_ADD_DISABLED when `OWNER_SELF_ADD_MODE` is `off`, except for the network admin adding itself to its home org.",
         body: SelfAddRequestSchema,
         response: { 201: UserSchema, ...errorResponses(400, 401, 403, 409, 429, 503) },
       },

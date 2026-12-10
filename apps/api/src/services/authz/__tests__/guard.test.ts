@@ -46,7 +46,7 @@ const coordinator: Actor = {
   userId: 'u-coord',
   userType: 'coordinator',
   active: true,
-  orgs: [{ id: 'org-a', orgType: 'aggregator', relation: 'member', isDefault: false }],
+  orgs: [{ id: 'org-a', orgType: 'aggregator', relation: 'member' }],
 };
 
 function setup(mode: 'log' | 'enforce', actor: Actor | null = coordinator) {
@@ -168,8 +168,8 @@ describe('checkCapability', () => {
     setup('enforce');
     const owner = buildAdminActor({
       orgs: [
-        { id: 'A', orgType: 'aggregator', relation: 'owner', isDefault: false },
-        { id: 'B', orgType: 'aggregator', relation: 'owner', isDefault: false },
+        { id: 'A', orgType: 'aggregator', relation: 'owner' },
+        { id: 'B', orgType: 'aggregator', relation: 'owner' },
       ],
       roles: [{ roleKey: 'org_onboarder', orgId: 'A', expiresAt: null }],
     });
@@ -183,7 +183,7 @@ describe('checkCapability', () => {
   it('never allows personal data through the root', async () => {
     setup('enforce');
     const nf = buildAdminActor({
-      orgs: [{ id: 'nf', orgType: 'network_facilitator', relation: 'owner', isDefault: false }],
+      orgs: [{ id: 'nf', orgType: 'network_facilitator', relation: 'owner' }],
     });
     const out = await checkCapability(req(), nf, 'profiles.view_pii', {
       target: { id: 'nf', orgType: 'network_facilitator', ancestorIds: [] },
@@ -194,7 +194,7 @@ describe('checkCapability', () => {
   it('lets a network admin repair access but not an aggregator admin', async () => {
     setup('enforce');
     const nf = buildAdminActor({
-      orgs: [{ id: 'nf', orgType: 'network_facilitator', relation: 'owner', isDefault: false }],
+      orgs: [{ id: 'nf', orgType: 'network_facilitator', relation: 'owner' }],
     });
     expect((await checkCapability(req(), nf, 'network.administer')).allowed).toBe(true);
     expect((await checkCapability(req(), buildAdminActor(), 'network.administer')).allowed).toBe(
@@ -214,7 +214,6 @@ describe('listCapabilitiesForTargets', () => {
       id: `org-${i}`,
       orgType: 'aggregator' as const,
       relation: 'owner' as const,
-      isDefault: false,
     }));
 
   it('asks once for organisations that pose the same question', async () => {
@@ -235,8 +234,8 @@ describe('listCapabilitiesForTargets', () => {
     const { authorizer } = setup('enforce', null);
     const actor = buildAdminActor({
       orgs: [
-        { id: 'nf', orgType: 'network_facilitator', relation: 'owner', isDefault: false },
-        { id: 'agg', orgType: 'aggregator', relation: 'owner', isDefault: false },
+        { id: 'nf', orgType: 'network_facilitator', relation: 'owner' },
+        { id: 'agg', orgType: 'aggregator', relation: 'owner' },
       ],
     });
     const targets = actor.orgs.map((o) => ({ id: o.id, orgType: o.orgType, ancestorIds: [] }));
@@ -261,7 +260,6 @@ describe('permissionsByOrg', () => {
       id: `org-${i}`,
       orgType: 'aggregator' as const,
       relation: 'owner' as const,
-      isDefault: false,
     }));
     const actor = buildAdminActor({ orgs });
 
