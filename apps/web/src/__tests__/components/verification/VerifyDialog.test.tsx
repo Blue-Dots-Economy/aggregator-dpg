@@ -78,7 +78,7 @@ describe('<VerifyDialog />', () => {
   it('shows the fields and verifies what was shown', async () => {
     screenCall.mockResolvedValue(pending);
     verifyCall.mockResolvedValue({ status: 'verified', verified_at: '2026-12-09T10:00:00Z' });
-    open();
+    const onClose = open();
     expect(screen.getByText('loading')).toBeInTheDocument();
     expect(await screen.findByText('welding, driving')).toBeInTheDocument();
     expect(screen.getByText('status_pending')).toBeInTheDocument();
@@ -86,6 +86,8 @@ describe('<VerifyDialog />', () => {
     expect(await screen.findByText('success')).toBeInTheDocument();
     expect(verifyCall).toHaveBeenCalledWith('item-1', 'rv-1');
     expect(screen.queryByRole('button', { name: 'verify' })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledWith(true);
   });
 
   it('shows the header, the check hint and Cancel for a pending profile', async () => {
@@ -197,5 +199,6 @@ describe('<VerifyDialog />', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.click(close);
     expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onClose).toHaveBeenLastCalledWith(false);
   });
 });

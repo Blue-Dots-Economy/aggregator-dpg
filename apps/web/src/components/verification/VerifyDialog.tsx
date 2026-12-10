@@ -76,7 +76,8 @@ export function VerifyDialog({
   lifecycle: LifecycleStatus | undefined;
   /** The row's verification status, shown until the profile's fields load. */
   rowStatus: RowVerification['status'] | undefined;
-  onClose: () => void;
+  /** Called with whether the profile was verified while the popup was open. */
+  onClose: (verified: boolean) => void;
 }>) {
   const t = useTranslations('dashboard.verify');
   const tCommon = useTranslations('common');
@@ -87,8 +88,9 @@ export function VerifyDialog({
   const screen = useVerificationScreen(itemId);
   const verify = useVerifyProfile();
   const open = itemId !== null;
+  const close = () => onClose(verify.isSuccess);
 
-  useDialogFocus(open, dialogRef, closeRef, onClose);
+  useDialogFocus(open, dialogRef, closeRef, close);
 
   useEffect(() => {
     if (!open) return;
@@ -145,7 +147,7 @@ export function VerifyDialog({
           <button
             ref={closeRef}
             type="button"
-            onClick={onClose}
+            onClick={close}
             aria-label={t('close')}
             className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 place-items-center rounded-[10px] text-ink-400 hover:bg-ink-50"
           >
@@ -182,7 +184,7 @@ export function VerifyDialog({
             />
           </p>
           <div className="flex justify-end gap-2">
-            <Button kind="ghost" onClick={onClose} className="min-h-11 justify-center sm:min-h-0">
+            <Button kind="ghost" onClick={close} className="min-h-11 justify-center sm:min-h-0">
               {showCancel ? tCommon('cancel') : t('close')}
             </Button>
             {!hideVerify && (

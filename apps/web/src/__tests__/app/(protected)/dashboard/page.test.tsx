@@ -27,7 +27,7 @@ import { fireEvent, render, screen, within, waitFor } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider } from 'next-intl';
-import { useSyncExternalStore } from 'react';
+import { cloneElement, useSyncExternalStore } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { ThemeModeProvider } from '@/lib/theme-mode';
 import { AuthProvider } from '@/lib/auth-context';
@@ -180,9 +180,9 @@ vi.mock('@/services/verification.service', () => ({
 
 import DashboardPageRoot from '@/app/(protected)/dashboard/page';
 
-function renderPage(ui: ReactElement = <DashboardPageRoot />) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+/** Wraps the page in the app's providers around one query client. */
+function pageTree(client: QueryClient, ui: ReactElement): ReactElement {
+  return (
     <QueryClientProvider client={client}>
       <NextIntlClientProvider locale="en" messages={messages}>
         <AuthProvider
@@ -191,8 +191,14 @@ function renderPage(ui: ReactElement = <DashboardPageRoot />) {
           <ThemeModeProvider>{ui}</ThemeModeProvider>
         </AuthProvider>
       </NextIntlClientProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function renderPage(ui: ReactElement = <DashboardPageRoot />) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(pageTree(client, ui));
+  return { ...view, rerenderPage: () => view.rerender(pageTree(client, cloneElement(ui))) };
 }
 
 /** Builds a raw `/api/dashboard` item, shaped as `toSeekerRow` expects. */
@@ -1069,6 +1075,60 @@ describe('<DashboardPageRoot />', () => {
       expect(screen.getByText(draftText)).toBeInTheDocument();
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(mockVerify).not.toHaveBeenCalled();
+    });
+
+    it('blocks Verify from the latest row data, not the row as it was when ticked', async () => {
+      const { rerenderPage } = renderPage();
+      await userEvent.click(within(rowOf('Bob Draft')).getByRole('checkbox'));
+      mockUseDashboard.mockReturnValue({
+        data: dashboardPageFixture({
+          rollup: { verification: { needs_review: 3, verified: 10 } },
+          items: [
+            rawItem({ profile_item_id: 'p1', name: 'Alice Seeker', verification: verifiedBlock }),
+            rawItem({
+              profile_item_id: 'p2',
+              name: 'Bob Draft',
+              verification: { ...verifiedBlock, can_verify: false, fields_to_check_again: [] },
+            }),
+          ],
+        }),
+        isLoading: false,
+        isError: false,
+      });
+      rerenderPage();
+      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+      expect(
+        screen.getByText('This profile is already verified and has nothing new to check.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('clears the selection when the popup closes after a verify', async () => {
+      mockVerificationScreen.mockResolvedValue({
+        item_id: 'p2',
+        values: { name: 'Bob Draft' },
+        status: 'pending',
+        required: ['name'],
+        optional: [],
+        missing_required: [],
+        changed_fields: [],
+        fields_to_check_again: [],
+        verified_by: null,
+        verified_by_name: null,
+        verified_at: null,
+        review_version: 'rv-1',
+      });
+      mockVerify.mockResolvedValue({ status: 'verified', verified_at: '2026-12-10T10:00:00Z' });
+      renderPage();
+      await userEvent.click(within(rowOf('Bob Draft')).getByRole('checkbox'));
+      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+      const dialog = screen.getByRole('dialog', { name: 'Bob Draft' });
+      await userEvent.click(await within(dialog).findByRole('button', { name: 'Verify' }));
+      expect(await within(dialog).findByText('Verified.')).toBeInTheDocument();
+      await userEvent.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByText('1 selected')).toBeNull();
+      expect(within(rowOf('Bob Draft')).getByRole('checkbox')).not.toBeChecked();
     });
 
     it('opens the popup only from the Verify button, never from a row click', async () => {
