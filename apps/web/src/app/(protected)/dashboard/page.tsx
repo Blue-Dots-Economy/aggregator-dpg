@@ -847,6 +847,7 @@ function ParticipantTable<R extends ParticipantBase>({
   const { data: tableCfg = DEFAULT_AGGREGATOR_CONFIG } = useAggregatorConfig();
   // Heading entity label from the network config's singular `label`.
   const domainCfg = tableCfg.domains?.find((d) => d.id === domain);
+  const fieldLabels = domainCfg?.verification?.field_labels;
   const headingEntity =
     domainCfg?.label ?? (kind === 'provider' ? t('table.provider') : t('table.participant'));
   /** Localised fallback for bucket keys when config-sourced labels are absent. */
@@ -1228,7 +1229,10 @@ function ParticipantTable<R extends ParticipantBase>({
                         </div>
                         {r.verification && (
                           <div className="mt-1 sm:hidden">
-                            <VerificationStatus verification={r.verification} />
+                            <VerificationStatus
+                              verification={r.verification}
+                              fieldLabels={fieldLabels}
+                            />
                           </div>
                         )}
                         <div className="text-[12px] text-ink-400 flex items-center gap-1.5 mt-0.5">
@@ -1280,7 +1284,12 @@ function ParticipantTable<R extends ParticipantBase>({
                   </td>
                   {verificationOn && (
                     <td>
-                      {r.verification && <VerificationStatus verification={r.verification} />}
+                      {r.verification && (
+                        <VerificationStatus
+                          verification={r.verification}
+                          fieldLabels={fieldLabels}
+                        />
+                      )}
                     </td>
                   )}
                 </tr>
@@ -1309,6 +1318,7 @@ function ParticipantTable<R extends ParticipantBase>({
           typeLabel={domainCfg?.singular_label ?? headingEntity}
           lifecycle={verifyRow.lifecycle_status}
           rowStatus={verifyRow.verification?.status}
+          fieldLabels={fieldLabels}
           onClose={(verified) => {
             setVerifyRow(null);
             if (verified) clearSelection();

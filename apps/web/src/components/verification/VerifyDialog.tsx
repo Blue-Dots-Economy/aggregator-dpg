@@ -21,7 +21,12 @@ import type { VerificationScreen } from '../../services/verification.service';
 import type { LifecycleStatus } from '../../types';
 import type { RowVerification } from '../../lib/row-verification';
 import { useVerificationScreen, useVerifyProfile } from '../../hooks/useVerification';
-import { fieldLabel, formatFieldValue } from '../../lib/verification-fields';
+import {
+  fieldLabel,
+  fieldLabelList,
+  formatFieldValue,
+  type FieldLabels,
+} from '../../lib/verification-fields';
 
 /** API error codes the popup explains; anything else reads as "try again". */
 const ERROR_KEYS: Record<string, string> = {
@@ -64,6 +69,7 @@ export function VerifyDialog({
   typeLabel,
   lifecycle,
   rowStatus,
+  fieldLabels,
   onClose,
 }: Readonly<{
   /** The profile to show; `null` keeps the popup closed. */
@@ -76,6 +82,8 @@ export function VerifyDialog({
   lifecycle: LifecycleStatus | undefined;
   /** The row's verification status, shown until the profile's fields load. */
   rowStatus: RowVerification['status'] | undefined;
+  /** The domain's field titles from its item schema. */
+  fieldLabels?: FieldLabels | undefined;
   /** Called with whether the profile was verified while the popup was open. */
   onClose: (verified: boolean) => void;
 }>) {
@@ -164,7 +172,7 @@ export function VerifyDialog({
               ))}
             </div>
           )}
-          {data && <ScreenBody screen={data} />}
+          {data && <ScreenBody screen={data} labels={fieldLabels} />}
         </div>
 
         <div className="flex flex-col gap-3 border-t border-(--bd-border) px-5 py-3.5 sm:flex-row sm:items-center sm:px-[22px]">
@@ -179,6 +187,7 @@ export function VerifyDialog({
               loading={screen.isPending}
               loadFailed={screen.isError}
               missing={missing}
+              labels={fieldLabels}
               verifiedLine={verifiedLine}
               nothingNew={nothingNew}
             />
@@ -216,6 +225,7 @@ function FooterText({
   loading,
   loadFailed,
   missing,
+  labels,
   verifiedLine,
   nothingNew,
 }: Readonly<{
@@ -224,6 +234,7 @@ function FooterText({
   loading: boolean;
   loadFailed: boolean;
   missing: string[];
+  labels: FieldLabels | undefined;
   verifiedLine: string | null;
   nothingNew: boolean;
 }>) {
@@ -235,7 +246,7 @@ function FooterText({
   if (missing.length > 0) {
     return (
       <span className="font-semibold text-rose-600">
-        {t('cannot_verify_missing', { fields: missing.map(fieldLabel).join(', ') })}
+        {t('cannot_verify_missing', { fields: fieldLabelList(missing, labels) })}
       </span>
     );
   }
@@ -260,19 +271,22 @@ function Notice({
   );
 }
 
-function ScreenBody({ screen }: Readonly<{ screen: VerificationScreen }>) {
+function ScreenBody({
+  screen,
+  labels,
+}: Readonly<{ screen: VerificationScreen; labels: FieldLabels | undefined }>) {
   const t = useTranslations('dashboard.verify');
   return (
     <>
       {screen.changed_fields.length > 0 && (
         <Notice tone="changed">
-          {t('row_changed', { fields: screen.changed_fields.map(fieldLabel).join(', ') })}
+          {t('row_changed', { fields: fieldLabelList(screen.changed_fields, labels) })}
         </Notice>
       )}
       {screen.fields_to_check_again.length > 0 && (
         <Notice tone="new">
           {t('row_new_detail', {
-            fields: screen.fields_to_check_again.map(fieldLabel).join(', '),
+            fields: fieldLabelList(screen.fields_to_check_again, labels),
           })}
         </Notice>
       )}
@@ -281,6 +295,7 @@ function ScreenBody({ screen }: Readonly<{ screen: VerificationScreen }>) {
         kind="required"
         fields={screen.required}
         screen={screen}
+        labels={labels}
       />
       {screen.optional.length > 0 && (
         <FieldSection
@@ -288,6 +303,7 @@ function ScreenBody({ screen }: Readonly<{ screen: VerificationScreen }>) {
           kind="optional"
           fields={screen.optional}
           screen={screen}
+          labels={labels}
         />
       )}
     </>
@@ -299,11 +315,13 @@ function FieldSection({
   kind,
   fields,
   screen,
+  labels,
 }: Readonly<{
   title: string;
   kind: 'required' | 'optional';
   fields: string[];
   screen: VerificationScreen;
+  labels: FieldLabels | undefined;
 }>) {
   return (
     <section className="mb-5 last:mb-0">
@@ -312,7 +330,7 @@ function FieldSection({
       </h3>
       <ul className="flex flex-col gap-2">
         {fields.map((field) => (
-          <FieldCard key={field} field={field} kind={kind} screen={screen} />
+          <FieldCard key={field} field={field} kind={kind} screen={screen} labels={labels} />
         ))}
       </ul>
     </section>
@@ -323,7 +341,13 @@ function FieldCard({
   field,
   kind,
   screen,
-}: Readonly<{ field: string; kind: 'required' | 'optional'; screen: VerificationScreen }>) {
+  labels,
+}: Readonly<{
+  field: string;
+  kind: 'required' | 'optional';
+  screen: VerificationScreen;
+  labels: FieldLabels | undefined;
+}>) {
   const t = useTranslations('dashboard.verify');
   const raw = screen.values[field];
   const empty = screen.missing_required.includes(field) || isEmptyValue(raw);
@@ -345,7 +369,7 @@ function FieldCard({
     <li className={`flex items-center gap-3 rounded-[10px] border px-3.5 py-2.5 ${card}`}>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[.06em] text-ink-400">
-          {fieldLabel(field)}
+          {fieldLabel(field, labels)}
           {changed && (
             <span className="rounded bg-rose-50 px-1.5 py-px text-[10.5px] normal-case tracking-normal text-rose-700">
               {t('tag_changed')}

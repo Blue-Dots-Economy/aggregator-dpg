@@ -4,10 +4,26 @@
  * @module apps/web/src/lib/verification-fields
  */
 
-/** Turns a field key such as `alternate_phone` into a label such as "Alternate phone". */
-export function fieldLabel(field: string): string {
+/** Field titles from the item schema, keyed by field. */
+export type FieldLabels = Readonly<Record<string, string>>;
+
+/**
+ * Names a field by its schema title, else turns its key into words.
+ *
+ * @param field - The field key, such as `alternate_phone`.
+ * @param labels - The domain's field titles, when known.
+ * @returns The title, or a label such as "Alternate phone".
+ */
+export function fieldLabel(field: string, labels?: FieldLabels): string {
+  const title = labels?.[field];
+  if (title) return title;
   const words = field.replace(/[_-]+/g, ' ').trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : field;
+}
+
+/** Joins the labels of several fields for one line of text. */
+export function fieldLabelList(fields: readonly string[], labels?: FieldLabels): string {
+  return fields.map((field) => fieldLabel(field, labels)).join(', ');
 }
 
 /**

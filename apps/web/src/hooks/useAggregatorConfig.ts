@@ -71,6 +71,7 @@ const AggregatorConfigDomainSchema = z.object({
     .object({
       enabled: z.boolean(),
       bulk_upload_confirmation: z.enum(['mandatory', 'optional']).nullable(),
+      field_labels: z.record(z.string(), z.string()).optional(),
     })
     .optional(),
 });

@@ -5,11 +5,14 @@
 import { useTranslations } from 'next-intl';
 import { ShieldCheck } from 'lucide-react';
 import type { RowVerification } from '../../lib/row-verification';
-import { fieldLabel } from '../../lib/verification-fields';
+import { fieldLabelList, type FieldLabels } from '../../lib/verification-fields';
 
-export function VerificationStatus({ verification }: Readonly<{ verification: RowVerification }>) {
+export function VerificationStatus({
+  verification,
+  fieldLabels,
+}: Readonly<{ verification: RowVerification; fieldLabels?: FieldLabels | undefined }>) {
   const t = useTranslations('dashboard.verify');
-  const note = rowNote(verification, (key, fields) => t(key, { fields }));
+  const note = rowNote(verification, fieldLabels, (key, fields) => t(key, { fields }));
   return (
     <div className="flex flex-col items-start gap-0.5">
       <VerificationPill status={verification.status} />
@@ -41,13 +44,14 @@ export function VerificationPill({ status }: Readonly<{ status: RowVerification[
 /** The row's note: changed fields first, else the new details to check, else nothing. */
 function rowNote(
   verification: RowVerification,
+  labels: FieldLabels | undefined,
   text: (key: 'row_changed' | 'row_new_detail', fields: string) => string,
 ): string | null {
   if (verification.changed_fields.length > 0) {
-    return text('row_changed', verification.changed_fields.map(fieldLabel).join(', '));
+    return text('row_changed', fieldLabelList(verification.changed_fields, labels));
   }
   if (verification.fields_to_check_again.length > 0) {
-    return text('row_new_detail', verification.fields_to_check_again.map(fieldLabel).join(', '));
+    return text('row_new_detail', fieldLabelList(verification.fields_to_check_again, labels));
   }
   return null;
 }
