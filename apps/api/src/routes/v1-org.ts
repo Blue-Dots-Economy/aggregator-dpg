@@ -237,7 +237,7 @@ async function invitingParent(
     const found = await store.findById(parentId);
     if (!found.ok) dbDown('orgStore.findById', found.error.message);
     const org = found.value;
-    if (!org || org.status !== 'active') throw httpError('NOT_FOUND');
+    if (org?.status !== 'active') throw httpError('NOT_FOUND');
     if (!(await onboardsIn(req, actor, parentId))) throw httpError('NOT_FOUND');
     return org;
   }
