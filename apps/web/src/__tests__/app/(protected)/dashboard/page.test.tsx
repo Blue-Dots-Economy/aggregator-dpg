@@ -1046,7 +1046,7 @@ describe('<DashboardPageRoot />', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    it('tells the coordinator a draft must go live, in the bar and in the popup', async () => {
+    it('tells the coordinator a draft must go live, without opening the popup', async () => {
       const draftText = 'This profile is still a draft. It can be verified once it is live.';
       mockUseDashboard.mockReturnValue({
         data: dashboardPageFixture({
@@ -1068,20 +1068,39 @@ describe('<DashboardPageRoot />', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
       expect(screen.getByText(draftText)).toBeInTheDocument();
       expect(screen.queryByRole('dialog')).toBeNull();
-
-      await userEvent.click(within(rowOf('Bob Draft')).getByText('Bob Draft'));
-      const dialog = screen.getByRole('dialog', { name: 'Bob Draft' });
-      expect(within(dialog).getByText(draftText)).toBeInTheDocument();
-      expect(within(dialog).getByRole('button', { name: 'Verify' })).toBeDisabled();
       expect(mockVerify).not.toHaveBeenCalled();
     });
 
-    it('opens the popup from a row click but not from its checkbox', async () => {
+    it('opens the popup only from the Verify button, never from a row click', async () => {
       renderPage();
+      await userEvent.click(within(rowOf('Alice Seeker')).getByText('Alice Seeker'));
+      expect(screen.queryByRole('dialog')).toBeNull();
       await userEvent.click(within(rowOf('Alice Seeker')).getByRole('checkbox'));
       expect(screen.queryByRole('dialog')).toBeNull();
-      await userEvent.click(within(rowOf('Alice Seeker')).getByText('Alice Seeker'));
+      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
       expect(screen.getByRole('dialog', { name: 'Alice Seeker' })).toBeInTheDocument();
+    });
+
+    it("names the profile type in the popup with the domain's singular label", async () => {
+      mockUseAggregatorConfig.mockReturnValue({
+        data: {
+          ...CFG_FIXTURE,
+          domains: [
+            {
+              id: 'seeker',
+              label: 'Seekers',
+              plural_label: 'Seekers',
+              singular_label: 'Job Seeker',
+              item_type: 'profile_1.0',
+            },
+          ],
+        },
+      });
+      renderPage();
+      await userEvent.click(within(rowOf('Alice Seeker')).getByRole('checkbox'));
+      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+      const dialog = screen.getByRole('dialog', { name: 'Alice Seeker' });
+      expect(within(dialog).getByText('Job Seeker')).toBeInTheDocument();
     });
   });
 });

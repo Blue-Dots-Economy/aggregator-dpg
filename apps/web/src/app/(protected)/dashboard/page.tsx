@@ -60,7 +60,6 @@ import {
   parseRowVerification,
   parseVerificationCounts,
   type VerificationCounts,
-  unverifiableReason,
 } from '@/lib/row-verification';
 
 /**
@@ -847,9 +846,9 @@ function ParticipantTable<R extends ParticipantBase>({
   const [verifyRow, setVerifyRow] = useState<ParticipantBase | null>(null);
   const { data: tableCfg = DEFAULT_AGGREGATOR_CONFIG } = useAggregatorConfig();
   // Heading entity label from the network config's singular `label`.
+  const domainCfg = tableCfg.domains?.find((d) => d.id === domain);
   const headingEntity =
-    tableCfg.domains?.find((d) => d.id === domain)?.label ??
-    (kind === 'provider' ? t('table.provider') : t('table.participant'));
+    domainCfg?.label ?? (kind === 'provider' ? t('table.provider') : t('table.participant'));
   /** Localised fallback for bucket keys when config-sourced labels are absent. */
   const getBucketFallback = (key: string): string => {
     const map: Record<string, string> = {
@@ -1186,15 +1185,7 @@ function ParticipantTable<R extends ParticipantBase>({
           <tbody>
             {visibleRows.map((r) => {
               return (
-                <tr
-                  key={r.id}
-                  className={`fade-up ${verificationOn && r.verification ? 'cursor-pointer' : ''}`}
-                  onClick={(e) => {
-                    if (!verificationOn || !r.verification) return;
-                    if (e.target instanceof Element && e.target.closest('input,button,a')) return;
-                    setVerifyRow(r);
-                  }}
-                >
+                <tr key={r.id} className="fade-up">
                   <td
                     className="bd-sticky-col"
                     style={{
@@ -1315,10 +1306,9 @@ function ParticipantTable<R extends ParticipantBase>({
           itemId={verifyRow.id}
           name={verifyRow.name}
           initials={verifyRow.avatar}
-          typeLabel={headingEntity}
+          typeLabel={domainCfg?.singular_label ?? headingEntity}
           lifecycle={verifyRow.lifecycle_status}
           rowStatus={verifyRow.verification?.status}
-          blocked={unverifiableReason(verifyRow)}
           onClose={() => setVerifyRow(null)}
         />
       )}

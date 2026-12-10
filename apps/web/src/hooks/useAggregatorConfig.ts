@@ -61,6 +61,7 @@ const AggregatorConfigDomainSchema = z.object({
   id: z.string(),
   label: z.string(),
   plural_label: z.string(),
+  singular_label: z.string().optional(),
   item_type: z.string(),
   guardian_consent_required: z.boolean().optional(),
   go_live_required: z.array(z.string()).optional(),
