@@ -737,19 +737,10 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       );
 
       if (!res.ok) {
-        const refusal = AttachVerificationErrorSchema.safeParse(
-          parseJsonObject(await safeReadText(res)),
-        );
-        const upstreamCode = refusal.success ? refusal.data.error : null;
-        const changedFields = refusal.success ? refusal.data.changed_fields : undefined;
         return err(
           new UpstreamError(`signalstack verification attach returned ${res.status}`, {
             code: this.codeForStatus(res.status),
-            details: {
-              status: res.status,
-              ...(upstreamCode ? { upstreamCode } : {}),
-              ...(changedFields ? { changedFields } : {}),
-            },
+            details: { status: res.status, ...(await readAttachRefusal(res)) },
           }),
         );
       }
@@ -1033,6 +1024,17 @@ async function safeReadText(res: Response): Promise<string> {
   } catch {
     return '';
   }
+}
+
+/** Reads Signals' refusal code and changed fields from a 4xx attach; a 5xx carries no refusal. */
+async function readAttachRefusal(
+  res: Response,
+): Promise<{ upstreamCode?: string; changedFields?: string[] }> {
+  if (res.status >= 500) return {};
+  const refusal = AttachVerificationErrorSchema.safeParse(parseJsonObject(await safeReadText(res)));
+  if (!refusal.success) return {};
+  const { error, changed_fields: changedFields } = refusal.data;
+  return { upstreamCode: error, ...(changedFields ? { changedFields } : {}) };
 }
 
 /**

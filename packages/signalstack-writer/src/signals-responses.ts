@@ -160,7 +160,7 @@ export const AttachVerificationResponseSchema = z.object({
 
 /** Error body of the verification attach call; `changed_fields` comes with `DETAILS_CHANGED` only. */
 export const AttachVerificationErrorSchema = z.object({
-  error: z.string().min(1),
+  error: z.string().regex(/^[A-Z][A-Z0-9_]*$/),
   changed_fields: z.array(z.string()).optional(),
 });
 

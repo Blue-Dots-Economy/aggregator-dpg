@@ -189,6 +189,28 @@ describe('verifyProfile', () => {
     expect((await verifyProfile(deps, INPUT)).kind).toBe('verified');
   });
 
+  it('retries a 5xx attach whatever its body says', async () => {
+    const { deps, signals } = setup();
+    signals.failNextAttach(
+      new UpstreamError('500', {
+        code: 'SIGNALSTACK_SERVER_ERROR',
+        details: { status: 500, upstreamCode: 'NOT_VERIFIABLE' },
+      }),
+    );
+    expect((await verifyProfile(deps, INPUT)).kind).toBe('verified');
+  });
+
+  it('reports a 5xx attach as failed, not refused, once retries run out', async () => {
+    const { deps, signals } = setup();
+    const down = new UpstreamError('500', {
+      code: 'SIGNALSTACK_SERVER_ERROR',
+      details: { status: 500, upstreamCode: 'NOT_VERIFIABLE' },
+    });
+    signals.failNextAttach(down);
+    signals.failNextAttach(down);
+    expect((await verifyProfile(deps, INPUT)).kind).toBe('attach_failed');
+  });
+
   it('does not retry an attach that Signals refused', async () => {
     const { deps, signals } = setup();
     signals.failNextAttach(

@@ -91,6 +91,12 @@ const ATTACH_REFUSALS: Partial<
   ACTING_ORG_TYPE_NOT_ALLOWED: 'forbidden',
 };
 
+const RETRYABLE_ATTACH_ERRORS = new Set([
+  'SIGNALSTACK_SERVER_ERROR',
+  'SIGNALSTACK_TIMEOUT',
+  'SIGNALSTACK_TRANSPORT_FAILED',
+]);
+
 /**
  * Verifies one profile in the coordinator's organisation's name.
  *
@@ -170,11 +176,11 @@ function refuseBeforeSigning(
 /** Maps a failed attach to its outcome, keeping Signals' refusal code. */
 function attachFailureOutcome(error: BaseError): VerifyOutcome {
   const code = upstreamCode(error);
-  if (code === 'DETAILS_CHANGED') {
-    return { kind: 'details_changed', changedFields: changedFieldsOf(error) };
-  }
   if (code === undefined || isRetryableAttachError(error)) {
     return { kind: 'attach_failed', error };
+  }
+  if (code === 'DETAILS_CHANGED') {
+    return { kind: 'details_changed', changedFields: changedFieldsOf(error) };
   }
   const refusal = ATTACH_REFUSALS[code];
   if (refusal === 'forbidden') return { kind: 'forbidden', upstreamCode: code };
@@ -256,16 +262,9 @@ function isRetryableSignError(e: BaseError): boolean {
   return RETRYABLE_CREDENTIAL_ERRORS.has(e.code);
 }
 
-/** Signals transport failures, 5xx and `ISSUER_UNREACHABLE` may succeed on a later try. */
+/** Transport failures and any Signals 5xx, `ISSUER_UNREACHABLE` included, may succeed on retry. */
 function isRetryableAttachError(e: BaseError): boolean {
-  const code = upstreamCode(e);
-  if (code === 'ISSUER_UNREACHABLE') return true;
-  if (code !== undefined) return false;
-  return (
-    e.code === 'SIGNALSTACK_SERVER_ERROR' ||
-    e.code === 'SIGNALSTACK_TIMEOUT' ||
-    e.code === 'SIGNALSTACK_TRANSPORT_FAILED'
-  );
+  return RETRYABLE_ATTACH_ERRORS.has(e.code);
 }
 
 function upstreamCode(e: BaseError): string | undefined {
