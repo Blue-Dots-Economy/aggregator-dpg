@@ -372,6 +372,61 @@ services:
   # print to its logs on FIRST run only — capture them with:
   #   docker compose logs signals-bootstrap
   # (needed to wire aggregator -> signals; see LOCAL_SETUP.md §"Cross-DPG").
+  vault:
+    image: hashicorp/vault:1.13.3
+    container_name: sd-vault
+    profiles: ["verification"]
+    restart: unless-stopped
+    command: ["server", "-dev", "-dev-listen-address=0.0.0.0:8200"]
+    cap_add: ["IPC_LOCK"]
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_ROOT_TOKEN:-local-dev-root-token}
+    healthcheck:
+      test: ["CMD", "sh", "-c", "VAULT_ADDR=http://127.0.0.1:8200 vault status"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  vault-init:
+    image: hashicorp/vault:1.13.3
+    container_name: sd-vault-init
+    profiles: ["verification"]
+    restart: "no"
+    environment:
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:-local-dev-root-token}
+    entrypoint: ["sh", "-c"]
+    command:
+      - vault secrets list | grep -q '^kv/' || vault secrets enable -path=kv kv-v2
+    depends_on:
+      vault:
+        condition: service_healthy
+
+  sunbird-identity:
+    image: ghcr.io/sunbird-rc/sunbird-rc-identity-service:v2.1.0.1
+    platform: linux/amd64
+    container_name: sd-sunbird-identity
+    profiles: ["verification"]
+    restart: unless-stopped
+    ports:
+      - "3332:3332"
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-dpg}:${POSTGRES_PASSWORD}@postgres:5432/identity
+      VAULT_ADDR: http://vault:8200
+      VAULT_BASE_URL: http://vault:8200/v1
+      VAULT_ROOT_PATH: http://vault:8200/v1/kv
+      VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:-local-dev-root-token}
+      VAULT_TIMEOUT: "5000"
+      VAULT_PROXY: "false"
+      ENABLE_AUTH: "false"
+      SIGNING_ALGORITHM: Ed25519Signature2020
+      WEB_DID_BASE_URL: https://localhost:3332
+    depends_on:
+      postgres:
+        condition: service_healthy
+      vault-init:
+        condition: service_completed_successfully
+
   signals-bootstrap:
     build:
       context: ../../signals-dpg
@@ -472,6 +527,9 @@ services:
       SIGNALS_SEARCH_URL: http://signals-search-api:3100
       MATCH_SCORE_PROVIDER: signals_search
       SIGNALS_SEARCH_ENDPOINT: http://signals-search-api:3100
+      VERIFICATION_HASH_KEY: ${VERIFICATION_HASH_KEY:-}
+      VERIFICATION_DID_HOST: ${VERIFICATION_DID_HOST:-}
+      VERIFICATION_DID_FETCH_BASE_URL: ${VERIFICATION_DID_FETCH_BASE_URL:-}
     ports:
       - "2742:2742"
     depends_on:
@@ -537,6 +595,9 @@ services:
       # instance upgrade at boot (apps/api/src/db/migration-guards.ts). Never set
       # in a deployment; existing instances use the instance-upgrade tool.
       ALLOW_TRAIN_ON_BOOT: ${ALLOW_TRAIN_ON_BOOT:-false}
+      CREDENTIAL_SERVICE: ${CREDENTIAL_SERVICE:-}
+      SUNBIRD_RC_URL: ${SUNBIRD_RC_URL:-}
+      SUNBIRD_RC_DID_HOST: ${SUNBIRD_RC_DID_HOST:-}
       REDIS_URL: redis://aggregator-redis:6379
       # Keycloak (root path, localhost mode)
       KEYCLOAK_URL: http://keycloak:8080
@@ -767,6 +828,9 @@ services:
       NODE_ENV: production
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: postgres://${POSTGRES_USER:-dpg}:${POSTGRES_PASSWORD}@postgres:5432/${AGGREGATOR_DB:-aggregator}
+      CREDENTIAL_SERVICE: ${CREDENTIAL_SERVICE:-}
+      SUNBIRD_RC_URL: ${SUNBIRD_RC_URL:-}
+      SUNBIRD_RC_DID_HOST: ${SUNBIRD_RC_DID_HOST:-}
       REDIS_URL: redis://aggregator-redis:6379
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_BUCKET: ${S3_BUCKET:-aggregator-bulk-uploads}
