@@ -53,6 +53,7 @@ describe('runBulkRowCommit', () => {
       'passed',
       '',
       '60',
+      '',
     );
     expect(result).toEqual({ processed: 5, total: 10, readerDone: 1, wasNew: 1 });
   });
@@ -92,8 +93,28 @@ describe('runBulkRowCommit', () => {
       'failed',
       '{}',
       '30',
+      '',
     );
     expect(result).toEqual({ processed: 1, total: 4, readerDone: 0, wasNew: 1 });
+  });
+
+  it('passes the verification counter as the fifth argument', async () => {
+    const redis = makeRedisStub({ evalsha: vi.fn().mockResolvedValue([1, 1, 0, 1]) });
+    await runBulkRowCommit(redis, 'up-8', 1, 'passed', '{}', 60, 'not_verified_missing_fields');
+    expect(redis.evalsha).toHaveBeenCalledWith(
+      SCRIPT_DIGEST,
+      5,
+      'bu:up-8:processed',
+      'bu:up-8:counters',
+      'bu:up-8:errors',
+      'bu:up-8:error_rows',
+      'bu:up-8:meta',
+      '1',
+      'passed',
+      '{}',
+      '60',
+      'not_verified_missing_fields',
+    );
   });
 
   it('falls back to EVAL when EVALSHA rejects with NOSCRIPT', async () => {
@@ -117,6 +138,7 @@ describe('runBulkRowCommit', () => {
       'failed',
       '{"e":1}',
       '60',
+      '',
     );
     expect(result).toEqual({ processed: 1, total: 1, readerDone: 0, wasNew: 1 });
   });

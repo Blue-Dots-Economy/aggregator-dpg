@@ -390,6 +390,9 @@ importers:
       '@aggregator-dpg/profile-csv':
         specifier: workspace:*
         version: link:../../packages/profile-csv
+      '@aggregator-dpg/profile-verification':
+        specifier: workspace:*
+        version: link:../../packages/profile-verification
       '@aggregator-dpg/queue':
         specifier: workspace:*
         version: link:../../packages/queue

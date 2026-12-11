@@ -30,13 +30,14 @@ import { logger } from '../logger.js';
  * short-circuits with SIGNALSTACK_ORG_NOT_REGISTERED before the onboard call).
  */
 function fakeDbWithOrgId(orgId: string | null): unknown {
+  const lookup = {
+    where: () => ({
+      limit: async () => [{ signalstackOrgId: orgId, orgId: 'org-1', orgName: 'Helping Hands' }],
+    }),
+  };
   return {
     select: () => ({
-      from: () => ({
-        where: () => ({
-          limit: async () => [{ signalstackOrgId: orgId }],
-        }),
-      }),
+      from: () => ({ ...lookup, leftJoin: () => lookup }),
     }),
   };
 }
