@@ -26,11 +26,13 @@ import {
   BrandPaletteSchema,
   BrandTypographySchema,
   NetworkConfigLoaderBase,
+  NetworkFeatureConfigSchema,
   ParticipantConsentDocSchema,
   SignalstackNetworkSchema,
   type AggregatorYaml,
   type NetworkConfigError,
   type NetworkConfigWarning,
+  type NetworkFeatureConfig,
   type ParticipantConsentDoc,
   type ResolvedDomain,
   type ResolvedNetworkConfig,
@@ -90,6 +92,21 @@ export interface FileNetworkConfigLoaderOptions {
   consentSourceOverride?: string;
 }
 
+/**
+ * Validates an env URL override.
+ *
+ * @returns The URL, `undefined` when the override is not set, or an error naming the env var.
+ */
+function checkedUrlOverride(
+  value: string | undefined,
+  envName: string,
+): Result<string | undefined, NetworkConfigError> {
+  if (value === undefined) return ok(undefined);
+  const checked = z.url().safeParse(value);
+  if (checked.success) return ok(checked.data);
+  return err({ code: 'CONFIG_PARSE_FAILED', message: `${envName} is not a valid URL: "${value}"` });
+}
+
 export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
   private cached: ResolvedNetworkConfig | null = null;
   private readonly opts: Required<
@@ -123,17 +140,12 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
 
     // The env override replaces the YAML source, so the resolved config and the
     // fetch use the same URL. A malformed URL is an error, not a fallback.
-    const override = this.opts.networkSourceOverride;
-    if (override !== undefined) {
-      const checked = z.url().safeParse(override);
-      if (!checked.success) {
-        return err({
-          code: 'CONFIG_PARSE_FAILED',
-          message: `AGGREGATOR_NETWORK_SOURCE is not a valid URL: "${override}"`,
-        });
-      }
-      yaml.aggregator.network.source = checked.data;
-    }
+    const override = checkedUrlOverride(
+      this.opts.networkSourceOverride,
+      'AGGREGATOR_NETWORK_SOURCE',
+    );
+    if (!override.success) return err(override.error);
+    if (override.value) yaml.aggregator.network.source = override.value;
 
     // Either the YAML or the env override must provide a URL.
     const source = yaml.aggregator.network.source;
@@ -152,20 +164,19 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
     const resolved = resolveDomains(yaml, network.value, yamlWarnings);
     if (!resolved.success) return err(resolved.error);
 
+    const features = await this.fetchFeatureConfig(featureConfigUrl(source));
+    if (!features.success) return err(features.error);
+    if (features.value) resolved.value.features = features.value;
+
     // Participant consent is fetched like network.json, but a fetch failure is
     // not fatal: `participantConsent` stays undefined and the web app uses its
     // on-disk copy. A malformed override URL is still an error.
-    const consentOverride = this.opts.consentSourceOverride;
-    if (consentOverride !== undefined) {
-      const checked = z.url().safeParse(consentOverride);
-      if (!checked.success) {
-        return err({
-          code: 'CONFIG_PARSE_FAILED',
-          message: `AGGREGATOR_PARTICIPANT_CONSENT_SOURCE is not a valid URL: "${consentOverride}"`,
-        });
-      }
-      yaml.aggregator.network.consent_source = checked.data;
-    }
+    const consentOverride = checkedUrlOverride(
+      this.opts.consentSourceOverride,
+      'AGGREGATOR_PARTICIPANT_CONSENT_SOURCE',
+    );
+    if (!consentOverride.success) return err(consentOverride.error);
+    if (consentOverride.value) yaml.aggregator.network.consent_source = consentOverride.value;
     const consentSource = yaml.aggregator.network.consent_source;
     if (consentSource) {
       const consent = await this.fetchConsent(consentSource);
@@ -321,11 +332,7 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
    * @param kind - Selects the file name suffix.
    * @param payload - The data to write.
    */
-  private async writeCacheFile(
-    url: string,
-    kind: 'network' | 'consent',
-    payload: unknown,
-  ): Promise<void> {
+  private async writeCacheFile(url: string, kind: CacheKind, payload: unknown): Promise<void> {
     const cachePath = this.cachePath(url, kind);
     if (!cachePath) return;
     try {
@@ -336,11 +343,69 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
     }
   }
 
-  private cachePath(url: string, kind: 'network' | 'consent' = 'network'): string | null {
+  private cachePath(url: string, kind: CacheKind = 'network'): string | null {
     if (!this.opts.cacheDir) return null;
     // One file per source URL, so deployments sharing a host do not collide.
     const safe = url.replace(/[^a-z0-9]/gi, '_').slice(0, 200);
     return path.join(this.opts.cacheDir, `${safe}.${kind}.json`);
+  }
+
+  /**
+   * Fetches the `config.json` beside `network.json`, falling back to the cache.
+   *
+   * @param url - The `config.json` URL.
+   * @returns The config, `null` when the file does not exist, or an error when it is malformed or unreachable with no cached copy.
+   */
+  private async fetchFeatureConfig(
+    url: string,
+  ): Promise<Result<NetworkFeatureConfig | null, BaseError | NetworkConfigError>> {
+    const fetchImpl = this.opts.fetchImpl ?? fetch;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.opts.fetchTimeoutMs);
+    let payload: unknown;
+    try {
+      const res = await fetchImpl(url, { signal: controller.signal });
+      if (res.status === 404) return ok(null);
+      if (!res.ok)
+        return this.recoverFeatureConfigFromCache(url, `config.json fetch returned ${res.status}`);
+      payload = await res.json();
+    } catch (e) {
+      return this.recoverFeatureConfigFromCache(
+        url,
+        `config.json fetch failed: ${errorMessage(e)}`,
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+    const checked = validateFeatureConfig(payload);
+    if (checked.success) await this.writeCacheFile(url, 'config', payload);
+    return checked;
+  }
+
+  private async recoverFeatureConfigFromCache(
+    url: string,
+    upstreamReason: string,
+  ): Promise<Result<NetworkFeatureConfig, BaseError | NetworkConfigError>> {
+    const cachePath = this.cachePath(url, 'config');
+    if (!cachePath) {
+      return err(
+        new UpstreamError(`${upstreamReason}; no cache configured`, {
+          code: 'NETWORK_FETCH_FAILED',
+        }),
+      );
+    }
+    let cached: unknown;
+    try {
+      cached = JSON.parse(await fs.readFile(cachePath, 'utf8'));
+    } catch (e) {
+      return err(
+        new UpstreamError(`${upstreamReason}; cache miss at ${cachePath}`, {
+          cause: toError(e),
+          code: 'NETWORK_FETCH_FAILED',
+        }),
+      );
+    }
+    return validateFeatureConfig(cached);
   }
 
   // ─── participant consent.json ───────────────────────────────────────────────
@@ -386,6 +451,35 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
 }
 
 // ─── Resolution ──────────────────────────────────────────────────────────────
+
+/** Which fetched file a cache entry holds. */
+type CacheKind = 'network' | 'consent' | 'config';
+
+/**
+ * Returns the URL of the `config.json` beside a `network.json` URL.
+ *
+ * @param networkUrl - The `network.json` source URL.
+ */
+export function featureConfigUrl(networkUrl: string): string {
+  return new URL('config.json', networkUrl).toString();
+}
+
+/**
+ * Checks a `config.json` payload against {@link NetworkFeatureConfigSchema}.
+ *
+ * @param payload - The parsed JSON body.
+ * @returns The config, or `FEATURE_CONFIG_INVALID` naming the first problem.
+ */
+function validateFeatureConfig(payload: unknown): Result<NetworkFeatureConfig, NetworkConfigError> {
+  const parsed = NetworkFeatureConfigSchema.safeParse(payload);
+  if (parsed.success) return ok(parsed.data);
+  const issue = parsed.error.issues[0];
+  const where = issue && issue.path.length > 0 ? ` (at ${issue.path.join('.')})` : '';
+  return err({
+    code: 'FEATURE_CONFIG_INVALID',
+    message: `config.json is invalid: ${issue?.message ?? 'unknown problem'}${where}`,
+  });
+}
 
 /** A validated aggregator config and the voice-bot entries dropped from it. */
 interface ParsedYaml {
@@ -541,6 +635,7 @@ function resolveDomains(
       id: d.id,
       label: tabLabel,
       pluralLabel: plural,
+      singularLabel: singular,
       itemType,
       schema,
       identity,

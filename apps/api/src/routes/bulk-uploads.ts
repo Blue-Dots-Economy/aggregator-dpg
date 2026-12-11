@@ -34,6 +34,7 @@ import { getNetworkConfig } from '../services/network-config.js';
 import { loadConsentConfig } from '@aggregator-dpg/config-loader/fs';
 import { getConsentLedger } from '../services/consent-ledger/index.js';
 import { resolveActiveNetwork } from '@aggregator-dpg/network-config/paths';
+import { domainVerification } from '@aggregator-dpg/network-config/interface';
 import { config } from '../config.js';
 import { getDb } from '../db/client.js';
 import { onboarding } from '../db/schema.js';
@@ -118,6 +119,12 @@ const BulkUploadParamsSchema = z.object({
 const StartBulkUploadBodySchema = z
   .object({
     attestation: z.boolean().optional().describe('Operator attestation of authority to upload.'),
+    verification_confirmed: z
+      .boolean()
+      .optional()
+      .describe(
+        'Uploader confirms the details in the file have been verified. Read only when verification is on for the participant type; required to be true when its confirmation is mandatory.',
+      ),
   })
   .loose();
 
@@ -149,6 +156,19 @@ const BulkUploadResponseSchema = z
     passed: z.number(),
     failed: z.number(),
     skipped: z.number(),
+    verification_confirmed: z
+      .boolean()
+      .nullable()
+      .describe(
+        'The verification confirmation; null when verification is off for the participant type.',
+      ),
+    verified: z.number().describe('Rows whose profile was verified.'),
+    not_verified_missing_fields: z
+      .number()
+      .describe('Rows onboarded but not verified because a required verification field was empty.'),
+    verification_not_recorded: z
+      .number()
+      .describe('Rows onboarded but whose verification could not be recorded.'),
     errors_csv_s3_key: z.string().nullable(),
     schema_id: z.string(),
     schema_version: z.string(),
@@ -204,6 +224,9 @@ const ErrorsCsvResponseSchema = z
         passed: z.number(),
         failed: z.number(),
         skipped: z.number(),
+        verified: z.number(),
+        not_verified_missing_fields: z.number(),
+        verification_not_recorded: z.number(),
       })
       .loose(),
   })
@@ -465,61 +488,23 @@ export function registerBulkUploadsRoutes(base: FastifyInstance): void {
         });
       }
 
-      const uploadRef: ObjectRef = { area: 'bulk-uploads', key: upload.storageKey };
-      const statResult = await getObjectStorage().stat(uploadRef);
-      if (!statResult.success && !(statResult.error instanceof ValidationError)) {
-        throw statResult.error;
-      }
-      const head = statResult.success ? statResult.value : null;
-      if (!head) {
-        log.warn({
-          status: 'failure',
-          reason: 'storage_object_missing',
-          storage_key: upload.storageKey,
-          latency_ms: Date.now() - start,
-        });
-        throw httpError('SCHEMA_VALIDATION', {
-          detail: 'CSV upload not found in object storage. Complete the upload and retry.',
-          fields: { reason: 'upload_missing' },
-        });
-      }
-      if (head.size === 0) {
-        await deleteRejectedUpload(uploadRef, log);
-        throw httpError('SCHEMA_VALIDATION', {
-          detail: 'Uploaded CSV is empty.',
-          fields: { reason: 'empty' },
-        });
-      }
-      if (head.size > config.BULK_UPLOAD_MAX_BYTES) {
-        await deleteRejectedUpload(uploadRef, log);
-        log.warn({
-          status: 'failure',
-          reason: 'object_too_large',
-          storage_key: upload.storageKey,
-          content_length: head.size,
-          max_bytes: config.BULK_UPLOAD_MAX_BYTES,
-        });
-        throw httpError('SCHEMA_VALIDATION', {
-          detail: `Uploaded CSV is too large (${head.size} bytes; max ${config.BULK_UPLOAD_MAX_BYTES}).`,
-          fields: { reason: 'too_large', max_bytes: config.BULK_UPLOAD_MAX_BYTES },
-        });
-      }
+      const verificationConfirmed = await checkVerificationConfirmation(
+        upload.participantType,
+        body.verification_confirmed,
+      );
+      const head = await checkUploadedObject(upload.storageKey, log, start);
 
-      // Record the attestation before the state change. Fails closed: no upload
-      // is processed without one.
-      const attestationRecorded = await recordBulkUploadAttestation({
-        userId: auth.userId,
-        uploadId,
-        log,
-      });
-      if (!attestationRecorded) {
-        throw httpError('CONSENT_WRITE_FAILED', {
-          fields: { sub_operation: 'recordBulkUploadAttestation' },
-        });
-      }
+      // Record the consents before the state change. Fails closed: no upload
+      // is processed without them.
+      await recordStartConsents(auth.userId, uploadId, verificationConfirmed, log);
 
       // Re-uploading the same file is allowed, so a failure here is never a duplicate.
-      const marked = await store.markUploaded(uploadId, auth.userId, head.fingerprint);
+      const marked = await store.markUploaded(
+        uploadId,
+        auth.userId,
+        head.fingerprint,
+        verificationConfirmed,
+      );
       if (!marked.ok) {
         throw httpError('DB_UNAVAILABLE', { cause: new Error(marked.error.message) });
       }
@@ -617,7 +602,7 @@ export function registerBulkUploadsRoutes(base: FastifyInstance): void {
 
       const upload = await findOwnUpload(uploadId, auth.userId);
 
-      const counts = await loadCounts(upload.id, upload.status);
+      const counts = await loadCounts(upload);
       return reply.send(toResponse(upload, counts));
     },
   );
@@ -713,7 +698,7 @@ export function registerBulkUploadsRoutes(base: FastifyInstance): void {
         storage_key: upload.errorsCsvStorageKey,
       });
 
-      const counts = await loadCounts(upload.id, upload.status);
+      const counts = await loadCounts(upload);
       return reply.send({
         upload_id: upload.id,
         url: signed.value.url,
@@ -725,6 +710,9 @@ export function registerBulkUploadsRoutes(base: FastifyInstance): void {
           passed: counts.passed,
           failed: counts.failed,
           skipped: counts.skipped,
+          verified: counts.verified,
+          not_verified_missing_fields: counts.notVerifiedMissingFields,
+          verification_not_recorded: counts.verificationNotRecorded,
         },
       });
     },
@@ -740,6 +728,10 @@ type BulkUploadResponseShape = {
   passed: number;
   failed: number;
   skipped: number;
+  verification_confirmed: boolean | null;
+  verified: number;
+  not_verified_missing_fields: number;
+  verification_not_recorded: number;
   errors_csv_s3_key: string | null;
   schema_id: string;
   schema_version: string;
@@ -752,9 +744,24 @@ interface UploadCounts {
   passed: number;
   failed: number;
   skipped: number;
+  verified: number;
+  notVerifiedMissingFields: number;
+  verificationNotRecorded: number;
 }
 
-const ZERO_COUNTS: UploadCounts = { totalRows: null, passed: 0, failed: 0, skipped: 0 };
+const ZERO_VERIFICATION_COUNTS = {
+  verified: 0,
+  notVerifiedMissingFields: 0,
+  verificationNotRecorded: 0,
+};
+
+const ZERO_COUNTS: UploadCounts = {
+  totalRows: null,
+  passed: 0,
+  failed: 0,
+  skipped: 0,
+  ...ZERO_VERIFICATION_COUNTS,
+};
 
 interface UploadShape {
   id: string;
@@ -766,6 +773,7 @@ interface UploadShape {
   schemaVersion: string;
   createdAt: Date;
   completedAt: Date | null;
+  verificationConfirmed: boolean | null;
 }
 
 function toResponse(
@@ -781,6 +789,10 @@ function toResponse(
     passed: counts.passed,
     failed: counts.failed,
     skipped: counts.skipped,
+    verification_confirmed: upload.verificationConfirmed,
+    verified: counts.verified,
+    not_verified_missing_fields: counts.notVerifiedMissingFields,
+    verification_not_recorded: counts.verificationNotRecorded,
     errors_csv_s3_key: upload.errorsCsvStorageKey,
     schema_id: upload.schemaId,
     schema_version: upload.schemaVersion,
@@ -802,6 +814,111 @@ async function deleteRejectedUpload(ref: ObjectRef, log: FastifyBaseLogger): Pro
 }
 
 /**
+ * Reads the uploader's verification confirmation for the participant type.
+ *
+ * @returns `true` or `false` when verification is on for the type, `null` when it is off.
+ * @throws VERIFICATION_CONFIRMATION_REQUIRED when the confirmation is mandatory and not given.
+ */
+async function checkVerificationConfirmation(
+  participantType: string,
+  confirmed: boolean | undefined,
+): Promise<boolean | null> {
+  const verification = domainVerification(await getNetworkConfig(), participantType);
+  if (!verification.enabled) return null;
+  if (verification.bulk_upload_confirmation === 'mandatory' && confirmed !== true) {
+    throw httpError('VERIFICATION_CONFIRMATION_REQUIRED', {
+      fields: { verification_confirmed: confirmed ?? null },
+    });
+  }
+  return confirmed === true;
+}
+
+/**
+ * Checks that the uploaded CSV exists and is within the size limit, deleting a rejected file.
+ *
+ * @returns The stored object's metadata.
+ * @throws SCHEMA_VALIDATION when the file is missing, empty or too large.
+ */
+async function checkUploadedObject(storageKey: string, log: FastifyBaseLogger, start: number) {
+  const uploadRef: ObjectRef = { area: 'bulk-uploads', key: storageKey };
+  const statResult = await getObjectStorage().stat(uploadRef);
+  if (!statResult.success && !(statResult.error instanceof ValidationError)) {
+    throw statResult.error;
+  }
+  const head = statResult.success ? statResult.value : null;
+  if (!head) {
+    log.warn({
+      status: 'failure',
+      reason: 'storage_object_missing',
+      storage_key: storageKey,
+      latency_ms: Date.now() - start,
+    });
+    throw httpError('SCHEMA_VALIDATION', {
+      detail: 'CSV upload not found in object storage. Complete the upload and retry.',
+      fields: { reason: 'upload_missing' },
+    });
+  }
+  if (head.size === 0) {
+    await deleteRejectedUpload(uploadRef, log);
+    throw httpError('SCHEMA_VALIDATION', {
+      detail: 'Uploaded CSV is empty.',
+      fields: { reason: 'empty' },
+    });
+  }
+  if (head.size > config.BULK_UPLOAD_MAX_BYTES) {
+    await deleteRejectedUpload(uploadRef, log);
+    log.warn({
+      status: 'failure',
+      reason: 'object_too_large',
+      storage_key: storageKey,
+      content_length: head.size,
+      max_bytes: config.BULK_UPLOAD_MAX_BYTES,
+    });
+    throw httpError('SCHEMA_VALIDATION', {
+      detail: `Uploaded CSV is too large (${head.size} bytes; max ${config.BULK_UPLOAD_MAX_BYTES}).`,
+      fields: { reason: 'too_large', max_bytes: config.BULK_UPLOAD_MAX_BYTES },
+    });
+  }
+  return head;
+}
+
+/**
+ * Records the attestation and, when given, the verification confirmation in the consent ledger.
+ *
+ * @throws CONSENT_WRITE_FAILED when either record cannot be written.
+ */
+async function recordStartConsents(
+  userId: string,
+  uploadId: string,
+  verificationConfirmed: boolean | null,
+  log: FastifyBaseLogger,
+): Promise<void> {
+  const attestationRecorded = await recordBulkUploadConsent({
+    userId,
+    uploadId,
+    document: 'bulk_upload_attestation',
+    log,
+  });
+  if (!attestationRecorded) {
+    throw httpError('CONSENT_WRITE_FAILED', {
+      fields: { sub_operation: 'recordBulkUploadAttestation' },
+    });
+  }
+  if (!verificationConfirmed) return;
+  const confirmationRecorded = await recordBulkUploadConsent({
+    userId,
+    uploadId,
+    document: 'bulk_upload_verification',
+    log,
+  });
+  if (!confirmationRecorded) {
+    throw httpError('CONSENT_WRITE_FAILED', {
+      fields: { sub_operation: 'recordBulkUploadVerification' },
+    });
+  }
+}
+
+/**
  * Loads live counters from Redis for an in-flight upload.
  *
  * Returns ZERO_COUNTS when the keys are missing.
@@ -811,14 +928,29 @@ async function loadCountsFromRedis(uploadId: string): Promise<UploadCounts> {
     const redis = getRedis();
     const ns = `bu:${uploadId}`;
     const [counters, meta] = await Promise.all([
-      redis.hmget(`${ns}:counters`, 'passed', 'failed', 'skipped'),
+      redis.hmget(
+        `${ns}:counters`,
+        'passed',
+        'failed',
+        'skipped',
+        'verified',
+        'not_verified_missing_fields',
+        'verification_not_recorded',
+      ),
       redis.hget(`${ns}:meta`, 'total_rows'),
     ]);
-    const passed = Number.parseInt(counters[0] ?? '0', 10) || 0;
-    const failed = Number.parseInt(counters[1] ?? '0', 10) || 0;
-    const skipped = Number.parseInt(counters[2] ?? '0', 10) || 0;
+    const [passed, failed, skipped, verified, notVerifiedMissingFields, verificationNotRecorded] =
+      counters.map((c) => Number.parseInt(c ?? '0', 10) || 0);
     const totalRows = meta ? Number.parseInt(meta, 10) || null : null;
-    return { totalRows, passed, failed, skipped };
+    return {
+      totalRows,
+      passed: passed ?? 0,
+      failed: failed ?? 0,
+      skipped: skipped ?? 0,
+      verified: verified ?? 0,
+      notVerifiedMissingFields: notVerifiedMissingFields ?? 0,
+      verificationNotRecorded: verificationNotRecorded ?? 0,
+    };
   } catch {
     return ZERO_COUNTS;
   }
@@ -829,7 +961,7 @@ async function loadCountsFromRedis(uploadId: string): Promise<UploadCounts> {
  *
  * Returns ZERO_COUNTS when the row is missing.
  */
-async function loadCountsFromOnboarding(uploadId: string): Promise<UploadCounts> {
+async function loadCountsFromOnboarding(upload: VerificationCounted): Promise<UploadCounts> {
   const rows = await getDb()
     .select({
       total: onboarding.total,
@@ -838,7 +970,7 @@ async function loadCountsFromOnboarding(uploadId: string): Promise<UploadCounts>
       skipped: onboarding.skipped,
     })
     .from(onboarding)
-    .where(and(eq(onboarding.source, 'bulk'), eq(onboarding.batchId, uploadId)))
+    .where(and(eq(onboarding.source, 'bulk'), eq(onboarding.batchId, upload.id)))
     .limit(1);
   const row = rows[0];
   if (!row) return ZERO_COUNTS;
@@ -847,20 +979,35 @@ async function loadCountsFromOnboarding(uploadId: string): Promise<UploadCounts>
     passed: row.passed,
     failed: row.failed,
     skipped: row.skipped,
+    ...verificationCounts(upload),
+  };
+}
+
+/** The upload row fields that hold the final verification counters. */
+type VerificationCounted = Pick<
+  BulkUpload,
+  'id' | 'status' | 'verified' | 'notVerifiedMissingFields' | 'verificationNotRecorded'
+>;
+
+function verificationCounts(
+  upload: VerificationCounted,
+): Pick<UploadCounts, 'verified' | 'notVerifiedMissingFields' | 'verificationNotRecorded'> {
+  return {
+    verified: upload.verified,
+    notVerifiedMissingFields: upload.notVerifiedMissingFields,
+    verificationNotRecorded: upload.verificationNotRecorded,
   };
 }
 
 /** Picks the right counter source based on upload status. */
-async function loadCounts(uploadId: string, status: string): Promise<UploadCounts> {
-  if (status === 'completed') return loadCountsFromOnboarding(uploadId);
-  if (status === 'pending' || status === 'uploaded') return ZERO_COUNTS;
-  return loadCountsFromRedis(uploadId);
+async function loadCounts(upload: VerificationCounted): Promise<UploadCounts> {
+  if (upload.status === 'completed') return loadCountsFromOnboarding(upload);
+  if (upload.status === 'pending' || upload.status === 'uploaded') return ZERO_COUNTS;
+  return loadCountsFromRedis(upload.id);
 }
 
 /** Batch counter load for list view — one onboarding query, Redis fan-out for active rows. */
-async function loadCountsBatch(
-  uploads: Array<{ id: string; status: string }>,
-): Promise<Map<string, UploadCounts>> {
+async function loadCountsBatch(uploads: VerificationCounted[]): Promise<Map<string, UploadCounts>> {
   const out = new Map<string, UploadCounts>();
   const completedIds = uploads.filter((u) => u.status === 'completed').map((u) => u.id);
   if (completedIds.length > 0) {
@@ -874,13 +1021,16 @@ async function loadCountsBatch(
       })
       .from(onboarding)
       .where(and(eq(onboarding.source, 'bulk'), inArray(onboarding.batchId, completedIds)));
+    const byId = new Map(uploads.map((u) => [u.id, u]));
     for (const r of rows) {
-      if (!r.batchId) continue;
-      out.set(r.batchId, {
+      const upload = r.batchId ? byId.get(r.batchId) : undefined;
+      if (!upload) continue;
+      out.set(upload.id, {
         totalRows: r.total,
         passed: r.passed,
         failed: r.failed,
         skipped: r.skipped,
+        ...verificationCounts(upload),
       });
     }
   }
@@ -913,52 +1063,58 @@ async function findOwnUpload(uploadId: string, userId: string): Promise<BulkUplo
   return found.value;
 }
 
+/** Ledger `source` prefix per bulk-upload consent document. */
+const BULK_UPLOAD_CONSENT_SOURCE = {
+  bulk_upload_attestation: 'bulk_upload',
+  bulk_upload_verification: 'bulk_upload_verification',
+} as const;
+
 /**
- * Records the operator's bulk-upload attestation in the consent ledger.
+ * Records a bulk-upload consent (the attestation, or the verification confirmation) in the consent ledger.
  *
- * The `source` is `bulk_upload:<uploadId>:v<n>`; the terms and privacy
+ * The `source` is `<prefix>:<uploadId>:v<n>`; the terms and privacy
  * versions go in their own columns. Returns `false` on any failure so the
  * caller aborts the upload.
  *
  * @param userId - The uploading aggregator (ledger subject).
- * @param uploadId - The bulk_uploads row this attestation authorises.
+ * @param uploadId - The bulk_uploads row this consent authorises.
+ * @param document - Which consent document the uploader accepted.
  * @param log - Request-scoped logger.
  * @returns `true` when the ledger row was written; `false` on any failure.
  */
-async function recordBulkUploadAttestation({
+async function recordBulkUploadConsent({
   userId,
   uploadId,
+  document,
   log,
 }: {
   userId: string;
   uploadId: string;
+  document: keyof typeof BULK_UPLOAD_CONSENT_SOURCE;
   log: ReturnType<FastifyRequest['log']['child']>;
 }): Promise<boolean> {
+  const operation = 'consentLedger.recordBulkUploadConsent';
   const { network, brand } = resolveActiveNetwork();
   let termsVersion: number;
   let privacyVersion: number;
-  let attestationVersion: number;
+  let documentVersion: number;
   try {
     const consentCfg = await loadConsentConfig(network, brand);
     const docs = consentCfg.audiences.aggregator.documents;
-    const attestation = docs.bulk_upload_attestation;
-    if (!attestation) {
+    const doc = docs[document];
+    if (!doc) {
       log.error(
-        { operation: 'consentLedger.recordBulkUploadAttestation', status: 'failure' },
-        'bulk_upload_attestation not configured for the aggregator audience',
+        { operation, status: 'failure', document },
+        'bulk upload consent document not configured for the aggregator audience',
       );
       return false;
     }
     termsVersion = docs.terms.current_version;
     privacyVersion = docs.privacy.current_version;
-    attestationVersion = attestation.current_version;
+    documentVersion = doc.current_version;
   } catch (e) {
     log.error(
-      {
-        operation: 'consentLedger.recordBulkUploadAttestation',
-        status: 'failure',
-        error: errorMessage(e),
-      },
+      { operation, status: 'failure', document, error: errorMessage(e) },
       'consent config load failed — bulk upload rejected',
     );
     return false;
@@ -971,16 +1127,12 @@ async function recordBulkUploadAttestation({
     brand: brand ?? null,
     termsVersion,
     privacyVersion,
-    source: `bulk_upload:${uploadId}:v${attestationVersion}`,
+    source: `${BULK_UPLOAD_CONSENT_SOURCE[document]}:${uploadId}:v${documentVersion}`,
   });
   if (!result.success) {
     log.error(
-      {
-        operation: 'consentLedger.recordBulkUploadAttestation',
-        status: 'failure',
-        error: result.error.message,
-      },
-      'attestation ledger write failed — bulk upload rejected',
+      { operation, status: 'failure', document, error: result.error.message },
+      'consent ledger write failed — bulk upload rejected',
     );
     return false;
   }

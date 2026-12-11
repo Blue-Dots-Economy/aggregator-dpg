@@ -16,6 +16,8 @@ import type { Result } from '@aggregator-dpg/shared-primitives/result';
 import {
   SignalStackWriterBase,
   type SignalStackAggregator,
+  type SignalStackAttachVerificationInput,
+  type SignalStackAttachVerificationResult,
   type SignalStackDashboardExport,
   type SignalStackDashboardExportQuery,
   type SignalStackDashboardPage,
@@ -30,6 +32,7 @@ import {
   type SignalStackProbeUserInput,
   type SignalStackProbeUserResult,
   type SignalStackProfile,
+  type SignalStackProfileVerification,
   type SignalStackUpsertAggregatorInput,
 } from './interface.js';
 
@@ -54,6 +57,19 @@ interface StoredProfile extends SignalStackProfile {
 }
 
 const ISO_FIXED = '2026-01-01T00:00:00.000Z';
+
+/** The verification block of a profile whose domain has verification off. */
+const NOT_APPLICABLE: SignalStackProfileVerification = {
+  status: 'not_applicable',
+  required: [],
+  optional: [],
+  missing_required: [],
+  changed_fields: [],
+  fields_to_check_again: [],
+  verified_by: null,
+  verified_at: null,
+  to_sign: null,
+};
 
 export class InMemorySignalStackWriter extends SignalStackWriterBase {
   protected readonly users: Map<string, StoredUser> = new Map();
@@ -493,6 +509,9 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
         if (query.contact) {
           row.contact = resolveContactBlock(stored.contact, query.contact);
         }
+        if (query.verification) {
+          row.verification = this.verifications.get(id) ?? NOT_APPLICABLE;
+        }
         profiles.push(row);
       } else {
         skipped.push(id);
@@ -500,6 +519,69 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
     }
 
     return ok({ profiles, skipped });
+  }
+
+  /** Verification blocks keyed by item id, returned by decrypt when `verification` is sent. */
+  protected readonly verifications: Map<string, SignalStackProfileVerification> = new Map();
+
+  /** Errors returned by the next attach calls, in order. */
+  protected readonly attachFailures: BaseError[] = [];
+
+  /** Every successful attach call, in order. */
+  readonly attached: SignalStackAttachVerificationInput[] = [];
+
+  /**
+   * Sets the verification block decrypt returns for an item.
+   *
+   * @param itemId - The item id.
+   * @param verification - The block to return.
+   */
+  seedVerification(itemId: string, verification: SignalStackProfileVerification): void {
+    this.verifications.set(itemId, verification);
+  }
+
+  /**
+   * Makes the next attach call fail with the given error.
+   *
+   * @param error - The error to return.
+   */
+  failNextAttach(error: BaseError): void {
+    this.attachFailures.push(error);
+  }
+
+  override async attachVerification(
+    input: SignalStackAttachVerificationInput,
+  ): Promise<Result<SignalStackAttachVerificationResult, BaseError>> {
+    const failure = this.attachFailures.shift();
+    if (failure) return err(failure);
+    const stored = this.profiles.get(input.itemId);
+    if (stored?.acting_org_id !== input.actingOrgId) {
+      return err(
+        new UpstreamError('signalstack verification attach returned 404', {
+          code: 'SIGNALSTACK_NOT_FOUND',
+          details: { status: 404, upstreamCode: 'ITEM_NOT_FOUND_OR_FORBIDDEN' },
+        }),
+      );
+    }
+    const recordId = typeof input.signedRecord['id'] === 'string' ? input.signedRecord['id'] : '';
+    this.attached.push(input);
+    const previous = this.verifications.get(input.itemId) ?? NOT_APPLICABLE;
+    this.verifications.set(input.itemId, {
+      ...previous,
+      status: 'verified',
+      changed_fields: [],
+      fields_to_check_again: [],
+      verified_by: input.actingOrgId,
+      verified_at: ISO_FIXED,
+    });
+    return ok({
+      record_id: recordId,
+      item_id: input.itemId,
+      status: 'verified',
+      verified_at: ISO_FIXED,
+      verified_by: input.actingOrgId,
+      superseded_record_id: null,
+    });
   }
 
   protected findByEmail(email: string): StoredUser | undefined {

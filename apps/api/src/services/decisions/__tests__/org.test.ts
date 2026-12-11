@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyBaseLogger } from 'fastify';
 import pino from 'pino';
 import {
@@ -9,6 +9,11 @@ import {
 } from '../../organisation-store/index.js';
 import { IdpAdminFake, _setIdpAdmin } from '../../idp-admin/index.js';
 import { approveOrg, grantOwnerAccess } from '../org.js';
+import { CredentialServiceFake } from '@aggregator-dpg/profile-verification/testing';
+import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
+import { _setCredentialService } from '../../credential-service.js';
+import { _setNetworkConfig } from '../../network-config.js';
+import { buildBlueDotConfig } from '@aggregator-dpg/network-config/testing';
 
 const log = pino({ level: 'silent' }) as unknown as FastifyBaseLogger;
 const ORG_ID = '33333333-3333-4333-8333-333333333333';
@@ -119,6 +124,128 @@ describe('approveOrg', () => {
     };
     store.approve = async () => ({ ok: true, value: null });
     expect(await approve()).toEqual({ kind: 'not_found' });
+  });
+
+  describe('signing DID', () => {
+    let credentials: CredentialServiceFake;
+
+    beforeEach(() => {
+      credentials = new CredentialServiceFake();
+      _setCredentialService(credentials);
+    });
+
+    afterEach(() => {
+      _setCredentialService(undefined);
+    });
+
+    const registered = { operation: 'org-approval.register-issuer', org_id: ORG_ID };
+
+    it('creates the approved org DID', async () => {
+      const info = vi.spyOn(log, 'info');
+      seedPending();
+      expect((await approve()).kind).toBe('approved');
+      await vi.waitFor(() => expect(credentials.dids.size).toBe(1));
+      expect([...credentials.dids][0]).toMatch(new RegExp(`:${ORG_ID}$`));
+      await vi.waitFor(() =>
+        expect(info).toHaveBeenCalledWith(
+          expect.objectContaining({ ...registered, status: 'success', created: true }),
+        ),
+      );
+      info.mockRestore();
+    });
+
+    it('keeps the DID the org already has', async () => {
+      credentials.seed([ORG_ID]);
+      const info = vi.spyOn(log, 'info');
+      seedPending();
+      expect((await approve()).kind).toBe('approved');
+      await vi.waitFor(() =>
+        expect(info).toHaveBeenCalledWith(
+          expect.objectContaining({ ...registered, status: 'success', created: false }),
+        ),
+      );
+      expect(credentials.dids.size).toBe(1);
+      info.mockRestore();
+    });
+
+    it('still approves when the credential service fails', async () => {
+      const error = vi.spyOn(log, 'error');
+      seedPending();
+      credentials.failNextRegister(
+        new UpstreamError('down', { code: 'CREDENTIAL_SERVICE_UNHEALTHY' }),
+      );
+      expect((await approve()).kind).toBe('approved');
+      expect(credentials.dids.size).toBe(0);
+      await vi.waitFor(() =>
+        expect(error).toHaveBeenCalledWith(
+          expect.objectContaining({
+            ...registered,
+            status: 'failure',
+            code: 'CREDENTIAL_SERVICE_UNHEALTHY',
+          }),
+        ),
+      );
+      error.mockRestore();
+    });
+
+    it('still approves when the credential service call throws', async () => {
+      const error = vi.spyOn(log, 'error');
+      vi.spyOn(credentials, 'registerIssuer').mockRejectedValueOnce(new Error('socket hang up'));
+      seedPending();
+      expect((await approve()).kind).toBe('approved');
+      await vi.waitFor(() =>
+        expect(error).toHaveBeenCalledWith(
+          expect.objectContaining({ ...registered, status: 'failure', error: 'socket hang up' }),
+        ),
+      );
+      error.mockRestore();
+    });
+
+    it('logs nothing when no credential service is configured and verification is off', async () => {
+      _setCredentialService(null);
+      _setNetworkConfig(buildBlueDotConfig());
+      const warn = vi.spyOn(log, 'warn');
+      seedPending();
+      expect((await approve()).kind).toBe('approved');
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(warn).not.toHaveBeenCalledWith(expect.objectContaining(registered));
+      warn.mockRestore();
+      _setNetworkConfig(null);
+    });
+
+    it('warns when verification is on but no credential service is configured', async () => {
+      _setCredentialService(null);
+      _setNetworkConfig({
+        ...buildBlueDotConfig(),
+        features: {
+          domains: {
+            seeker: {
+              verification: {
+                enabled: true,
+                level: 'verification',
+                bulk_upload_confirmation: 'mandatory',
+              },
+            },
+          },
+        },
+      });
+      const warn = vi.spyOn(log, 'warn');
+      seedPending();
+      expect((await approve()).kind).toBe('approved');
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          expect.objectContaining({ org_id: ORG_ID, reason: 'credential_service_not_configured' }),
+        ),
+      );
+      warn.mockRestore();
+      _setNetworkConfig(null);
+    });
+
+    it('creates no DID when the approval loses', async () => {
+      seedPending({ status: 'active' });
+      expect((await approve()).kind).toBe('already_decided');
+      expect(credentials.dids.size).toBe(0);
+    });
   });
 });
 

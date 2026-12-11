@@ -139,6 +139,7 @@ export class PostgresBulkUploadsStore extends BulkUploadsStoreBase {
     id: string,
     userId: string,
     contentFingerprint: string,
+    verificationConfirmed: boolean | null,
   ): Promise<StoreResult<BulkUpload>> {
     const start = Date.now();
     // Read the current state, then write with a status guard.
@@ -157,14 +158,23 @@ export class PostgresBulkUploadsStore extends BulkUploadsStoreBase {
         },
       };
     }
-    if (current.status === 'uploaded' && current.contentFingerprint === contentFingerprint) {
+    if (
+      current.status === 'uploaded' &&
+      current.contentFingerprint === contentFingerprint &&
+      current.verificationConfirmed === verificationConfirmed
+    ) {
       return { ok: true, value: current };
     }
     try {
       // The status guard stops a concurrent caller moving a later row back to `uploaded`.
       const rows = await getDb()
         .update(bulkUploads)
-        .set({ status: 'uploaded', contentFingerprint, updatedAt: new Date() })
+        .set({
+          status: 'uploaded',
+          contentFingerprint,
+          verificationConfirmed,
+          updatedAt: new Date(),
+        })
         .where(
           and(
             eq(bulkUploads.id, id),
@@ -220,5 +230,9 @@ function toDomain(row: BulkUploadRow): BulkUpload {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     completedAt: row.completedAt,
+    verificationConfirmed: row.verificationConfirmed,
+    verified: row.verified,
+    notVerifiedMissingFields: row.notVerifiedMissingFields,
+    verificationNotRecorded: row.verificationNotRecorded,
   };
 }

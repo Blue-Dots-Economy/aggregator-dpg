@@ -26,13 +26,14 @@ const VERIFIER = buildRole({
   key: 'verifier',
   accountType: 'coordinator',
   assignedBy: 'org.manage',
-  permissions: ['profiles.verify'],
+  permissions: ['profiles.move'],
 });
 const roles = await shippedRoleIndex([VERIFIER]);
 const COORDINATOR = [
   'campaigns.run',
   'profiles.export',
   'profiles.onboard',
+  'profiles.verify',
   'profiles.view',
   'profiles.view_pii',
 ];
@@ -76,10 +77,10 @@ describe('decisionInput', () => {
       roles: [{ roleKey: 'verifier', orgId: 'org-a', expiresAt: null }],
     };
     const target = { id: 'org-a', orgType: 'aggregator' as const, ancestorIds: [] };
-    const input = decisionInput(roles, actor, 'profiles.verify', target, 0);
+    const input = decisionInput(roles, actor, 'profiles.move', target, 0);
     expect(input.org).toEqual({ id: 'org-a', orgType: 'aggregator' });
     expect(input.actor.permissions).toEqual(
-      [...COORDINATOR, 'profiles.verify'].sort((a, b) => a.localeCompare(b)),
+      [...COORDINATOR, 'profiles.move'].sort((a, b) => a.localeCompare(b)),
     );
   });
 
@@ -121,13 +122,13 @@ describe('checkCapability modes', () => {
   it('denies in enforce mode and logs a failure', async () => {
     setup('enforce');
     const r = req();
-    const out = await checkCapability(r, coordinator, 'profiles.verify');
+    const out = await checkCapability(r, coordinator, 'profiles.move');
     expect(out).toMatchObject({ allowed: false, decision: { reasons: ['not_held'] } });
     expect(r.spy.warn).toHaveBeenCalledWith(
       expect.objectContaining({
         operation: 'rbac.decide',
         status: 'failure',
-        capability: 'profiles.verify',
+        capability: 'profiles.move',
       }),
     );
   });
@@ -135,10 +136,10 @@ describe('checkCapability modes', () => {
   it('only logs a deny in log mode, unless strict', async () => {
     setup('log');
     const r = req();
-    const out = await checkCapability(r, coordinator, 'profiles.verify');
+    const out = await checkCapability(r, coordinator, 'profiles.move');
     expect(out).toMatchObject({ allowed: true, decision: { allow: false } });
     expect(r.spy.warn).toHaveBeenCalledWith(expect.objectContaining({ status: 'skipped' }));
-    const strict = await checkCapability(req(), coordinator, 'profiles.verify', { strict: true });
+    const strict = await checkCapability(req(), coordinator, 'profiles.move', { strict: true });
     expect(strict).toMatchObject({ allowed: false });
   });
 
@@ -156,10 +157,8 @@ describe('checkCapability', () => {
       ...coordinator,
       roles: [{ roleKey: 'verifier', orgId: 'org-a', expiresAt: 100 }],
     };
-    expect((await checkCapability(req(), actor, 'profiles.verify', { now: 99 })).allowed).toBe(
-      true,
-    );
-    expect((await checkCapability(req(), actor, 'profiles.verify', { now: 100 })).allowed).toBe(
+    expect((await checkCapability(req(), actor, 'profiles.move', { now: 99 })).allowed).toBe(true);
+    expect((await checkCapability(req(), actor, 'profiles.move', { now: 100 })).allowed).toBe(
       false,
     );
   });
@@ -176,8 +175,8 @@ describe('checkCapability', () => {
     const at = (id: string) => ({
       target: { id, orgType: 'aggregator' as const, ancestorIds: [] },
     });
-    expect((await checkCapability(req(), owner, 'profiles.verify', at('A'))).allowed).toBe(true);
-    expect((await checkCapability(req(), owner, 'profiles.verify', at('B'))).allowed).toBe(false);
+    expect((await checkCapability(req(), owner, 'profiles.move', at('A'))).allowed).toBe(true);
+    expect((await checkCapability(req(), owner, 'profiles.move', at('B'))).allowed).toBe(false);
   });
 
   it('never allows personal data through the root', async () => {

@@ -21,9 +21,11 @@ import {
   DashboardTileDefSchema,
   DashboardTilesSchema,
   DEFAULT_INVITE_ROLE_LABEL,
+  domainVerification,
   RegistrationModeSchema,
   StatusRuleSchema,
 } from '@aggregator-dpg/network-config/interface';
+import { fieldLabel } from '@aggregator-dpg/network-config/field-errors';
 import { errorResponses } from '../errors/openapi.js';
 import { getNetworkConfig } from '../services/network-config.js';
 import { config, enabledRegistrationModes, signalsUiUrls } from '../config.js';
@@ -90,6 +92,7 @@ const AggregatorConfigResponseSchema = z.object({
       id: z.string(),
       label: z.string(),
       plural_label: z.string(),
+      singular_label: z.string(),
       item_type: z.string(),
       /** From network.json; drives the registration birth-year field. */
       guardian_consent_required: z.boolean(),
@@ -97,6 +100,13 @@ const AggregatorConfigResponseSchema = z.object({
       go_live_required: z.array(z.string()),
       dashboardTiles: DashboardTilesReplySchema.optional(),
       status_rules: z.array(StatusRuleSchema.strip()).optional(),
+      /** From config.json; `bulk_upload_confirmation` is null when verification is off. */
+      verification: z.object({
+        enabled: z.boolean(),
+        bulk_upload_confirmation: z.enum(['mandatory', 'optional']).nullable(),
+        /** Title of each profile field that has one, from the item schema; only when verification is on. */
+        field_labels: z.record(z.string(), z.string()).optional(),
+      }),
     }),
   ),
   dashboardBuckets: DashboardBucketsReplySchema.optional(),
@@ -183,15 +193,24 @@ export function registerAggregatorConfigRoutes(base: FastifyInstance): void {
         },
         domains: cfg.domainIds.map((id) => {
           const d = cfg.domains[id]!;
+          const verification = domainVerification(cfg, id);
           return {
             id: d.id,
             label: d.label,
             plural_label: d.pluralLabel,
+            singular_label: d.singularLabel,
             item_type: d.itemType,
             guardian_consent_required: d.guardianConsentRequired,
             go_live_required: d.goLiveRequired,
             ...(d.dashboardTiles ? { dashboardTiles: d.dashboardTiles } : {}),
             ...(d.statusRules ? { status_rules: d.statusRules } : {}),
+            verification: verification.enabled
+              ? {
+                  enabled: true,
+                  bulk_upload_confirmation: verification.bulk_upload_confirmation,
+                  field_labels: fieldTitles(d.schema),
+                }
+              : { enabled: false, bulk_upload_confirmation: null },
           };
         }),
         ...(cfg.dashboardBuckets ? { dashboardBuckets: cfg.dashboardBuckets } : {}),
@@ -243,5 +262,16 @@ export function registerAggregatorConfigRoutes(base: FastifyInstance): void {
         .header('Cache-Control', 'public, max-age=60')
         .send({ participant_consent: cfg.participantConsent ?? null });
     },
+  );
+}
+
+/** Maps each top-level field of an item schema to its title, leaving out fields without one. */
+function fieldTitles(schema: Record<string, unknown>): Record<string, string> {
+  const properties = schema['properties'];
+  if (typeof properties !== 'object' || properties === null) return {};
+  return Object.fromEntries(
+    Object.keys(properties)
+      .map((field) => [field, fieldLabel(schema, field)] as const)
+      .filter(([field, label]) => label !== field),
   );
 }

@@ -38,6 +38,103 @@ describe('GET /v1/aggregator-config', () => {
     expect(Array.isArray(body.domains)).toBe(true);
   });
 
+  it("serves each domain's singular label", async () => {
+    const res = await app.inject({ method: 'GET', url: '/v1/aggregator-config' });
+    const body = res.json() as { domains: { id: string; singular_label: string }[] };
+    expect(body.domains.find((d) => d.id === 'seeker')?.singular_label).toBe('Seeker');
+    expect(body.domains.find((d) => d.id === 'provider')?.singular_label).toBe('Provider');
+  });
+
+  it('reports verification off for every domain without a config.json', async () => {
+    const res = await app.inject({ method: 'GET', url: '/v1/aggregator-config' });
+    const body = res.json() as { domains: { id: string; verification: unknown }[] };
+    expect(body.domains.length).toBeGreaterThan(0);
+    for (const d of body.domains) {
+      expect(d.verification).toEqual({ enabled: false, bulk_upload_confirmation: null });
+    }
+  });
+
+  it("reports each domain's verification setting from config.json", async () => {
+    _setNetworkConfig(
+      buildBlueDotConfig({
+        features: {
+          domains: {
+            seeker: {
+              verification: {
+                enabled: true,
+                level: 'verification',
+                bulk_upload_confirmation: 'optional',
+              },
+            },
+            provider: {
+              verification: {
+                enabled: false,
+                level: 'verification',
+                bulk_upload_confirmation: 'mandatory',
+              },
+            },
+          },
+        },
+      }),
+    );
+    const res = await app.inject({ method: 'GET', url: '/v1/aggregator-config' });
+    const body = res.json() as { domains: { id: string; verification: unknown }[] };
+    const byId = Object.fromEntries(body.domains.map((d) => [d.id, d.verification]));
+    expect(byId.seeker).toEqual({
+      enabled: true,
+      bulk_upload_confirmation: 'optional',
+      field_labels: {},
+    });
+    expect(byId.provider).toEqual({ enabled: false, bulk_upload_confirmation: null });
+  });
+
+  it('serves the field titles of a domain with verification on, and none when off', async () => {
+    const base = buildBlueDotConfig();
+    _setNetworkConfig(
+      buildBlueDotConfig({
+        domains: {
+          ...base.domains,
+          seeker: {
+            ...base.domains['seeker']!,
+            schema: {
+              properties: {
+                name: { type: 'string', title: 'Full Name' },
+                workExperienceYearsConditional: {
+                  type: 'number',
+                  title: 'Years of Work Experience',
+                },
+                untitled: { type: 'string' },
+              },
+            },
+          },
+        },
+        features: {
+          domains: {
+            seeker: {
+              verification: {
+                enabled: true,
+                level: 'verification',
+                bulk_upload_confirmation: 'optional',
+              },
+            },
+          },
+        },
+      }),
+    );
+    const res = await app.inject({ method: 'GET', url: '/v1/aggregator-config' });
+    const body = res.json() as { domains: { id: string; verification: unknown }[] };
+    const byId = Object.fromEntries(body.domains.map((d) => [d.id, d.verification]));
+    expect(byId.seeker).toEqual({
+      enabled: true,
+      bulk_upload_confirmation: 'optional',
+      field_labels: {
+        name: 'Full Name',
+        workExperienceYearsConditional: 'Years of Work Experience',
+      },
+    });
+    expect(byId.provider).toEqual({ enabled: false, bulk_upload_confirmation: null });
+  });
+
   it('exposes the registration_modes block from the resolved config', async () => {
     const res = await app.inject({ method: 'GET', url: '/v1/aggregator-config' });
     expect(res.statusCode).toBe(200);
@@ -62,6 +159,7 @@ describe('GET /v1/aggregator-config', () => {
           id: 'seeker',
           label: 'Seeker',
           pluralLabel: 'Seekers',
+          singularLabel: 'Seeker',
           itemType: 'profile_1.0',
           schema: {},
           identity: { name: 'name', phone: 'phone', email: 'email' },
@@ -79,6 +177,7 @@ describe('GET /v1/aggregator-config', () => {
           id: 'provider',
           label: 'Provider',
           pluralLabel: 'Providers',
+          singularLabel: 'Provider',
           itemType: 'job_posting_1.0',
           schema: {},
           identity: {

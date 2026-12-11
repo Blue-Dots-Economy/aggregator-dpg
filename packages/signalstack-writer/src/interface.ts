@@ -206,7 +206,12 @@ export interface SignalStackDashboardQuery {
   lifecycle?: readonly string[];
   /** When true, sends `?refresh=true` so signalstack skips its cache. Off by default. */
   refresh?: boolean;
+  /** Verification tab, sent as `?verification=`. Absent means `all`. */
+  verification?: SignalStackVerificationTab;
 }
+
+/** Verification tabs of the dashboard list. */
+export type SignalStackVerificationTab = 'all' | 'needs_review' | 'verified';
 
 /**
  * Participant and action counts for one domain.
@@ -318,6 +323,28 @@ export interface SignalStackFetchDecryptedProfilesQuery {
    * array selects a subset. When set, each row has a `contact` block.
    */
   contact?: boolean | SignalStackContactCanonical[];
+  /** When true, each row carries a `verification` block, and `item_state` holds only the verification fields unless `fields` is set. */
+  verification?: boolean;
+}
+
+/** One field's keyed hash, and whether it is required for verification. */
+export interface SignalStackAttributeHash {
+  hash: string;
+  required: boolean;
+}
+
+/** A profile's verification state, returned by decrypt when `verification: true` is sent. */
+export interface SignalStackProfileVerification {
+  status: 'pending' | 'verified' | 'not_applicable';
+  required: string[];
+  optional: string[];
+  missing_required: string[];
+  changed_fields: string[];
+  fields_to_check_again: string[];
+  verified_by: string | null;
+  verified_at: string | null;
+  /** Hashes of the current values; `null` when a required field is missing. Never sent to a browser. */
+  to_sign: { attributes: Record<string, SignalStackAttributeHash> } | null;
 }
 
 /** Canonical contact fields resolved by Signals decrypt. */
@@ -345,6 +372,8 @@ export interface SignalStackDecryptedProfileRow {
   item_state: Record<string, unknown>;
   contact?:
     Partial<Record<SignalStackContactCanonical, SignalStackContactValue | undefined>> | undefined;
+  /** Present only when `verification: true` was sent. */
+  verification?: SignalStackProfileVerification | undefined;
   created_at: string;
   updated_at: string;
 }
@@ -357,6 +386,33 @@ export interface SignalStackDecryptedProfileRow {
 export interface SignalStackDecryptedProfiles {
   profiles: SignalStackDecryptedProfileRow[];
   skipped: string[];
+}
+
+/** How a verification was made: the Verify click, or a bulk upload row. */
+export type SignalStackVerificationSource = 'individual' | 'bulk_upload';
+
+/** Input for `POST /api/v1/aggregator/item/verification/attach`. */
+export interface SignalStackAttachVerificationInput {
+  /** Correlation id (the x-request-id header) forwarded to Signals for tracing. */
+  requestId?: string;
+  /** The coordinator's signalstack org id, sent as `x-acting-org-id`; Signals records it as `verified_by`. */
+  actingOrgId: string;
+  itemId: string;
+  source: SignalStackVerificationSource;
+  /** The bulk upload id when `source` is `bulk_upload`, else `null`. */
+  uploadId: string | null;
+  /** The record exactly as the credential service returned it. */
+  signedRecord: Record<string, unknown>;
+}
+
+/** Response from the verification attach call. */
+export interface SignalStackAttachVerificationResult {
+  record_id: string;
+  item_id: string;
+  status: 'verified';
+  verified_at: string;
+  verified_by: string;
+  superseded_record_id: string | null;
 }
 
 /**
@@ -513,6 +569,18 @@ export abstract class SignalStackWriterBase {
   abstract fetchDecryptedProfiles(
     query: SignalStackFetchDecryptedProfilesQuery,
   ): Promise<Result<SignalStackDecryptedProfiles, BaseError>>;
+
+  /**
+   * Stores a signed verification record on a profile, making it Verified.
+   *
+   * Makes one try with no retry of its own, so the caller owns the retry policy.
+   * Safe to retry: the same record id returns the same result.
+   *
+   * @returns err with `details.upstreamCode` (for example `DETAILS_CHANGED`) and, for that code, `details.changedFields`.
+   */
+  abstract attachVerification(
+    input: SignalStackAttachVerificationInput,
+  ): Promise<Result<SignalStackAttachVerificationResult, BaseError>>;
 
   /**
    * Looks up an identity without writing anything. Safe to retry.

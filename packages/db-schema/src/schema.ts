@@ -325,6 +325,9 @@ export const users = pgTable(
     // Target of the composite FK from `user_identities (user_id, user_type)`.
     unique('users_id_type_unique').on(table.id, table.userType),
     index('users_org_idx').on(table.orgId),
+    index('users_signalstack_org_id_idx')
+      .on(table.signalstackOrgId)
+      .where(sql`${table.signalstackOrgId} IS NOT NULL`),
     index('users_invite_idx')
       .on(table.inviteId)
       .where(sql`invite_id IS NOT NULL`),
@@ -525,6 +528,11 @@ export const bulkUploads = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     completedAt: timestamp('completed_at', { withTimezone: true }),
+    // NULL when verification is off for the participant type.
+    verificationConfirmed: boolean('verification_confirmed'),
+    verified: integer('verified').notNull().default(0),
+    notVerifiedMissingFields: integer('not_verified_missing_fields').notNull().default(0),
+    verificationNotRecorded: integer('verification_not_recorded').notNull().default(0),
   },
   (table) => [
     // Watchdog scan for stalled uploads.

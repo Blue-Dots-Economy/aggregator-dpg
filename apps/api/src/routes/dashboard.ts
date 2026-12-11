@@ -56,9 +56,14 @@ const DashboardQuerySchema = z.object({
    * When absent, {@link DASHBOARD_LIFECYCLE} is used.
    */
   lifecycle: z.enum(['draft', 'live']).optional(),
+  /** Verification tab, forwarded to Signals: every profile, those needing a check, or the verified ones. */
+  verification: z.enum(['all', 'needs_review', 'verified']).optional(),
   /** Bypass signalstack's TTL cache when true. Forwarded verbatim. */
   refresh: z.coerce.boolean().optional().default(false),
 });
+
+/** The part of a dashboard row's verification block this route reads. */
+const RowVerificationSchema = z.object({ verified_by: z.string().min(1) }).loose();
 
 /**
  * Export query schema. A subset of {@link DashboardQuerySchema}; only `status` filters.
@@ -111,7 +116,7 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
 
       // Validated (and defaulted) by the route's `querystring` zod schema.
       const query = req.query;
-      const { page, limit, status, lifecycle, refresh } = query;
+      const { page, limit, status, lifecycle, verification, refresh } = query;
       const domain = await resolveRequestedDomain(auth, query.domain);
 
       const ss = getSignalStackWriter();
@@ -133,6 +138,7 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
         domain,
         // Draft + live by default; `?lifecycle=` narrows to one.
         lifecycle: lifecycle ? [lifecycle] : DASHBOARD_LIFECYCLE,
+        ...(verification ? { verification } : {}),
         refresh,
       });
 
@@ -152,6 +158,7 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
       // The payload holds every domain under `by_domain`; log the requested
       // domain's slice and forward the payload unchanged.
       const slice = result.value.by_domain[domain];
+      if (slice) await addVerifierNames(slice.items, log);
       log.info({
         status: 'success',
         latency_ms: Date.now() - start,
@@ -343,6 +350,40 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
         .send(csv);
     },
   );
+}
+
+/**
+ * Adds `verified_by_name` to each row's verification block, in one store read for the page.
+ *
+ * A failed read leaves the names out rather than failing the dashboard.
+ */
+async function addVerifierNames(
+  items: Array<Record<string, unknown>>,
+  log: FastifyRequest['log'],
+): Promise<void> {
+  const verified: Array<{
+    item: Record<string, unknown>;
+    block: z.output<typeof RowVerificationSchema>;
+  }> = [];
+  for (const item of items) {
+    const parsed = RowVerificationSchema.safeParse(item.verification);
+    if (parsed.success) verified.push({ item, block: parsed.data });
+  }
+  if (verified.length === 0) return;
+  const names = await getUserStore().namesBySignalstackOrgId([
+    ...new Set(verified.map(({ block }) => block.verified_by)),
+  ]);
+  if (!names.ok) {
+    log.warn({
+      status: 'failure',
+      sub: 'userStore.namesBySignalstackOrgId',
+      code: names.error.code,
+    });
+    return;
+  }
+  for (const { item, block } of verified) {
+    item.verification = { ...block, verified_by_name: names.value[block.verified_by] ?? null };
+  }
 }
 
 /**
