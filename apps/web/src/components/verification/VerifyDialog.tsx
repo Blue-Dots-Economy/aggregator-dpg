@@ -31,6 +31,7 @@ import {
 /** API error codes the popup explains; anything else reads as "try again". */
 const ERROR_KEYS: Record<string, string> = {
   DETAILS_CHANGED: 'error_details_changed',
+  ISSUER_NOT_REGISTERED: 'error_issuer_not_registered',
   MISSING_REQUIRED: 'error_missing_required',
   NOTHING_TO_CHECK: 'error_nothing_to_check',
   NOT_VERIFIABLE: 'error_not_verifiable',
