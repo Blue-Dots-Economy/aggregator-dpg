@@ -35,7 +35,7 @@ const MATRIX: Record<string, string[]> = {
     'profiles.retire',
     'profiles.view',
   ],
-  org_onboarder: ['orgs.onboard', 'profiles.move', 'profiles.verify'],
+  org_onboarder: ['orgs.onboard', 'profiles.move'],
   coordinator: [
     'campaigns.run',
     'profiles.export',
