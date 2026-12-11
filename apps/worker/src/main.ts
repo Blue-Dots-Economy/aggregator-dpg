@@ -36,7 +36,7 @@ import { assertCredentialServiceConfig } from './services/credential-service.js'
 import { getNetworkConfig } from './services/network-config.js';
 import { verificationEnabledAnywhere } from '@aggregator-dpg/network-config/interface';
 import { startHealthServer } from './health.js';
-import { errorType, toError } from '@aggregator-dpg/shared-primitives/errors';
+import { errorMessage, errorType, toError } from '@aggregator-dpg/shared-primitives/errors';
 
 async function main(): Promise<void> {
   initObjectStorage(config);
@@ -46,7 +46,18 @@ async function main(): Promise<void> {
   const roles = parseWorkerRoles(config.WORKER_ROLES);
   if (roles.has('row')) {
     assertCredentialServiceConfig(
-      await getNetworkConfig().then(verificationEnabledAnywhere, () => false),
+      await getNetworkConfig().then(verificationEnabledAnywhere, (err) => {
+        logger.error(
+          {
+            operation: 'credentialService.bootCheck',
+            status: 'failure',
+            error: errorMessage(err),
+            error_type: errorType(err),
+          },
+          'network config unreadable at boot; credential-service check treats verification as off',
+        );
+        return false;
+      }),
     );
   }
 
