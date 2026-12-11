@@ -154,6 +154,20 @@ describe('verifyProfile', () => {
     });
   });
 
+  it('asks for a fresh check when Signals says the stored record is no longer active', async () => {
+    const { deps, signals } = setup();
+    signals.failNextAttach(
+      new UpstreamError('409', {
+        code: 'SIGNALSTACK_CONFLICT',
+        details: { status: 409, upstreamCode: 'RECORD_NOT_ACTIVE' },
+      }),
+    );
+    expect(await verifyProfile(deps, INPUT)).toEqual({
+      kind: 'details_changed',
+      changedFields: [],
+    });
+  });
+
   it('maps attach refusals to their outcomes', async () => {
     const cases = [
       ['NOT_VERIFIABLE', 'not_verifiable'],
