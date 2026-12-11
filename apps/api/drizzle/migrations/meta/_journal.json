@@ -316,6 +316,13 @@
       "when": 1792900000000,
       "tag": "0044_users_signalstack_org_id_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1793000000000,
+      "tag": "0045_org_onboarder_drop_verify",
+      "breakpoints": true
     }
   ]
 }

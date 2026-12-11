@@ -112,7 +112,7 @@ export const BUILTIN_ROLES: readonly RoleDefinition[] = [
     assignableOrgTypes: ['aggregator'],
     assignedBy: 'network.administer',
     maxDays: null,
-    permissions: ['profiles.verify', 'profiles.move', 'orgs.onboard'],
+    permissions: ['profiles.move', 'orgs.onboard'],
   },
   {
     key: 'pii_access',
