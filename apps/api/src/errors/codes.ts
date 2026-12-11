@@ -720,6 +720,14 @@ export const ERR = {
     detail: "Couldn't verify right now. Please try again.",
     hint: 'Signing or attaching failed after the retry; see fields.reason and the credential-service logs.',
   },
+  ISSUER_NOT_REGISTERED: {
+    code: 'ISSUER_NOT_REGISTERED',
+    status: 503,
+    title: 'Organisation not set up for verification',
+    detail:
+      "This organisation isn't set up for verification yet. Ask the team to run the DID setup.",
+    hint: "The credential service has no DID for the coordinator's organisation; run the create-dids script for it.",
+  },
   VERIFICATION_CONFIRMATION_REQUIRED: {
     code: 'VERIFICATION_CONFIRMATION_REQUIRED',
     status: 400,

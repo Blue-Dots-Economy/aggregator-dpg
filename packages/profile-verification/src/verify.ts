@@ -91,6 +91,9 @@ const ATTACH_REFUSALS: Partial<
   ACTING_ORG_TYPE_NOT_ALLOWED: 'forbidden',
 };
 
+/** Signals attach codes meaning the profile changed after it was read, so the coordinator must check it again. */
+const DETAILS_CHANGED_CODES = new Set(['DETAILS_CHANGED', 'RECORD_NOT_ACTIVE']);
+
 const RETRYABLE_ATTACH_ERRORS = new Set([
   'SIGNALSTACK_SERVER_ERROR',
   'SIGNALSTACK_TIMEOUT',
@@ -179,7 +182,7 @@ function attachFailureOutcome(error: BaseError): VerifyOutcome {
   if (code === undefined || isRetryableAttachError(error)) {
     return { kind: 'attach_failed', error };
   }
-  if (code === 'DETAILS_CHANGED') {
+  if (DETAILS_CHANGED_CODES.has(code)) {
     return { kind: 'details_changed', changedFields: changedFieldsOf(error) };
   }
   const refusal = ATTACH_REFUSALS[code];

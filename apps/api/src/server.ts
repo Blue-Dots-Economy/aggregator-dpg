@@ -57,7 +57,18 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const verificationOn = await getNetworkConfig().then(verificationEnabledAnywhere, () => false);
+  const verificationOn = await getNetworkConfig().then(verificationEnabledAnywhere, (err) => {
+    logger.error(
+      {
+        operation: 'credentialService.bootCheck',
+        status: 'failure',
+        error: errorMessage(err),
+        error_type: errorType(err),
+      },
+      'network config unreadable at boot; credential-service check treats verification as off',
+    );
+    return false;
+  });
   try {
     assertCredentialServiceConfig(verificationOn);
   } catch (err) {

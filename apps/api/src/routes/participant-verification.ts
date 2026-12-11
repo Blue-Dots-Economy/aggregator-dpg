@@ -18,6 +18,7 @@ import {
   type VerifyingCoordinator,
 } from '@aggregator-dpg/profile-verification/verify';
 import type { SignalStackWriterBase } from '@aggregator-dpg/signalstack-writer/interface';
+import { config } from '../config.js';
 import { errorResponses } from '../errors/openapi.js';
 import { httpError } from '../errors/http-error.js';
 import type { AuthContext } from '../services/auth/access-token.js';
@@ -27,15 +28,9 @@ import { getUserStore } from '../services/user-store/index.js';
 import { getOrganisationStore } from '../services/organisation-store/index.js';
 import { requireCoordinatorAuth } from './coordinator-auth-shared.js';
 
-/** Tries per step for the Verify click: the first plus one quick retry, so the coordinator is not kept waiting. */
-const VERIFY_ATTEMPTS = 2;
-
-/** Wait before the quick retry. */
-const VERIFY_RETRY_DELAY_MS = 300;
-
 const VERIFY_RETRY: RetryPolicy = {
-  attempts: VERIFY_ATTEMPTS,
-  delayMs: () => VERIFY_RETRY_DELAY_MS,
+  attempts: config.VERIFY_ATTEMPTS,
+  delayMs: () => config.VERIFY_RETRY_DELAY_MS,
 };
 
 const ParamsSchema = z.object({
@@ -87,7 +82,10 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
       });
       if (!lookup.success) {
         log.error({ status: 'failure', code: lookup.error.code, error: lookup.error.message });
-        throw httpError('INTERNAL', { cause: lookup.error });
+        throw httpError('VERIFICATION_UNAVAILABLE', {
+          fields: { reason: 'lookup_failed' },
+          cause: lookup.error,
+        });
       }
       const profile = lookup.value.profiles.find((p) => p.item_id === itemId);
       const state = profile?.verification;
@@ -100,7 +98,7 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
       log.info({ status: 'success', latency_ms: Date.now() - start, verification: state.status });
       return reply.send({
         item_id: itemId,
-        values: profile.item_state,
+        values: verificationValues(profile.item_state, [...state.required, ...state.optional]),
         status: state.status,
         required: state.required,
         optional: state.optional,
@@ -141,8 +139,10 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
       const signals = requireSignals(log);
       const credentials = getCredentialService();
       if (!credentials) {
-        log.warn({ status: 'failure', reason: 'credential_service_not_configured' });
-        throw httpError('NOT_VERIFIABLE', { detail: 'Verification is not enabled.' });
+        log.error({ status: 'failure', reason: 'credential_service_not_configured' });
+        throw httpError('VERIFICATION_UNAVAILABLE', {
+          fields: { reason: 'credential_service_not_configured' },
+        });
       }
       const coordinator = await verifyingCoordinator(auth, log);
 
@@ -159,6 +159,16 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
       );
       const latency_ms = Date.now() - start;
 
+      if (outcome.kind === 'signing_failed' && outcome.error.code === 'SIGNER_NOT_FOUND') {
+        log.error({
+          status: 'failure',
+          latency_ms,
+          reason: 'issuer_not_registered',
+          org_id: coordinator.orgId,
+          error: outcome.error.message,
+        });
+        throw httpError('ISSUER_NOT_REGISTERED', { cause: outcome.error });
+      }
       switch (outcome.kind) {
         case 'verified':
           log.info({ status: 'success', latency_ms, record_id: outcome.recordId });
@@ -290,6 +300,16 @@ async function coordinatorRow(
     throw httpError('SIGNALSTACK_ORG_NOT_REGISTERED', { fields: { aggregator_id: auth.userId } });
   }
   return { signalstackOrgId, parentOrgId: row.value.parentOrgId };
+}
+
+/** Keeps only the verification fields, so the screen never carries other profile details. */
+function verificationValues(
+  itemState: Record<string, unknown>,
+  fields: readonly string[],
+): Record<string, unknown> {
+  return Object.fromEntries(
+    fields.filter((f) => Object.hasOwn(itemState, f)).map((f) => [f, itemState[f]]),
+  );
 }
 
 /** Looks up the verifier's name; a failed read leaves it out rather than failing the screen. */

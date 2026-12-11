@@ -239,6 +239,10 @@ const ConfigSchema = z.object({
    */
   SIGNALSTACK_ACTING_ORG_ID: z.string().optional(),
   ...credentialServiceConfigFields,
+  /** Tries per sign or attach step on the Verify click; one quick retry keeps the coordinator from waiting long. */
+  VERIFY_ATTEMPTS: z.coerce.number().int().min(1).default(2),
+  /** Wait before each retry of a sign or attach step on the Verify click. */
+  VERIFY_RETRY_DELAY_MS: z.coerce.number().int().nonnegative().default(300),
   // ─── RBAC (docs/rbac/rbac-design-aggregator.md) ─────────────────────────
   /**
    * The one RBAC switch, for the API and its edge (Envoy + OPA in front of it,

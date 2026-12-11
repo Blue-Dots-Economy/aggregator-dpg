@@ -174,6 +174,35 @@ describe('participant verification routes', () => {
       expect(body).not.toHaveProperty('to_sign');
     });
 
+    it('returns only the required and optional verification fields', async () => {
+      writer.seed({
+        profiles: [
+          {
+            item_id: ITEM,
+            item_network: 'blue_dot',
+            item_domain: 'seeker',
+            item_type: 'profile',
+            item_state: {
+              name: 'Asha',
+              phone: '+919999999999',
+              email: 'asha@example.com',
+              address: '12 Main Road',
+            },
+            created_by: 'user-1',
+            acting_org_id: SS_ORG,
+          },
+        ],
+        verifications: [{ item_id: ITEM, verification: buildProfileVerification() }],
+      });
+      const res = await screen();
+      expect(res.statusCode).toBe(200);
+      expect((res.json() as { values: unknown }).values).toEqual({
+        name: 'Asha',
+        phone: '+919999999999',
+        email: 'asha@example.com',
+      });
+    });
+
     it('names the coordinator who verified', async () => {
       seedProfile(
         buildProfileVerification({
@@ -264,11 +293,23 @@ describe('participant verification routes', () => {
       expect(errorOf(res).code).toBe('NOT_VERIFIABLE');
     });
 
-    it('409 NOT_VERIFIABLE when no credential service is configured', async () => {
+    it('503 VERIFICATION_UNAVAILABLE when no credential service is configured', async () => {
       _setCredentialService(null);
       const res = await verify('any');
-      expect(res.statusCode).toBe(409);
-      expect(errorOf(res).code).toBe('NOT_VERIFIABLE');
+      expect(res.statusCode).toBe(503);
+      expect(errorOf(res)).toMatchObject({
+        code: 'VERIFICATION_UNAVAILABLE',
+        fields: { reason: 'credential_service_not_configured' },
+      });
+    });
+
+    it('503 ISSUER_NOT_REGISTERED when the organisation has no DID', async () => {
+      const state = buildProfileVerification();
+      seedProfile(state);
+      _setCredentialService(new CredentialServiceFake());
+      const res = await verify(reviewVersion(ITEM, state));
+      expect(res.statusCode).toBe(503);
+      expect(errorOf(res).code).toBe('ISSUER_NOT_REGISTERED');
     });
 
     it('503 VERIFICATION_UNAVAILABLE when signing keeps failing', async () => {
@@ -354,11 +395,16 @@ describe('participant verification routes', () => {
       expect((await screen()).statusCode).toBe(500);
     });
 
-    it('500 when the Signals lookup fails', async () => {
+    it('503 when the Signals lookup fails', async () => {
       vi.spyOn(writer, 'fetchDecryptedProfiles').mockResolvedValueOnce(
         err(new UpstreamError('down', { code: 'SIGNALSTACK_SERVER_ERROR' })),
       );
-      expect((await screen()).statusCode).toBe(500);
+      const res = await screen();
+      expect(res.statusCode).toBe(503);
+      expect(errorOf(res)).toMatchObject({
+        code: 'VERIFICATION_UNAVAILABLE',
+        fields: { reason: 'lookup_failed' },
+      });
     });
 
     it('leaves the verifier name out when the name lookup fails', async () => {
