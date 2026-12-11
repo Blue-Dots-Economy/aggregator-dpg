@@ -282,6 +282,7 @@
       "error_missing_required": "Some details required for verification are empty.",
       "error_nothing_to_check": "This profile is already verified and has nothing new to check.",
       "error_not_verifiable": "This profile can't be verified.",
+      "error_issuer_not_registered": "This organisation isn't set up for verification yet. Ask the team to run the DID setup.",
       "not_verifiable_draft": "This profile is still a draft. It can be verified once it is live.",
       "error_unavailable": "Couldn't verify right now. Please try again.",
       "status_pending": "Pending verification",
