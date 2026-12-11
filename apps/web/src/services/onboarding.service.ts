@@ -148,6 +148,10 @@ export const BulkUploadStatusSchema = UploadRowCountsSchema.extend({
   schema_version: z.string(),
   created_at: z.string(),
   completed_at: z.string().nullable(),
+  verification_confirmed: z.boolean().nullable(),
+  verified: z.number(),
+  not_verified_missing_fields: z.number(),
+  verification_not_recorded: z.number(),
 });
 export type BulkUploadStatus = z.infer<typeof BulkUploadStatusSchema>;
 
@@ -315,14 +319,23 @@ export const onboardingService = {
     });
   },
 
-  async startBulkUpload(uploadId: string, attestation: boolean): Promise<BulkUploadStartResult> {
+  async startBulkUpload(
+    uploadId: string,
+    attestation: boolean,
+    verificationConfirmed?: boolean,
+  ): Promise<BulkUploadStartResult> {
     return jsonFetch(
       `/api/bulk-uploads/${encodeURIComponent(uploadId)}/start`,
       BulkUploadStartResultSchema,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ attestation }),
+        body: JSON.stringify({
+          attestation,
+          ...(verificationConfirmed === undefined
+            ? {}
+            : { verification_confirmed: verificationConfirmed }),
+        }),
       },
     );
   },
@@ -356,6 +369,7 @@ export const onboardingService = {
    * @param participantType - Domain of the rows.
    * @param attestation - Whether the coordinator accepted the attestation.
    * @param maxBytes - The size limit from the aggregator config; when unknown, the limit in the api's upload reply applies.
+   * @param verificationConfirmed - The verification confirmation; left out when verification is off.
    * @returns The upload id and status.
    * @throws {BulkUploadEmptyError} If the file is empty.
    * @throws {BulkUploadTooLargeError} If the file is larger than the limit.
@@ -367,6 +381,7 @@ export const onboardingService = {
     participantType: string,
     attestation: boolean,
     maxBytes?: number,
+    verificationConfirmed?: boolean,
   ): Promise<{
     uploadId: string;
     status: BulkUploadStatus;
@@ -380,7 +395,7 @@ export const onboardingService = {
     await uploadFile(file, presigned);
     let status: BulkUploadStartResult;
     try {
-      status = await this.startBulkUpload(presigned.upload_id, attestation);
+      status = await this.startBulkUpload(presigned.upload_id, attestation, verificationConfirmed);
     } catch (err) {
       if (!(err instanceof ResponseShapeError)) throw err;
       console.error('[bulk-upload] unexpected /start reply; reading the status again', {

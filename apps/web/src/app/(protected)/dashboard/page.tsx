@@ -24,7 +24,11 @@ import { Topbar } from '../../../components/shell/Topbar';
 import { I, type IconName } from '../../../icons';
 import { useDashboard } from '../../../hooks/useDashboard';
 import { useAggregatorConfig, DEFAULT_AGGREGATOR_CONFIG } from '../../../hooks/useAggregatorConfig';
-import { dashboardService, type LifecycleFilter } from '../../../services/dashboard.service';
+import {
+  dashboardService,
+  type LifecycleFilter,
+  type VerificationTab,
+} from '../../../services/dashboard.service';
 import { mapDirectional } from '../../../services/row-mapping';
 import { resolveTiles } from '../../../services/tiles';
 import { DASHBOARD_BULK_ACTIONS, type BulkAction } from '../../../services/bulk-actions';
@@ -48,6 +52,15 @@ import type {
   Seeker,
 } from '../../../types';
 import { SelectField } from '@/components/ui/SelectField';
+import { VerifyButton } from '@/components/verification/VerifyButton';
+import { VerifyDialog } from '@/components/verification/VerifyDialog';
+import { VerificationStatus } from '@/components/verification/VerificationStatus';
+import { VerificationTabs } from '@/components/verification/VerificationTabs';
+import {
+  parseRowVerification,
+  parseVerificationCounts,
+  type VerificationCounts,
+} from '@/lib/row-verification';
 
 /**
  * Indexes a domain's `status_rules` by status key for the status cards.
@@ -802,6 +815,10 @@ interface ParticipantTableProps<R extends ParticipantBase> {
    * Omit to hide the "Select all N matching" banner.
    */
   onSelectAllMatching?: (() => Promise<R[]>) | undefined;
+  /** Verification tab counts; `null` when verification is off for this domain. */
+  verificationCounts?: VerificationCounts | null | undefined;
+  verificationTab?: VerificationTab | undefined;
+  onVerificationTabChange?: ((next: VerificationTab) => void) | undefined;
 }
 
 function ParticipantTable<R extends ParticipantBase>({
@@ -820,13 +837,19 @@ function ParticipantTable<R extends ParticipantBase>({
   lifecycleFilter = 'all',
   onLifecycleFilterChange,
   onSelectAllMatching,
+  verificationCounts = null,
+  verificationTab = 'all',
+  onVerificationTabChange,
 }: ParticipantTableProps<R>) {
   const t = useTranslations('dashboard');
+  const verificationOn = verificationCounts !== null;
+  const [verifyRow, setVerifyRow] = useState<ParticipantBase | null>(null);
   const { data: tableCfg = DEFAULT_AGGREGATOR_CONFIG } = useAggregatorConfig();
   // Heading entity label from the network config's singular `label`.
+  const domainCfg = tableCfg.domains?.find((d) => d.id === domain);
+  const fieldLabels = domainCfg?.verification?.field_labels;
   const headingEntity =
-    tableCfg.domains?.find((d) => d.id === domain)?.label ??
-    (kind === 'provider' ? t('table.provider') : t('table.participant'));
+    domainCfg?.label ?? (kind === 'provider' ? t('table.provider') : t('table.participant'));
   /** Localised fallback for bucket keys when config-sourced labels are absent. */
   const getBucketFallback = (key: string): string => {
     const map: Record<string, string> = {
@@ -884,11 +907,15 @@ function ParticipantTable<R extends ParticipantBase>({
   useEffect(() => {
     setSelected(new Map());
     setSelectedAllMatching(false);
-  }, [statusFilter, lifecycleFilter]);
+  }, [statusFilter, lifecycleFilter, verificationTab]);
 
   // Rows with synthetic `row-<index>` keys are not selectable.
   const isSelectable = (r: ParticipantBase): boolean => !r.id.startsWith('row-');
   const selectablePageRows = visibleRows.filter(isSelectable);
+  const selectedRows = useMemo(() => {
+    const current = new Map(rows.map((r) => [r.id, r]));
+    return [...selected.values()].map((r) => current.get(r.id) ?? r);
+  }, [selected, rows]);
   const allPageSelected =
     selectablePageRows.length > 0 && selectablePageRows.every((r) => selected.has(r.id));
 
@@ -1052,12 +1079,24 @@ function ParticipantTable<R extends ParticipantBase>({
         </div>
       </div>
 
+      {verificationOn && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-(--bd-border) px-5 py-2.5">
+          {verificationCounts && onVerificationTabChange && (
+            <VerificationTabs
+              value={verificationTab}
+              counts={verificationCounts}
+              onChange={onVerificationTabChange}
+            />
+          )}
+          <VerifyButton
+            selected={selectedRows}
+            onVerify={() => setVerifyRow(selectedRows[0] ?? null)}
+          />
+        </div>
+      )}
+
       {selected.size > 0 && (
-        <BulkActionBar
-          selectedRows={[...selected.values()]}
-          domain={bulkDomain}
-          onClear={clearSelection}
-        />
+        <BulkActionBar selectedRows={selectedRows} domain={bulkDomain} onClear={clearSelection} />
       )}
 
       {/* Banner to extend the selection to every matching row. */}
@@ -1141,6 +1180,7 @@ function ParticipantTable<R extends ParticipantBase>({
               <th>{t('table.initiated')}</th>
               <th>{t('table.received')}</th>
               <th>{t('table.status')}</th>
+              {verificationOn && <th>{t('verify.column')}</th>}
             </tr>
           </thead>
           <tbody>
@@ -1180,9 +1220,21 @@ function ParticipantTable<R extends ParticipantBase>({
                         <div className="font-semibold text-ink-900 text-[14px] truncate flex items-center gap-1.5">
                           {r.name}
                           {r.profile.verified && (
-                            <I.shield size={13} className="text-emerald-500" />
+                            <I.shield
+                              size={13}
+                              className="text-emerald-500"
+                              aria-label={t('verify.status_verified')}
+                            />
                           )}
                         </div>
+                        {r.verification && (
+                          <div className="mt-1 sm:hidden">
+                            <VerificationStatus
+                              verification={r.verification}
+                              fieldLabels={fieldLabels}
+                            />
+                          </div>
+                        )}
                         <div className="text-[12px] text-ink-400 flex items-center gap-1.5 mt-0.5">
                           <span className="font-mono">{r.id}</span>
                           <span className="text-ink-200">·</span>
@@ -1230,6 +1282,16 @@ function ParticipantTable<R extends ParticipantBase>({
                   <td>
                     <StatusPill status={r.status} />
                   </td>
+                  {verificationOn && (
+                    <td>
+                      {r.verification && (
+                        <VerificationStatus
+                          verification={r.verification}
+                          fieldLabels={fieldLabels}
+                        />
+                      )}
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -1246,6 +1308,23 @@ function ParticipantTable<R extends ParticipantBase>({
         searchActive={query.trim().length > 0}
         visibleCount={visibleRows.length}
       />
+
+      {verifyRow && (
+        <VerifyDialog
+          key={verifyRow.id}
+          itemId={verifyRow.id}
+          name={verifyRow.name}
+          initials={verifyRow.avatar}
+          typeLabel={domainCfg?.singular_label ?? headingEntity}
+          lifecycle={verifyRow.lifecycle_status}
+          rowStatus={verifyRow.verification?.status}
+          fieldLabels={fieldLabels}
+          onClose={(verified) => {
+            setVerifyRow(null);
+            if (verified) clearSelection();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1422,6 +1501,22 @@ function filterRowsByLifecycle<R extends { lifecycle_status?: LifecycleStatus }>
   return rows.filter((r) => (r.lifecycle_status ?? 'live') === filter);
 }
 
+/**
+ * Holds the selected verification tab; picking a tab returns the list to page one.
+ *
+ * @param setPage - The tab's page setter.
+ */
+function useVerificationTab(
+  setPage: (page: number) => void,
+): [VerificationTab, (next: VerificationTab) => void] {
+  const [tab, setTab] = useState<VerificationTab>('all');
+  const change = (next: VerificationTab) => {
+    setPage(1);
+    setTab(next);
+  };
+  return [tab, change];
+}
+
 /** Props for the participant-profile tab (any `profile_*` domain). */
 interface DomainTabProps {
   /** The active domain the coordinator is working with. */
@@ -1440,6 +1535,7 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [lifecycleFilter, setLifecycleFilter] = useLifecycleUrlFilter();
+  const [verificationTab, handleVerificationTabChange] = useVerificationTab(setPage);
   const handleStatusFilterChange = (next: StatusFilter) => {
     setPage(1);
     setStatusFilter(next);
@@ -1463,11 +1559,13 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
           ...(lifecycleFilter === 'draft' || lifecycleFilter === 'live'
             ? { lifecycle: lifecycleFilter }
             : {}),
+          ...(verificationTab !== 'all' ? { verification: verificationTab } : {}),
         }
       : undefined,
   );
   const slice = seekerDomainId ? dashboard?.by_domain[seekerDomainId] : undefined;
   const rollup = slice?.rollup;
+  const verificationCounts = parseVerificationCounts(rollup);
   const { data: cfg } = useAggregatorConfig();
   const seekerCfg = cfg?.domains?.find((d) => d.id === seekerDomainId);
   const seekerPlural = seekerCfg?.plural_label ?? t('tabs.seekers');
@@ -1515,6 +1613,7 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
       ...(lifecycleFilter === 'draft' || lifecycleFilter === 'live'
         ? { lifecycle: lifecycleFilter }
         : {}),
+      ...(verificationTab !== 'all' ? { verification: verificationTab } : {}),
     });
     const all = (res.by_domain[seekerDomainId]?.items ?? []).map((p, i) =>
       toSeekerRow(p, locale, i),
@@ -1660,6 +1759,9 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
           onLifecycleFilterChange={handleLifecycleFilterChange}
           domain={seekerDomainId}
           onSelectAllMatching={fetchAllSeekers}
+          verificationCounts={verificationCounts}
+          verificationTab={verificationTab}
+          onVerificationTabChange={handleVerificationTabChange}
         />
       )}
     </div>
@@ -1712,6 +1814,7 @@ function toSeekerRow(participant: Record<string, unknown>, locale: string, index
     typeof participant.name === 'string' && participant.name.trim() ? participant.name : '—';
   const initiated = mapDirectional(participant.initiated);
   const received = mapDirectional(participant.received);
+  const verification = parseRowVerification(participant.verification);
   return {
     // `row-` prefix avoids clashing with a numeric profile_item_id.
     id: profileItemId || `row-${index}`,
@@ -1725,7 +1828,13 @@ function toSeekerRow(participant: Record<string, unknown>, locale: string, index
         }).format(new Date(created))
       : '—',
     avatar: avatarInitials(name),
-    profile: { title: '—', exp: '—', verified: false, complete: completion },
+    profile: {
+      title: '—',
+      exp: '—',
+      verified: verification?.status === 'verified',
+      complete: completion,
+    },
+    ...(verification ? { verification } : {}),
     initiated,
     received,
     // Combined (initiated + received) view, kept for non-table consumers.
@@ -1795,6 +1904,7 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [lifecycleFilter, setLifecycleFilter] = useLifecycleUrlFilter();
+  const [verificationTab, handleVerificationTabChange] = useVerificationTab(setPage);
   const handleStatusFilterChange = (next: StatusFilter) => {
     setPage(1);
     setStatusFilter(next);
@@ -1818,6 +1928,7 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
           ...(lifecycleFilter === 'draft' || lifecycleFilter === 'live'
             ? { lifecycle: lifecycleFilter }
             : {}),
+          ...(verificationTab !== 'all' ? { verification: verificationTab } : {}),
         }
       : undefined,
   );
@@ -1832,6 +1943,7 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
   const statusRules = indexStatusRules(providerCfg?.status_rules);
   const slice = providerDomainId ? dashboard?.by_domain[providerDomainId] : undefined;
   const rollup = slice?.rollup;
+  const verificationCounts = parseVerificationCounts(rollup);
   const total = rollup?.total_items;
   const byStatus = rollup?.by_status ?? {};
   const active = byStatus['active'] ?? byStatus['new'];
@@ -1857,6 +1969,7 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
       ...(lifecycleFilter === 'draft' || lifecycleFilter === 'live'
         ? { lifecycle: lifecycleFilter }
         : {}),
+      ...(verificationTab !== 'all' ? { verification: verificationTab } : {}),
     });
     const all = (res.by_domain[providerDomainId]?.items ?? []).map((p, i) =>
       toProviderRow(p, locale, i),
@@ -2010,6 +2123,9 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
           onLifecycleFilterChange={handleLifecycleFilterChange}
           domain={providerDomainId}
           onSelectAllMatching={fetchAllProviders}
+          verificationCounts={verificationCounts}
+          verificationTab={verificationTab}
+          onVerificationTabChange={handleVerificationTabChange}
         />
       )}
     </div>
