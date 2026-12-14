@@ -39,7 +39,7 @@ Verification is set per participant type in the network's `config.json`, served 
 | `VERIFY_ATTEMPTS`           | `2`     | API only: tries per sign or attach step when a coordinator clicks Verify. |
 | `VERIFY_RETRY_DELAY_MS`     | `300`   | API only: wait before each retry of that step.                            |
 
-The api, and a worker that runs the `row` role, refuse to start when any type has verification on and `CREDENTIAL_SERVICE`, `SUNBIRD_RC_URL` or `SUNBIRD_RC_DID_HOST` is missing. When the network config cannot be read at startup, they log the failure at error level and start as if verification were off.
+The api, and a worker that runs the `row` role, refuse to start when any type has verification on and `CREDENTIAL_SERVICE`, `SUNBIRD_RC_URL` or `SUNBIRD_RC_DID_HOST` is missing. They also refuse to start, after logging the failure at error level, when the network config cannot be read at startup.
 
 ## Consent statement
 
