@@ -33,10 +33,8 @@ import { getRedis, closeRedis } from './services/redis.js';
 import { closeQueues } from './services/bulk-queue.js';
 import { parseWorkerRoles, missingRoles } from './worker-roles.js';
 import { assertCredentialServiceConfig } from './services/credential-service.js';
-import { getNetworkConfig } from './services/network-config.js';
-import { verificationEnabledAnywhere } from '@aggregator-dpg/network-config/interface';
 import { startHealthServer } from './health.js';
-import { errorMessage, errorType, toError } from '@aggregator-dpg/shared-primitives/errors';
+import { errorType, toError } from '@aggregator-dpg/shared-primitives/errors';
 
 async function main(): Promise<void> {
   initObjectStorage(config);
@@ -45,20 +43,7 @@ async function main(): Promise<void> {
   // Consumers this process runs. Unset means all.
   const roles = parseWorkerRoles(config.WORKER_ROLES);
   if (roles.has('row')) {
-    assertCredentialServiceConfig(
-      await getNetworkConfig().then(verificationEnabledAnywhere, (err) => {
-        logger.error(
-          {
-            operation: 'credentialService.bootCheck',
-            status: 'failure',
-            error: errorMessage(err),
-            error_type: errorType(err),
-          },
-          'network config unreadable at boot; credential-service check treats verification as off',
-        );
-        return false;
-      }),
-    );
+    await assertCredentialServiceConfig();
   }
 
   const workers: Array<readonly [string, Worker]> = [];
