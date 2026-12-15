@@ -313,10 +313,39 @@ describe('provisionRootIdp', () => {
   it('counts a failed read of the pending group as a failure and carries on', async () => {
     const idp = new IdpAdminFake();
     const { r } = recorder();
-    r.pendingDefaultGroup = () => Promise.reject(new Error('db down'));
+    r.pendingDefaultGroup = () => Promise.reject(new TypeError('db down'));
+    const warn = vi.spyOn(logger, 'warn');
     const report = await provisionRootIdp(idp, { root: org({}) }, r);
     expect(report.failures).toBe(1);
     expect(report.groupsCreated).toBe(1);
+    // The error's type is logged, never its message.
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        step: 'pendingDefaultGroup',
+        error: 'record failed',
+        error_type: 'TypeError',
+      }),
+      expect.any(String),
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('db down');
+  });
+
+  it('logs the SQLSTATE and error type when recording the removed group fails', async () => {
+    const idp = new IdpAdminFake();
+    const { r } = recorder(false, 'g-default');
+    r.markDefaultGroupRemoved = () =>
+      Promise.reject(Object.assign(new Error('insert failed'), { code: '57014' }));
+    const warn = vi.spyOn(logger, 'warn');
+    const report = await provisionRootIdp(idp, { root: org({}) }, r);
+    expect(report.failures).toBe(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        step: 'markDefaultGroupRemoved',
+        error: 'database error 57014',
+        error_type: 'Error',
+      }),
+      expect.any(String),
+    );
   });
 
   it('creates a group per org and a disabled user per configured owner', async () => {

@@ -503,7 +503,8 @@ interface MirrorContext {
   idp: IdpAdminAdapter;
   recorder: RootIdpRecorder;
   report: RootIdpReport;
-  fail: (step: string, code: string) => void;
+  /** Counts and logs a failed step; `type` is the thrown error's class, when there is one. */
+  fail: (step: string, code: string, type?: string) => void;
 }
 
 /** Mirrors one org: its group, its replaced owners leaving it, and its owner. */
@@ -539,6 +540,12 @@ async function mirrorOrg(
   return subject;
 }
 
+/** The SQLSTATE of a database error for the log, never its message (it can carry row data). */
+function dbFailure(err: unknown): string {
+  const code = pgErrorCode(err);
+  return code ? `database error ${code}` : 'record failed';
+}
+
 /**
  * Deletes the IdP group of the Default org that migration 0041 removed, then
  * records it, so later boots skip it. A failure is retried on the next boot.
@@ -547,8 +554,8 @@ async function removeDefaultOrgGroup(ctx: MirrorContext): Promise<void> {
   let groupId: string | null;
   try {
     groupId = await ctx.recorder.pendingDefaultGroup();
-  } catch {
-    ctx.fail('pendingDefaultGroup', 'DB_ERROR');
+  } catch (err) {
+    ctx.fail('pendingDefaultGroup', dbFailure(err), errorType(err));
     return;
   }
   if (!groupId) return;
@@ -559,8 +566,8 @@ async function removeDefaultOrgGroup(ctx: MirrorContext): Promise<void> {
   }
   try {
     await ctx.recorder.markDefaultGroupRemoved(groupId);
-  } catch {
-    ctx.fail('markDefaultGroupRemoved', 'DB_ERROR');
+  } catch (err) {
+    ctx.fail('markDefaultGroupRemoved', dbFailure(err), errorType(err));
     return;
   }
   logger.info(
@@ -712,10 +719,16 @@ export async function provisionRootIdp(
     ownersRevoked: 0,
     failures: 0,
   };
-  const fail = (step: string, code: string) => {
+  const fail = (step: string, code: string, type?: string) => {
     report.failures += 1;
     logger.warn(
-      { operation: 'ensureRootOrganisation.idp', status: 'failure', step, error: code },
+      {
+        operation: 'ensureRootOrganisation.idp',
+        status: 'failure',
+        step,
+        error: code,
+        ...(type ? { error_type: type } : {}),
+      },
       'IdP mirror step failed — retried on the next boot',
     );
   };
