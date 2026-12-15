@@ -22,6 +22,8 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { _setDbClients, closeDb, getPool } from '../client.js';
+import { dbRootIdpRecorder } from '../../services/organisation-root.js';
 
 const adminUrl = process.env.INTEGRATION_DATABASE_URL;
 const suite = adminUrl ? describe : describe.skip;
@@ -64,7 +66,7 @@ suite('remove the Default org (migration 0041) — integration', () => {
   let admin: pg.Client;
   let tmpDir: string;
   let beforeFolder: string;
-  const dbs: { name: string; pool: pg.Pool }[] = [];
+  const dbs: { name: string; url: string; pool: pg.Pool }[] = [];
 
   /** Creates a scratch database migrated to `folder` and returns its pool. */
   async function scratch(folder: string): Promise<pg.Pool> {
@@ -79,12 +81,19 @@ suite('remove the Default org (migration 0041) — integration', () => {
     });
     // Teardown force-drops the database; swallow the 57P01 it sends.
     pool.on('error', () => undefined);
-    dbs.push({ name, pool });
+    dbs.push({ name, url: url.toString(), pool });
     await migrate(drizzle(pool), { migrationsFolder: folder });
     return pool;
   }
 
   const upgrade = (pool: pg.Pool) => migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_DIR });
+
+  /** The upgrade's error, or `null` when it succeeded. */
+  const refusal = (pool: pg.Pool) =>
+    upgrade(pool).then(
+      () => null,
+      (e: unknown) => e,
+    );
 
   const orgId = async (pool: pg.Pool, slug: string) =>
     (await pool.query<{ id: string }>('SELECT id FROM organisations WHERE slug = $1', [slug]))
@@ -298,6 +307,72 @@ suite('remove the Default org (migration 0041) — integration', () => {
       expect(text).toContain('onboarding.org_id=1');
       expect(text).not.toContain('users.org_id');
       expect(await orgId(pool, 'default')).toBe(def);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'refuses while an active coordinator is in the Default org',
+    async () => {
+      const pool = await scratch(beforeFolder);
+      const def = await orgId(pool, 'default');
+      await seedCoordinator(pool, 'live@test.local', def!);
+
+      const text = messages(await refusal(pool));
+
+      expect(text).toContain('users.org_id=1');
+      expect(text).not.toContain('live@test.local');
+      expect(await orgId(pool, 'default')).toBe(def);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'refuses while a child org sits under the Default org',
+    async () => {
+      const pool = await scratch(beforeFolder);
+      const def = await orgId(pool, 'default');
+      await pool.query(
+        `INSERT INTO organisations (slug, name, org_type, parent_id, org_owner, status, profile,
+                                    created_by, updated_by)
+         SELECT 'child', 'child', 'aggregator', $1, r.org_owner, 'active', '{}'::jsonb, 'test', 'test'
+           FROM organisations r WHERE r.org_type = 'network_facilitator'`,
+        [def],
+      );
+
+      const text = messages(await refusal(pool));
+
+      expect(text).toContain('organisations.parent_id=1');
+      expect(text).not.toContain('users.org_id');
+      expect(await orgId(pool, 'default')).toBe(def);
+      expect(await orgId(pool, 'child')).toBeDefined();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'hands the removed org group to the boot recorder once',
+    async () => {
+      const pool = await scratch(beforeFolder);
+      const def = await orgId(pool, 'default');
+      await pool.query(`UPDATE organisations SET kc_group_id = 'kc-group-2' WHERE id = $1`, [def]);
+      await upgrade(pool);
+
+      const url = dbs.find((d) => d.pool === pool)!.url;
+      _setDbClients(null, null);
+      getPool({ url });
+      try {
+        await expect(dbRootIdpRecorder.pendingDefaultGroup()).resolves.toBe('kc-group-2');
+        await dbRootIdpRecorder.markDefaultGroupRemoved('kc-group-2');
+        await expect(dbRootIdpRecorder.pendingDefaultGroup()).resolves.toBeNull();
+      } finally {
+        await closeDb();
+      }
+      const marker = await pool.query<{ group_id: string | null }>(
+        `SELECT details ->> 'kc_group_id' AS group_id
+           FROM iam_audit WHERE event = 'default_org_group_removed'`,
+      );
+      expect(marker.rows).toEqual([{ group_id: 'kc-group-2' }]);
     },
     TIMEOUT_MS,
   );
