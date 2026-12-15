@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { LAST_WITH_DEFAULT_ORG_IDX, migrationsUpTo } from './migration-folder.js';
 
 const adminUrl = process.env.INTEGRATION_DATABASE_URL;
 const suite = adminUrl ? describe : describe.skip;
@@ -77,6 +78,8 @@ async function seedOrg(
 suite('org_known_as (migration 0034) — integration', () => {
   let admin: pg.Client;
   let tmpDir: string;
+  /** Upgrades stop at 0040: 0041 removes the Default org this suite seeds into. */
+  let upToLastWithDefault: string;
   let pool: pg.Pool;
   let dbName: string;
   const ids = {} as Record<'root' | 'def' | 'a' | 'b' | 'c', string>;
@@ -106,6 +109,7 @@ suite('org_known_as (migration 0034) — integration', () => {
     ) as { entries: JournalEntry[] } & Record<string, unknown>;
     const older = journal.entries.filter((e) => e.idx <= LAST_BEFORE_IDX);
     tmpDir = await mkdtemp(path.join(os.tmpdir(), 'org-known-as-'));
+    upToLastWithDefault = await migrationsUpTo(tmpDir, LAST_WITH_DEFAULT_ORG_IDX);
     const beforeFolder = path.join(tmpDir, 'migrations');
     await mkdir(path.join(beforeFolder, 'meta'), { recursive: true });
     for (const e of older) {
@@ -147,7 +151,7 @@ suite('org_known_as (migration 0034) — integration', () => {
     ids.c = await seedOrg(pool, 'org-c', ids.root, 'aggregator');
     before = await rows();
 
-    await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_DIR });
+    await migrate(drizzle(pool), { migrationsFolder: upToLastWithDefault });
   }, TIMEOUT_MS);
 
   afterAll(async () => {

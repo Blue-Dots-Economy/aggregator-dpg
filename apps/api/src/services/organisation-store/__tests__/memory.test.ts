@@ -3,7 +3,7 @@ import { InMemoryOrganisationStore } from '../memory.js';
 import {
   OrganisationStoreFake,
   buildOrganisation,
-  buildDefaultOrg,
+  buildNetworkAdminOrg,
   permissiveTreeRules,
 } from '../testing.js';
 import { NO_CONSENT_WRITE } from '../../consent-ledger/hook.js';
@@ -305,44 +305,79 @@ describe('InMemoryOrganisationStore owners (0027)', () => {
 });
 
 describe('organisations scoping (0028)', () => {
-  it('lists active orgs by name, case-insensitively, Default included', async () => {
+  it('lists active orgs by name, case-insensitively', async () => {
     const store = new OrganisationStoreFake();
     store.seed([
       buildOrganisation({ id: 'b', slug: 'b', displayName: 'beta', status: 'active' }),
-      buildDefaultOrg(),
       buildOrganisation({ id: 'a', slug: 'a', displayName: 'Alpha', status: 'active' }),
     ]);
     const r = await store.listActive();
-    expect(r.ok && r.value.map((o) => o.displayName)).toEqual(['Alpha', 'beta', 'Default']);
+    expect(r.ok && r.value.map((o) => o.displayName)).toEqual(['Alpha', 'beta']);
   });
 
-  it('never resolves the Default org as an owner match', async () => {
+  it('resolves the owner of any org by email and by phone', async () => {
     const store = new OrganisationStoreFake();
-    store.seed([buildDefaultOrg({ ownerEmail: 'ops@x.org', ownerPhone: '+919000000001' })]);
-    expect(await store.findByOwnerEmail('ops@x.org')).toEqual({ ok: true, value: null });
-    expect(await store.findByOwnerPhone('+919000000001')).toEqual({ ok: true, value: null });
+    const org = buildOrganisation({
+      id: 'o1',
+      status: 'active',
+      ownerEmail: 'ops@x.org',
+      ownerPhone: '+919000000001',
+    });
+    store.seed([org]);
+    const byEmail = await store.findByOwnerEmail('ops@x.org');
+    expect(byEmail.ok && byEmail.value?.id).toBe('o1');
+    const byPhone = await store.findByOwnerPhone('+919000000001');
+    expect(byPhone.ok && byPhone.value?.id).toBe('o1');
   });
 
-  it('finds the Default org and the seeded root', async () => {
+  it('finds the seeded root, which is never part of the aggregator list', async () => {
     const store = new OrganisationStoreFake();
     expect(await store.findRoot()).toEqual({ ok: true, value: null });
-    store.seed([buildDefaultOrg()]);
+    store.seed([buildOrganisation({ id: 'a', slug: 'a', status: 'active' })]);
     const root = buildOrganisation({ id: 'nf', slug: 'network', status: 'active' });
     store.seedRoot(root);
-    const d = await store.findDefault();
-    expect(d.ok && d.value?.isDefault).toBe(true);
     expect(await store.findRoot()).toEqual({ ok: true, value: { ...root, knownAsName: null } });
-    // The root is never part of the aggregator list.
     const list = await store.listActive();
-    expect(list.ok && list.value.map((o) => o.id)).toEqual([buildDefaultOrg().id]);
+    expect(list.ok && list.value.map((o) => o.id)).toEqual(['a']);
   });
 
-  it('never deletes the Default org', async () => {
+  it('finds the network admin org, and only that one', async () => {
     const store = new OrganisationStoreFake();
-    store.seed([buildDefaultOrg()]);
-    await store.deleteById(buildDefaultOrg().id);
-    const d = await store.findDefault();
-    expect(d.ok && d.value).not.toBeNull();
+    expect(await store.findNetworkAdminOrg()).toEqual({ ok: true, value: null });
+    store.seed([buildOrganisation({ id: 'other', status: 'active' }), buildNetworkAdminOrg()]);
+    const n = await store.findNetworkAdminOrg();
+    expect(n.ok && n.value?.id).toBe(buildNetworkAdminOrg().id);
+    expect(n.ok && n.value?.isNetworkAdminOrg).toBe(true);
+    const other = await store.findById('other');
+    expect(other.ok && other.value?.isNetworkAdminOrg).toBe(false);
+  });
+
+  it('setOwnerPhone refuses a contact that also holds a coordinator account', async () => {
+    const store = new OrganisationStoreFake();
+    const org = buildOrganisation({ ownerEmail: 'o@x.org', ownerPhone: null });
+    store.seed([org]);
+    store.markCoordinator(org.contactId);
+    const r = await store.setOwnerPhone(org.ownerUserId, '+919000000321');
+    expect(!r.ok && r.error.code).toBe('CONTACT_SHARED');
+  });
+
+  it('flags an org created with the home slug, and never moves it', async () => {
+    const store = new OrganisationStoreFake();
+    store.seedRoot(buildOrganisation({ id: 'root', slug: 'network', status: 'active', depth: 0 }));
+    store.seed([buildOrganisation({ id: 'other', status: 'active', parentId: 'root' })]);
+    const made = await store.create(
+      {
+        recordConsent: NO_CONSENT_WRITE,
+        slug: 'network-admin',
+        displayName: 'Network Team',
+        ownerEmail: 'na@x.org',
+      },
+      permissiveTreeRules(),
+    );
+    if (!made.ok) throw new Error(made.error.code);
+    expect(made.value.isNetworkAdminOrg).toBe(true);
+    const moved = await store.move(made.value.id, { parentId: 'other' }, permissiveTreeRules());
+    expect(!moved.ok && moved.error.code).toBe('NOT_MOVABLE');
   });
 
   it('carries locations and profile from create', async () => {
@@ -361,7 +396,7 @@ describe('organisations scoping (0028)', () => {
     );
     expect(r.ok && r.value.profile).toEqual({ website: 'https://s.example' });
     expect(r.ok && r.value.locations).toEqual(loc);
-    expect(r.ok && r.value.isDefault).toBe(false);
+    expect(r.ok && r.value.isNetworkAdminOrg).toBe(false);
   });
 });
 
@@ -615,14 +650,12 @@ describe('InMemoryOrganisationStore — parents and descendants', () => {
     ['unknown', 'missing'],
     ['pending', 'pending'],
     ['inactive', 'inactive'],
-    ['Default', 'd0'],
   ])('create refuses a %s parent with INVALID_PARENT and stores nothing', async (_l, parentId) => {
     const store = new OrganisationStoreFake();
     store.seedRoot(root);
     store.seed([
       buildOrganisation({ id: 'pending', slug: 'p', status: 'pending' }),
       buildOrganisation({ id: 'inactive', slug: 'i', status: 'inactive' }),
-      buildDefaultOrg({ id: 'd0' }),
     ]);
     const r = await create(store, 'child', parentId);
     expect(!r.ok && r.error.code).toBe('INVALID_PARENT');
@@ -699,18 +732,13 @@ describe('InMemoryOrganisationStore — tree rules', () => {
     store.seed(rows.map(({ knownAsValues: _list, ...o }) => o));
     for (const r of rows) if (r.knownAsValues) store.seedKnownAsValues(r.id, r.knownAsValues);
   };
-  /** root → A → B, root → C, root → Default. */
+  /** root → A → B, root → C. */
   const tree = (): OrganisationStoreFake => {
     const store = new OrganisationStoreFake();
     store.seedRoot(
       buildOrganisation({ id: 'root', slug: 'network', displayName: 'Network', depth: 0 }),
     );
-    seed(store, [
-      buildDefaultOrg({ id: 'd0', parentId: 'root', depth: 1 }),
-      org('a', 'root', 1),
-      org('b', 'a', 2),
-      org('c', 'root', 1),
-    ]);
+    seed(store, [org('a', 'root', 1), org('b', 'a', 2), org('c', 'root', 1)]);
     return store;
   };
   const create = (
@@ -757,7 +785,7 @@ describe('InMemoryOrganisationStore — tree rules', () => {
 
     it('refuses an invalid parent with INVALID_PARENT', async () => {
       const store = tree();
-      expect(code(await create(store, 'n', rules(), 'd0'))).toBe('INVALID_PARENT');
+      expect(code(await create(store, 'n', rules(), 'missing'))).toBe('INVALID_PARENT');
     });
 
     it('refuses a parent at max depth with DEPTH_LIMIT and stores nothing', async () => {
@@ -767,9 +795,9 @@ describe('InMemoryOrganisationStore — tree rules', () => {
       expect(found.ok && found.value).toBeNull();
     });
 
-    it('refuses a full parent with CHILD_LIMIT; the Default org does not count', async () => {
+    it('refuses a full parent with CHILD_LIMIT', async () => {
       const store = tree();
-      // The root holds a, c and Default: two counted children.
+      // The root holds a and c: two counted children.
       expect(code(await create(store, 'n', rules({ maxChildren: 2 })))).toBe('CHILD_LIMIT');
       expect(code(await create(store, 'n', rules({ maxChildren: 3 })))).toBe('ok');
     });
@@ -784,7 +812,7 @@ describe('InMemoryOrganisationStore — tree rules', () => {
       expect(code(await create(store, 'n', rules({ maxChildren: 2 }), 'c'))).toBe('ok');
     });
 
-    it('refuses with TOTAL_LIMIT; Default and rejected orgs do not count, pending ones do', async () => {
+    it('refuses with TOTAL_LIMIT; rejected orgs do not count, pending ones do', async () => {
       const store = tree();
       seed(store, [
         org('p', 'root', 1, { status: 'pending' }),
@@ -858,9 +886,7 @@ describe('InMemoryOrganisationStore — tree rules', () => {
     it.each([
       ['PARENT_CYCLE', 'a', 'b'],
       ['PARENT_CYCLE', 'a', 'a'],
-      ['INVALID_PARENT', 'a', 'd0'],
       ['INVALID_PARENT', 'a', 'missing'],
-      ['NOT_MOVABLE', 'd0', 'c'],
       ['NOT_MOVABLE', 'root', 'c'],
       ['NOT_FOUND', 'missing', 'c'],
     ])('refuses with %s (move %s under %s)', async (expected, id, parentId) => {
@@ -979,9 +1005,8 @@ describe('InMemoryOrganisationStore — tree rules', () => {
       expect(code(await withLists().setKnownAs('b', 'block', 'c', 'x'))).toBe('ORG_MOVED');
     });
 
-    it('refuses the Default org with NOT_EDITABLE and an unknown org with NOT_FOUND', async () => {
+    it('refuses an unknown org with NOT_FOUND', async () => {
       const store = withLists();
-      expect(code(await store.setKnownAs('d0', 'state', 'root', 'x'))).toBe('NOT_EDITABLE');
       expect(code(await store.setKnownAs('missing', 'state', 'root', 'x'))).toBe('NOT_FOUND');
     });
 
@@ -1051,7 +1076,7 @@ describe('InMemoryOrganisationStore — tree rules', () => {
       expect(b.ok && [b.value?.knownAs, b.value?.knownAsName]).toEqual(['block', 'Mandal']);
     });
 
-    it('writes the root list; the Default org is never reset', async () => {
+    it('writes the root list and resets children whose key left it', async () => {
       const store = tree();
       seed(store, [org('a', 'root', 1, { knownAs: 'gone' })]);
       const r = await store.setKnownAsValues('root', [{ name: 'Ward', default: true }], 'admin');
@@ -1062,11 +1087,6 @@ describe('InMemoryOrganisationStore — tree rules', () => {
       ]);
       const root = await store.knownAsValues('root');
       expect(root.ok && root.value).toEqual([{ ...WARD, default: true }]);
-      const d0 = await store.findById('d0');
-      expect(d0.ok && [d0.value?.knownAs, d0.value?.knownAsName]).toEqual([
-        'aggregator',
-        'Aggregator',
-      ]);
       const a = await store.findById('a');
       expect(a.ok && a.value?.knownAs).toBe('ward');
     });
@@ -1100,9 +1120,8 @@ describe('InMemoryOrganisationStore — tree rules', () => {
       expect(a.ok && a.value).toEqual([BLOCK]);
     });
 
-    it('refuses the Default org with NOT_EDITABLE and an unknown org with NOT_FOUND', async () => {
+    it('refuses an unknown org with NOT_FOUND', async () => {
       const store = tree();
-      expect(code(await store.setKnownAsValues('d0', [BLOCK], 'x'))).toBe('NOT_EDITABLE');
       expect(code(await store.setKnownAsValues('missing', [BLOCK], 'x'))).toBe('NOT_FOUND');
     });
   });
@@ -1174,7 +1193,6 @@ describe('InMemoryOrganisationStore — tree rules', () => {
         b: 'PARENT_CYCLE',
         deep: 'PARENT_CYCLE',
         c: 'DEPTH_LIMIT',
-        d0: 'INVALID_PARENT',
         p: 'INVALID_PARENT',
         full: 'CHILD_LIMIT',
         f1: 'DEPTH_LIMIT',
@@ -1187,7 +1205,7 @@ describe('InMemoryOrganisationStore — tree rules', () => {
   });
 
   describe('counts', () => {
-    it('childCounts counts pending and active children, Default and rejected excluded', async () => {
+    it('childCounts counts pending and active children, rejected excluded', async () => {
       const store = tree();
       seed(store, [
         org('p', 'c', 2, { status: 'pending' }),
@@ -1197,7 +1215,7 @@ describe('InMemoryOrganisationStore — tree rules', () => {
       expect(r).toEqual({ ok: true, value: { root: 2, a: 1, b: 0, c: 1 } });
     });
 
-    it('countTotal counts pending and active orgs, Default and rejected excluded', async () => {
+    it('countTotal counts pending and active orgs, rejected excluded', async () => {
       const store = tree();
       seed(store, [
         org('p', 'c', 2, { status: 'pending' }),

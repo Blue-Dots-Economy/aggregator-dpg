@@ -324,7 +324,7 @@ e2e_cleanup() {
   psql_q "DELETE FROM registration_invites WHERE email LIKE '$E2E_TAG%';" >/dev/null
   psql_q "DELETE FROM organisations o USING users u, contact c
           WHERE u.id = o.org_owner AND c.id = u.contact_id AND o.org_type = 'aggregator'
-            AND o.slug <> 'default' AND c.email LIKE '$E2E_TAG%';" >/dev/null
+            AND c.email LIKE '$E2E_TAG%';" >/dev/null
   psql_q "DELETE FROM organisations WHERE slug LIKE '$E2E_TAG%';" >/dev/null
   echo "cleaned rows tagged $E2E_TAG (orgs: $(echo "$org_ids" | tr '\n' ' '))"
   echo "NOTE: Keycloak users created by the run stay in the local dev realm."

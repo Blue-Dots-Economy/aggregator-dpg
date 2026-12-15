@@ -23,7 +23,12 @@ import { AuthProvider } from '@/lib/auth-context';
 import { fetchSupportEnabled } from '@/lib/support-enabled.server';
 import { ActingEndedNotice } from '@/components/console/ActingEndedNotice';
 import { actingLeaveHref } from '@/lib/acting';
-import { canViewCoordinators, coordinatorsHref, ownProfileOrgId } from '@/lib/capabilities';
+import {
+  canViewCoordinators,
+  coordinatorsHref,
+  needsHomeOrgSetup,
+  ownProfileOrgId,
+} from '@/lib/capabilities';
 
 export default async function ConsoleLayout({ children }: Readonly<{ children: ReactNode }>) {
   const session = await getSession();
@@ -55,7 +60,7 @@ export default async function ConsoleLayout({ children }: Readonly<{ children: R
           the coordinator portal (#793). */}
       <div className="flex flex-col lg:flex-row min-h-dvh">
         <ConsoleSidebar
-          teamHref={canViewCoordinators(me) ? coordinatorsHref(me) : null}
+          teamHref={teamHrefOf(me)}
           showProfile={ownProfileOrgId(me) !== null}
           ownCoordinatorAccountId={me.own_coordinator_account_id ?? null}
           account={{
@@ -99,4 +104,15 @@ function leaveConsole(reason: ConsoleActorFailure, path: string): never {
   redirect(
     `/api/auth/logout?reason=${reason === 'no_org' ? 'console_no_org' : 'console_not_provisioned'}`,
   );
+}
+
+/**
+ * Where "My Team" leads: the team list, or "Set up my team" for a network
+ * admin without its team org; `null` hides the entry.
+ *
+ * @param me - The caller's `read/me` answer.
+ */
+function teamHrefOf(me: Parameters<typeof coordinatorsHref>[0]): string | null {
+  if (needsHomeOrgSetup(me)) return '/console/team/setup';
+  return canViewCoordinators(me) ? coordinatorsHref(me) : null;
 }

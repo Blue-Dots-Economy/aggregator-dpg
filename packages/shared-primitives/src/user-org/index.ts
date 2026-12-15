@@ -184,7 +184,8 @@ export const MeOrgSchema = z.object({
   slug: z.string(),
   org_type: OrgTypeSchema,
   role: z.enum(['owner', 'member']),
-  is_default: z.boolean(),
+  /** The fixed network admin org, which takes the network admin's own coordinators. */
+  is_network_admin_org: z.boolean(),
   /** The caller's permissions in this organisation (RBAC); `null` when access control is off. */
   capabilities: z.array(z.string()).nullable().optional(),
 });
@@ -345,9 +346,25 @@ export const SelfAddRequestSchema = z
     /** The profile types to serve: at least one network domain id. */
     serves: z.array(ProfileTypeSchema).min(1).max(50),
     consent: RegistrationConsentSchema,
+    /**
+     * The owner's mobile number, for an owner with none on record (a coordinator
+     * account needs one). Saved as the owner's phone; ignored when the owner has one.
+     */
+    phone: z.string().min(1).max(32).optional(),
   })
   .strict();
 export type SelfAddRequest = z.infer<typeof SelfAddRequestSchema>;
+
+/** Answer of `POST /v1/org/home/setup`: the network admin's new home org. */
+export const HomeOrgSetupResponseSchema = z.object({
+  org_id: z.string(),
+  /**
+   * The network admin's coordinator account in the home org; `null` when it
+   * could not be added, and "Add myself to my team" then finishes it.
+   */
+  coordinator_id: z.string().nullable(),
+});
+export type HomeOrgSetupResponse = z.infer<typeof HomeOrgSetupResponseSchema>;
 
 /**
  * How an organisation owner joins their own team, set per instance.
@@ -368,7 +385,8 @@ export const OrgSchema = z.object({
   name: z.string(),
   org_type: OrgTypeSchema,
   status: UserOrgStatusSchema,
-  is_default: z.boolean(),
+  /** The fixed network admin org, which takes the network admin's own coordinators. */
+  is_network_admin_org: z.boolean(),
   locations: z.array(BecknLocationSchema),
   legal_name: z.string().nullable(),
   /** Key of the org's "known as" value; null for the network facilitator. */
@@ -421,14 +439,14 @@ export const OrgReadOrgSchema = OrgSchema.extend({
   /**
    * Only with `fields=known_as_values`. The "known as" values the org defines
    * for its direct children. Null when the org cannot have child orgs: it is
-   * at `max_depth`, or it is the Default org.
+   * at `max_depth`.
    */
   known_as_values: KnownAsValuesSchema.nullable().optional(),
   /**
    * Only with `fields=parent.known_as_values`. The parent org and its stored
    * "known as" list, which holds this org's choices (see {@link knownAsChoices}).
    * Null when the caller cannot set this org's `known_as`: it does not own the
-   * parent, or the org is the root, the Default org or rejected.
+   * parent, or the org is the root or rejected.
    */
   parent: OrgReadParentSchema.nullable().optional(),
 });

@@ -15,7 +15,8 @@ export interface TreeNode {
   depth: number;
   status: string;
   isRoot: boolean;
-  isDefault: boolean;
+  /** The network admin's home org, which stays directly under the root. */
+  isNetworkAdminOrg: boolean;
 }
 
 /** A tree snapshot indexed by id and by parent. */
@@ -40,23 +41,23 @@ export type TreeRefusal = Extract<
 export const DESCENDANT_LEVEL_CAP = 32;
 
 /**
- * Whether an org counts toward the limits: pending or active, not the Default org.
+ * Whether an org counts toward the limits: pending or active.
  *
  * @param n - The org.
  * @returns True when it counts.
  */
-export function counts(n: Pick<TreeNode, 'status' | 'isDefault'>): boolean {
-  return (n.status === 'pending' || n.status === 'active') && !n.isDefault;
+export function counts(n: Pick<TreeNode, 'status'>): boolean {
+  return n.status === 'pending' || n.status === 'active';
 }
 
 /**
- * Whether an org may take a child: the root, or an active org that is not the Default org.
+ * Whether an org may take a child: the root, or an active org.
  *
  * @param n - The org.
  * @returns True when it may be a parent.
  */
 export function canParent(n: TreeNode): boolean {
-  return n.isRoot || (n.status === 'active' && !n.isDefault);
+  return n.isRoot || n.status === 'active';
 }
 
 /**
@@ -147,7 +148,7 @@ export function moveRefusal(
 ): TreeRefusal | null {
   const org = tree.byId.get(id);
   if (!org) return 'NOT_FOUND';
-  if (org.isRoot || !counts(org)) return 'NOT_MOVABLE';
+  if (org.isRoot || org.isNetworkAdminOrg || !counts(org)) return 'NOT_MOVABLE';
   if (org.parentId === parentId) return null;
   const parent = tree.byId.get(parentId);
   if (!parent || !canParent(parent)) return 'INVALID_PARENT';

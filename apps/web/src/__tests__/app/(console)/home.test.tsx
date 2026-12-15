@@ -61,7 +61,7 @@ const row = (id: string, name: string, over: Partial<Row> = {}): Row => ({
   name,
   org_type: 'aggregator',
   status: 'active',
-  is_default: false,
+  is_network_admin_org: false,
   url: null,
   locations: [],
   legal_name: null,
@@ -85,7 +85,7 @@ const meOrg = (id: string, name: string, over: Partial<MeOrg> = {}): MeOrg => ({
   slug: id,
   org_type: 'aggregator',
   role: 'owner',
-  is_default: false,
+  is_network_admin_org: false,
   capabilities: ['org.manage'],
   ...over,
 });
@@ -246,13 +246,9 @@ describe('console home — network admin', () => {
   it('sends the network admin to the organisations page', async () => {
     vi.mocked(getConsoleActor).mockResolvedValue({
       ok: true,
-      me: me(
-        [
-          meOrg('root', 'Blue Dots', { org_type: 'network_facilitator' }),
-          meOrg('def', 'Default', { is_default: true }),
-        ],
-        { is_network_admin: true },
-      ),
+      me: me([meOrg('root', 'Blue Dots', { org_type: 'network_facilitator' })], {
+        is_network_admin: true,
+      }),
     });
     await expect(ConsoleHomePage()).rejects.toThrow('redirect:/console/orgs');
     expect(consoleRead).not.toHaveBeenCalled();

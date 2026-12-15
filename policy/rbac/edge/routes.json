@@ -419,6 +419,13 @@
     },
     {
       "method": "POST",
+      "path": "/v1/org/home/setup",
+      "access": {
+        "capability": "network.administer"
+      }
+    },
+    {
+      "method": "POST",
       "path": "/v1/org/invite",
       "access": {
         "capability": "orgs.onboard"

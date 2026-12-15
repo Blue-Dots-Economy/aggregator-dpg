@@ -31,7 +31,7 @@ function valueOf<T>(r: OrgStoreResult<T>): T {
   return r.value;
 }
 
-/** Every pending and active aggregator org, the Default org included, read page by page. */
+/** Every pending and active aggregator org, read page by page. */
 async function countedOrgs(store: OrganisationStoreBase): Promise<Organisation[]> {
   const rows: Organisation[] = [];
   for (const status of ['pending', 'active'] as const) {
@@ -53,7 +53,7 @@ async function countedOrgs(store: OrganisationStoreBase): Promise<Organisation[]
  * Kinds: orgs deeper than `max_depth`; orgs (the root included) with more
  * children than `max_children`; more orgs than `max_total_orgs`; orgs whose
  * `known_as` key is neither in the parent's list nor `aggregator`. Counts
- * pending and active orgs only, the Default org excluded. A total over the
+ * pending and active orgs only. A total over the
  * limit, and a failure of the check, are logged as errors; a failure ends the
  * check and never throws. Also warns when `cfg` has a `known_as` block.
  *
@@ -79,7 +79,7 @@ export async function warnOrgTreeOverLimits(
     });
   }
   try {
-    const orgs = (await countedOrgs(store)).filter((o) => !o.isDefault);
+    const orgs = await countedOrgs(store);
 
     const deep = orgs.filter((o) => o.depth > max_depth).length;
     if (deep > 0) warn('depth', { org_count: deep, max_depth });

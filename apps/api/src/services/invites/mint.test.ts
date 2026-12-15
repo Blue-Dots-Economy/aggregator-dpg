@@ -178,17 +178,16 @@ describe('mintInviteBatch', () => {
     expect(s.sent).toBe(1);
   });
 
-  it('the Default org owner is treated as another account', async () => {
+  it("another org's owner is treated as another account", async () => {
     orgStore.seed([
       buildOrganisation({
-        id: 'def',
-        slug: 'default',
-        ownerEmail: 'defowner@x.org',
-        isDefault: true,
+        id: 'other',
+        slug: 'other-org',
+        ownerEmail: 'otherowner@x.org',
         status: 'active',
       }),
     ]);
-    const s = await run([{ email: 'defowner@x.org' }]);
+    const s = await run([{ email: 'otherowner@x.org' }]);
     expect(s.sent).toBe(1);
   });
 

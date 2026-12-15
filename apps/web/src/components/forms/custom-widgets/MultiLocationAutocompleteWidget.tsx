@@ -16,13 +16,14 @@ import { useTranslations } from 'next-intl';
 import { X } from 'lucide-react';
 import { Input } from '../../ui/Input';
 import { cn } from '../../../lib/cn';
-import { getGeoProvider } from '../../../lib/geo/provider';
-import { useFormRuntimeConfig } from '../../../lib/FormRuntimeConfigProvider';
+import { useGeoProvider } from './use-geo-provider';
 import { useSuggestionKeyboard } from './use-suggestion-keyboard';
 import { geoSuggestionKey } from './geo-suggestion-key';
 import { withStableKeys } from '@/lib/list-keys';
 import type { GeoSuggestion } from '../../../lib/geo/types';
 import { errorAria } from '../error-aria';
+import { MapplsAttribution } from './MapplsAttribution';
+import { shouldDropUp } from './drop-up';
 
 export interface ResolvedCoord {
   lat: number;
@@ -82,6 +83,8 @@ interface RowComboboxProps {
   onChoose: (suggestion: GeoSuggestion) => void;
   /** The field's `aria-invalid` / `aria-describedby`, when it has errors. */
   errorProps: ReturnType<typeof errorAria>;
+  /** Show the Mappls attribution under the suggestions. */
+  mappls: boolean;
 }
 
 /**
@@ -101,6 +104,7 @@ function RowCombobox({
   onBlurClose,
   onChoose,
   errorProps,
+  mappls,
 }: Readonly<RowComboboxProps>) {
   const { activeIndex, setActiveIndex, optionId, activeDescendantId, listboxId, onKeyDown } =
     useSuggestionKeyboard({
@@ -114,9 +118,15 @@ function RowCombobox({
       },
       idPrefix: id,
     });
+  const wrapperRef = React.useRef<HTMLDivElement>(null);
+  const showList = open && suggestions.length > 0;
+  const [dropUp, setDropUp] = React.useState(false);
+  React.useLayoutEffect(() => {
+    if (showList) setDropUp(shouldDropUp(wrapperRef.current));
+  }, [showList]);
 
   return (
-    <div className="relative flex-1">
+    <div ref={wrapperRef} className="relative flex-1">
       <Input
         id={id}
         value={value}
@@ -134,35 +144,39 @@ function RowCombobox({
         onFocus={() => onOpenChange(suggestions.length > 0)}
         onBlur={onBlurClose}
       />
-      {open && suggestions.length > 0 && (
-        <ul
-          id={listboxId}
-          role="listbox"
-          className="absolute z-50 mt-1 max-h-[280px] w-full overflow-y-auto rounded-[10px] border border-(--bd-border) bg-(--bd-card) p-1 shadow-lg"
+      {showList && (
+        <div
+          className={cn(
+            'absolute z-50 w-full rounded-[10px] border border-(--bd-border) bg-(--bd-card) shadow-lg',
+            dropUp ? 'bottom-full mb-1' : 'top-full mt-1',
+          )}
         >
-          {withStableKeys(suggestions, geoSuggestionKey).map(({ item: s, key }, si) => (
-            <li
-              key={key}
-              id={optionId(si)}
-              role="option"
-              aria-selected={si === activeIndex}
-              className={cn(
-                'cursor-pointer rounded-[8px] px-2 py-2 text-[14px] transition-colors',
-                si === activeIndex
-                  ? 'bg-(--bd-primary-50) text-(--bd-primary-600)'
-                  : 'hover:bg-(--bd-primary-50)',
-              )}
-              // onMouseDown runs before the input's blur; preventDefault keeps focus.
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onChoose(s);
-              }}
-              onMouseEnter={() => setActiveIndex(si)}
-            >
-              {s.label}
-            </li>
-          ))}
-        </ul>
+          <ul id={listboxId} role="listbox" className="max-h-[280px] overflow-y-auto p-1">
+            {withStableKeys(suggestions, geoSuggestionKey).map(({ item: s, key }, si) => (
+              <li
+                key={key}
+                id={optionId(si)}
+                role="option"
+                aria-selected={si === activeIndex}
+                className={cn(
+                  'cursor-pointer rounded-[8px] px-2 py-2 text-[14px] transition-colors',
+                  si === activeIndex
+                    ? 'bg-(--bd-primary-50) text-(--bd-primary-600)'
+                    : 'hover:bg-(--bd-primary-50)',
+                )}
+                // onMouseDown runs before the input's blur; preventDefault keeps focus.
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onChoose(s);
+                }}
+                onMouseEnter={() => setActiveIndex(si)}
+              >
+                {s.label}
+              </li>
+            ))}
+          </ul>
+          {mappls && <MapplsAttribution />}
+        </div>
       )}
     </div>
   );
@@ -202,17 +216,13 @@ export function MultiLocationAutocompleteWidget({
     rows.map(() => ({ suggestions: [], open: false })),
   );
   const refsArray = React.useRef<RowRefs[]>([]);
+  // Latest rows, so a point that arrives after a pick lands on the current state.
+  const rowsRef = React.useRef(rows);
+  React.useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
 
-  const config = useFormRuntimeConfig();
-  const provider = React.useMemo(
-    () =>
-      getGeoProvider({
-        ...(config.googleMapsApiKey ? { googleMapsApiKey: config.googleMapsApiKey } : {}),
-        ...(config.photonUrl ? { photonUrl: config.photonUrl } : {}),
-        ...(config.geoCountry ? { country: config.geoCountry } : {}),
-      }),
-    [config.googleMapsApiKey, config.photonUrl, config.geoCountry],
-  );
+  const { provider, mappls } = useGeoProvider();
 
   function ensureRefs(count: number) {
     while (refsArray.current.length < count) {
@@ -331,11 +341,23 @@ export function MultiLocationAutocompleteWidget({
       window.clearTimeout(ref.debounce);
       ref.abort?.abort();
     }
-    updateRow(index, {
-      name: suggestion.label,
-      coord: { lat: suggestion.lat, lng: suggestion.lng, label: suggestion.label },
-    });
+    const { lat, lng, label } = suggestion;
+    const hasPoint = lat !== undefined && lng !== undefined;
+    updateRow(index, { name: label, coord: hasPoint ? { lat, lng, label } : null });
     updateSearch(index, { suggestions: [], open: false });
+    if (hasPoint || !isPrimary) return;
+    const rowId = rows[index]?.id;
+    void provider.resolve?.(suggestion).then((point) => {
+      if (!point) return;
+      // Skip if the row was removed or edited while the point was on its way.
+      const current = rowsRef.current;
+      const at = current.findIndex((r) => r.id === rowId);
+      if (at < 0 || current[at]?.name !== label) return;
+      const next = current.map((r, i) => (i === at ? { ...r, coord: { ...point, label } } : r));
+      rowsRef.current = next;
+      setRows(next);
+      emitChanges(next);
+    });
   }
 
   function addRow() {
@@ -392,6 +414,7 @@ export function MultiLocationAutocompleteWidget({
                 }
               }}
               onChoose={(suggestion) => choose(index, suggestion)}
+              mappls={mappls}
             />
             <button
               type="button"

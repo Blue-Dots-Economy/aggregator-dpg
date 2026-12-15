@@ -36,7 +36,6 @@ describe('networkRootOrgId / isNetworkAdmin', () => {
           id: NETWORK_ROOT_ORG_ID,
           orgType: 'network_facilitator',
           relation: 'member',
-          isDefault: false,
         },
       ],
     });

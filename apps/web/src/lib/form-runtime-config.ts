@@ -14,6 +14,7 @@
  */
 
 import { readPhoneCountries } from '@aggregator-dpg/shared-primitives/phone';
+import { parseMapProvider } from './geo/geo-search-settings';
 
 /**
  * Values the form widgets need at runtime.
@@ -22,6 +23,20 @@ import { readPhoneCountries } from '@aggregator-dpg/shared-primitives/phone';
  * geocoder.
  */
 export interface FormRuntimeConfig {
+  /**
+   * `mappls` when `MAP_PROVIDER=mappls`: suggestions and a pick's point come
+   * from the Mappls search plugin (`search`, `getPinDetails`).
+   */
+  geoSearch?: 'mappls';
+  /**
+   * Mappls browser key (`MAPPLS_WEB_KEY`); public by design, so domain-restrict it.
+   */
+  mapplsWebKey?: string;
+  /**
+   * Deadline in ms for loading the Mappls search plugin plus one search or pin lookup, from
+   * `MAPPLS_SEARCH_TIMEOUT_MS`; set only on a Mappls deployment. Absent means 8000.
+   */
+  mapplsSearchTimeoutMs?: number;
   /**
    * Google Maps JS API browser key. Absent means Photon is used. Restrict it
    * by HTTP referrer in the Google console.
@@ -56,6 +71,13 @@ export interface FormRuntimeConfig {
 /** Region used when `COLLEGE_DATASET` is unset. Must match the Helm chart default. */
 export const DEFAULT_COLLEGE_DATASET = 'ka';
 
+let warnedNoMapplsWebKey = false;
+
+/** Test-only: re-arms the one-time missing `MAPPLS_WEB_KEY` warning. */
+export function _resetFormRuntimeConfigWarnings(): void {
+  warnedNoMapplsWebKey = false;
+}
+
 /**
  * Trims an environment value and treats blank as absent.
  *
@@ -81,6 +103,49 @@ function countryCode(raw: string | undefined): string | undefined {
 }
 
 /**
+ * `PHONE_COUNTRIES`, or `undefined` when unset or invalid (logged; the portal falls back to India).
+ *
+ * @returns The configured list, unchanged, when it parses.
+ */
+function readPhoneCountriesSetting(): string | undefined {
+  const configured = cleaned(process.env.PHONE_COUNTRIES);
+  const phoneCheck = readPhoneCountries(configured);
+  if (!phoneCheck.ok) {
+    // The api and worker refuse to start on this; the portal falls back to India.
+    console.error('[formRuntimeConfig] PHONE_COUNTRIES ignored:', phoneCheck.error.message);
+  }
+  return phoneCheck.ok ? configured : undefined;
+}
+
+/**
+ * The Mappls browser settings, read only on a Mappls deployment; invalid values are logged.
+ *
+ * @param mapProvider - The deployment's map provider.
+ * @returns The web key and plugin search timeout, each when set and valid.
+ */
+function readMapplsSettings(mapProvider: ReturnType<typeof parseMapProvider>): {
+  mapplsWebKey?: string;
+  mapplsSearchTimeoutMs?: number;
+} {
+  if (mapProvider !== 'mappls') return {};
+  const mapplsWebKey = cleaned(process.env.MAPPLS_WEB_KEY);
+  if (!mapplsWebKey && !warnedNoMapplsWebKey) {
+    warnedNoMapplsWebKey = true;
+    console.warn('[formRuntimeConfig] MAP_PROVIDER=mappls but MAPPLS_WEB_KEY is not set');
+  }
+  const rawSearchTimeout = cleaned(process.env.MAPPLS_SEARCH_TIMEOUT_MS);
+  const searchTimeout = Number(rawSearchTimeout);
+  const validTimeout = Number.isInteger(searchTimeout) && searchTimeout > 0;
+  if (rawSearchTimeout && !validTimeout) {
+    console.error('[formRuntimeConfig] MAPPLS_SEARCH_TIMEOUT_MS ignored: not a positive integer');
+  }
+  return {
+    ...(mapplsWebKey ? { mapplsWebKey } : {}),
+    ...(validTimeout ? { mapplsSearchTimeoutMs: searchTimeout } : {}),
+  };
+}
+
+/**
  * Resolves the form widgets' runtime configuration from the environment.
  *
  * Server-only. Publish the result through {@link FormRuntimeConfigProvider}.
@@ -88,18 +153,23 @@ function countryCode(raw: string | undefined): string | undefined {
  * @returns The resolved configuration, with `collegeDataset` always populated.
  */
 export function getFormRuntimeConfig(): FormRuntimeConfig {
-  const googleMapsApiKey = cleaned(process.env.GOOGLE_MAPS_API_KEY);
+  const mapProvider = parseMapProvider(process.env.MAP_PROVIDER);
+  if (cleaned(process.env.MAP_PROVIDER) && !mapProvider) {
+    console.error('[formRuntimeConfig] MAP_PROVIDER ignored: not leaflet, google-maps or mappls');
+  }
+  const googleMapsApiKey =
+    mapProvider === 'mappls' || mapProvider === 'leaflet'
+      ? undefined
+      : cleaned(process.env.GOOGLE_MAPS_API_KEY);
   const photonUrl = cleaned(process.env.PHOTON_URL);
   const geoCountry = countryCode(process.env.GEO_COUNTRY);
   const referenceBaseUrl = cleaned(process.env.REFERENCE_BASE_URL);
-  const configured = cleaned(process.env.PHONE_COUNTRIES);
-  const phoneCheck = readPhoneCountries(configured);
-  if (!phoneCheck.ok) {
-    // The api and worker refuse to start on this; the portal falls back to India.
-    console.error('[formRuntimeConfig] PHONE_COUNTRIES ignored:', phoneCheck.error.message);
-  }
-  const phoneCountries = phoneCheck.ok ? configured : undefined;
+  const phoneCountries = readPhoneCountriesSetting();
+  const { mapplsWebKey, mapplsSearchTimeoutMs } = readMapplsSettings(mapProvider);
   return {
+    ...(mapProvider === 'mappls' ? { geoSearch: 'mappls' as const } : {}),
+    ...(mapplsWebKey ? { mapplsWebKey } : {}),
+    ...(mapplsSearchTimeoutMs ? { mapplsSearchTimeoutMs } : {}),
     ...(googleMapsApiKey ? { googleMapsApiKey } : {}),
     ...(photonUrl ? { photonUrl } : {}),
     ...(geoCountry ? { geoCountry } : {}),

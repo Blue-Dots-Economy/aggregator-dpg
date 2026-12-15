@@ -7,8 +7,12 @@
  * empty reference base URL — a broken autocomplete instead of the intended
  * graceful fallback to a plain text input.
  */
-import { describe, it, expect, afterEach } from 'vitest';
-import { getFormRuntimeConfig, DEFAULT_COLLEGE_DATASET } from '@/lib/form-runtime-config';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import {
+  getFormRuntimeConfig,
+  DEFAULT_COLLEGE_DATASET,
+  _resetFormRuntimeConfigWarnings,
+} from '@/lib/form-runtime-config';
 
 const KEYS = [
   'GOOGLE_MAPS_API_KEY',
@@ -17,6 +21,9 @@ const KEYS = [
   'REFERENCE_BASE_URL',
   'GEO_COUNTRY',
   'PHONE_COUNTRIES',
+  'MAP_PROVIDER',
+  'MAPPLS_WEB_KEY',
+  'MAPPLS_SEARCH_TIMEOUT_MS',
 ] as const;
 
 afterEach(() => {
@@ -106,5 +113,67 @@ describe('getFormRuntimeConfig', () => {
   it('always populates collegeDataset, so callers never build a "colleges-undefined" id', () => {
     expect(typeof getFormRuntimeConfig().collegeDataset).toBe('string');
     expect(getFormRuntimeConfig().collegeDataset.length).toBeGreaterThan(0);
+  });
+
+  it('selects Mappls search with its web key and hides the Google key on MAP_PROVIDER=mappls (#1232)', () => {
+    process.env.MAP_PROVIDER = 'mappls';
+    process.env.MAPPLS_WEB_KEY = ' web-key ';
+    process.env.GOOGLE_MAPS_API_KEY = 'maps-key-123';
+
+    const config = getFormRuntimeConfig();
+
+    expect(config).toMatchObject({ geoSearch: 'mappls', mapplsWebKey: 'web-key' });
+    expect(config).not.toHaveProperty('googleMapsApiKey');
+  });
+
+  it('publishes MAPPLS_SEARCH_TIMEOUT_MS on Mappls only, and ignores a bad value', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.env.MAPPLS_SEARCH_TIMEOUT_MS = ' 12000 ';
+    expect(getFormRuntimeConfig()).not.toHaveProperty('mapplsSearchTimeoutMs');
+    process.env.MAP_PROVIDER = 'mappls';
+    expect(getFormRuntimeConfig().mapplsSearchTimeoutMs).toBe(12000);
+    process.env.MAPPLS_SEARCH_TIMEOUT_MS = 'soon';
+    expect(getFormRuntimeConfig()).not.toHaveProperty('mapplsSearchTimeoutMs');
+    expect(error).toHaveBeenCalledWith(
+      '[formRuntimeConfig] MAPPLS_SEARCH_TIMEOUT_MS ignored: not a positive integer',
+    );
+    error.mockRestore();
+  });
+
+  it('does not publish the Mappls web key off Mappls', () => {
+    process.env.MAPPLS_WEB_KEY = 'web-key';
+    expect(getFormRuntimeConfig()).not.toHaveProperty('mapplsWebKey');
+  });
+
+  it('uses Photon on MAP_PROVIDER=leaflet and Google on google-maps', () => {
+    process.env.GOOGLE_MAPS_API_KEY = 'maps-key-123';
+    process.env.MAP_PROVIDER = 'leaflet';
+    expect(getFormRuntimeConfig()).not.toHaveProperty('googleMapsApiKey');
+    process.env.MAP_PROVIDER = 'google-maps';
+    expect(getFormRuntimeConfig().googleMapsApiKey).toBe('maps-key-123');
+  });
+
+  it("keeps today's rule for an unknown MAP_PROVIDER, and says so", () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.env.MAP_PROVIDER = 'bing';
+    process.env.GOOGLE_MAPS_API_KEY = 'maps-key-123';
+
+    expect(getFormRuntimeConfig()).toMatchObject({ googleMapsApiKey: 'maps-key-123' });
+    expect(getFormRuntimeConfig()).not.toHaveProperty('geoSearch');
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('warns once on the server when MAP_PROVIDER=mappls has no MAPPLS_WEB_KEY', () => {
+    _resetFormRuntimeConfigWarnings();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env.MAP_PROVIDER = 'mappls';
+    process.env.MAPPLS_WEB_KEY = ' ';
+
+    expect(getFormRuntimeConfig()).not.toHaveProperty('mapplsWebKey');
+    getFormRuntimeConfig();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });

@@ -1,10 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
+import { SessionStoreFake, buildSessionData } from '@/lib/session/testing';
+
+const store = new SessionStoreFake({ ttlSec: 60 });
+vi.mock('@/lib/session', () => ({ getSessionStore: () => store }));
 vi.mock('@/lib/upstream-client', () => ({ callApi: vi.fn() }));
 
-import { isUuid, consoleMutation, invalidIdResponse } from '@/lib/console-proxy';
+import {
+  isUuid,
+  consoleMutation,
+  consoleMutationRefreshingActor,
+  invalidIdResponse,
+} from '@/lib/console-proxy';
 import { callApi } from '@/lib/upstream-client';
+import { SESSION_COOKIE } from '@/lib/cookies';
 
 const UUID = '11111111-2222-3333-4444-555555555555';
 
@@ -119,5 +129,57 @@ describe('consoleMutation', () => {
       service: 'user',
     });
     expect(res.status).toBe(503);
+  });
+});
+
+describe('consoleMutationRefreshingActor', () => {
+  const SID = 'sess-refresh';
+  const me = {
+    kind: 'admin' as const,
+    user: { id: 'u-1', contact: { name: null, email: 'o@example.com', phone: null } },
+    orgs: [],
+    is_network_admin: false,
+  };
+  const send = () =>
+    consoleMutationRefreshingActor(req({ headers: { cookie: `${SESSION_COOKIE}=${SID}` } }), {
+      method: 'POST',
+      path: '/v1/user/self/add',
+      service: 'console',
+    });
+  const cached = async () => {
+    const session = await store.get(SID);
+    return session.ok ? session.value.consoleActor : undefined;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store.seed([{ sid: SID, data: buildSessionData({ consoleActor: { me, at: Date.now() } }) }]);
+  });
+
+  it('drops the cached actor on success', async () => {
+    vi.mocked(callApi).mockResolvedValue(json({ id: 'c-1' }, 201));
+    expect((await send()).status).toBe(201);
+    expect(await cached()).toBeUndefined();
+  });
+
+  it('drops the cached actor on a 409', async () => {
+    vi.mocked(callApi).mockResolvedValue(json({ error: { code: 'HOME_ORG_EXISTS' } }, 409));
+    expect((await send()).status).toBe(409);
+    expect(await cached()).toBeUndefined();
+  });
+
+  it('keeps the cached actor on any other refusal', async () => {
+    vi.mocked(callApi).mockResolvedValue(json({ error: { code: 'SCHEMA_VALIDATION' } }, 400));
+    expect((await send()).status).toBe(400);
+    expect(await cached()).toMatchObject({ me });
+  });
+
+  it('keeps the cached actor when the request is refused before the API', async () => {
+    const res = await consoleMutationRefreshingActor(
+      req({ headers: { origin: 'http://evil.test', cookie: `${SESSION_COOKIE}=${SID}` } }),
+      { method: 'POST', path: '/v1/user/self/add', service: 'console' },
+    );
+    expect(res.status).toBe(403);
+    expect(await cached()).toMatchObject({ me });
   });
 });

@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { LAST_WITH_DEFAULT_ORG_IDX, migrationsUpTo } from './migration-folder.js';
 
 const adminUrl = process.env.INTEGRATION_DATABASE_URL;
 const suite = adminUrl ? describe : describe.skip;
@@ -183,6 +184,8 @@ async function seedLedger(
 suite('cleanup (migration 0029) — integration', () => {
   let admin: pg.Client;
   let tmpDir: string;
+  /** Upgrades stop at 0040: 0041 removes the Default org this suite seeds into. */
+  let upToLastWithDefault: string;
   let beforeFolder: string;
   const created: string[] = [];
   const pools: pg.Pool[] = [];
@@ -222,6 +225,7 @@ suite('cleanup (migration 0029) — integration', () => {
     ) as { entries: JournalEntry[] } & Record<string, unknown>;
     const before = journal.entries.filter((e) => e.idx <= LAST_BEFORE_IDX);
     tmpDir = await mkdtemp(path.join(os.tmpdir(), 'cleanup-'));
+    upToLastWithDefault = await migrationsUpTo(tmpDir, LAST_WITH_DEFAULT_ORG_IDX);
     beforeFolder = path.join(tmpDir, 'migrations');
     await mkdir(path.join(beforeFolder, 'meta'), { recursive: true });
     for (const e of before) {
@@ -292,7 +296,7 @@ suite('cleanup (migration 0029) — integration', () => {
       versions: [4, 4],
     });
 
-    await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_DIR });
+    await migrate(drizzle(pool), { migrationsFolder: upToLastWithDefault });
   }, TIMEOUT_MS);
 
   afterAll(async () => {
@@ -519,7 +523,7 @@ suite('cleanup (migration 0029) — integration', () => {
       phone: '+919200000010',
       consentValue: false,
     });
-    await expect(migrate(drizzle(p), { migrationsFolder: MIGRATIONS_DIR })).rejects.toThrow();
+    await expect(migrate(drizzle(p), { migrationsFolder: upToLastWithDefault })).rejects.toThrow();
     const t = await one<{ t: string | null }>(
       p,
       `SELECT to_regclass('public.consent_record')::text AS t`,
@@ -527,24 +531,30 @@ suite('cleanup (migration 0029) — integration', () => {
     expect(t.t).toBeNull();
   });
 
-  it('refuses a backfill whose network is unknown, and uses the session GUC when given', async () => {
-    const bare = await dbAtBefore('nonet');
-    await seedCoordinator(bare, 'bare', { email: 'bare@x.test', phone: '+919200000011' });
-    await expect(migrate(drizzle(bare), { migrationsFolder: MIGRATIONS_DIR })).rejects.toThrow();
+  it(
+    'refuses a backfill whose network is unknown, and uses the session GUC when given',
+    async () => {
+      const bare = await dbAtBefore('nonet');
+      await seedCoordinator(bare, 'bare', { email: 'bare@x.test', phone: '+919200000011' });
+      await expect(
+        migrate(drizzle(bare), { migrationsFolder: upToLastWithDefault }),
+      ).rejects.toThrow();
 
-    const withGuc = await dbAtBefore('guc', NETWORK_OPTION);
-    const id = await seedCoordinator(withGuc, 'guc', {
-      email: 'guc@x.test',
-      phone: '+919200000012',
-    });
-    await migrate(drizzle(withGuc), { migrationsFolder: MIGRATIONS_DIR });
-    const r = await one<{ network: string; brand: string; source: string }>(
-      withGuc,
-      `SELECT network, brand, source FROM consent_record WHERE user_id = $1`,
-      [id],
-    );
-    expect(r).toEqual({ network: 'blue_dot', brand: 'up-gzb', source: 'registration-backfill' });
-  });
+      const withGuc = await dbAtBefore('guc', NETWORK_OPTION);
+      const id = await seedCoordinator(withGuc, 'guc', {
+        email: 'guc@x.test',
+        phone: '+919200000012',
+      });
+      await migrate(drizzle(withGuc), { migrationsFolder: upToLastWithDefault });
+      const r = await one<{ network: string; brand: string; source: string }>(
+        withGuc,
+        `SELECT network, brand, source FROM consent_record WHERE user_id = $1`,
+        [id],
+      );
+      expect(r).toEqual({ network: 'blue_dot', brand: 'up-gzb', source: 'registration-backfill' });
+    },
+    TIMEOUT_MS,
+  );
 
   it('refuses TRUNCATE on the ledger', async () => {
     await expect(pool.query('TRUNCATE consent_record')).rejects.toThrow(/append-only/);
@@ -606,7 +616,7 @@ suite('cleanup (migration 0029) — integration', () => {
         acceptedAt: '2026-01-01T00:00:00Z',
       });
     }
-    await migrate(drizzle(p), { migrationsFolder: MIGRATIONS_DIR });
+    await migrate(drizzle(p), { migrationsFolder: upToLastWithDefault });
     const rows = await p.query(
       `SELECT id, invite_id, profile->>'legacy_invite_email' AS legacy FROM users WHERE id = ANY($1)`,
       [[first, second, third]],
@@ -635,7 +645,7 @@ suite('cleanup (migration 0029) — integration', () => {
       subjectId: id,
       acceptedAt: '2026-01-01T00:00:00Z',
     });
-    await migrate(drizzle(p), { migrationsFolder: MIGRATIONS_DIR });
+    await migrate(drizzle(p), { migrationsFolder: upToLastWithDefault });
     const r = await one<{ serves: string[] }>(p, `SELECT serves FROM users WHERE id = $1`, [id]);
     expect(r.serves).toEqual([]);
   });
@@ -647,7 +657,7 @@ suite('cleanup (migration 0029) — integration', () => {
       phone: '+919200000040',
       contactExtra: { alternatePhone: 9876543210 },
     });
-    await expect(migrate(drizzle(p), { migrationsFolder: MIGRATIONS_DIR })).rejects.toThrow();
+    await expect(migrate(drizzle(p), { migrationsFolder: upToLastWithDefault })).rejects.toThrow();
     const t = await one<{ t: string | null }>(
       p,
       `SELECT to_regclass('public.consent_record')::text AS t`,

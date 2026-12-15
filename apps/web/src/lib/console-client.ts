@@ -147,6 +147,8 @@ const CODE_KEYS: Readonly<Record<string, string>> = {
   ORG_NOT_ELIGIBLE: 'errors.org_not_eligible',
   NOT_ORG_OWNER: 'errors.not_org_owner',
   OWNER_PHONE_REQUIRED: 'errors.owner_phone_required',
+  INVALID_PHONE: 'errors.phone_invalid',
+  PHONE_EXISTS: 'errors.phone_exists',
 };
 
 /** Message keys for error codes that name the cause in `fields`, as `[field, value, key]`. */
@@ -155,6 +157,7 @@ const FIELD_KEYS: Readonly<Record<string, ReadonlyArray<readonly [string, string
     ['reason', 'busy', 'errors.busy'],
     ['reason', 'not_movable', 'errors.not_movable'],
     ['reason', 'moved', 'errors.org_moved'],
+    ['reason', 'contact_shared', 'errors.contact_shared'],
   ],
   SCHEMA_VALIDATION: [
     ['parent_id', 'invalid', 'errors.parent_invalid'],

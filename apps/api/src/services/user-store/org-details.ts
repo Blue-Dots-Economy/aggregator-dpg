@@ -53,8 +53,8 @@ export function renderOrgDetails(
 }
 
 /**
- * The coordinator's own address: `users.locations`, else the address a
- * Default-org coordinator kept in `legacy_org_details`. Never the org's.
+ * The coordinator's own address: `users.locations`, else the address kept in
+ * `legacy_org_details`. Never the org's.
  *
  * @param own - `users.locations`.
  * @param legacy - The coordinator's `legacy_org_details`, or `null`.

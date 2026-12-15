@@ -205,6 +205,8 @@ describe('errorKey (console-client)', () => {
     ['ORG_CHILD_LIMIT', 409, 'errors.child_limit'],
     ['ORG_TOTAL_LIMIT', 409, 'errors.total_limit'],
     ['ORG_PARENT_CYCLE', 400, 'errors.parent_cycle'],
+    ['INVALID_PHONE', 400, 'errors.phone_invalid'],
+    ['PHONE_EXISTS', 409, 'errors.phone_exists'],
   ])('maps %s', (code, status, key) => {
     expect(errorKey({ status, error: { code } })).toBe(key);
   });
@@ -218,6 +220,9 @@ describe('errorKey (console-client)', () => {
     expect(
       errorKey({ status: 409, error: { code: 'CONFLICT', fields: { reason: 'moved' } } }),
     ).toBe('errors.org_moved');
+    expect(
+      errorKey({ status: 409, error: { code: 'CONFLICT', fields: { reason: 'contact_shared' } } }),
+    ).toBe('errors.contact_shared');
     expect(errorKey({ status: 409, error: { code: 'CONFLICT' } })).toBe('errors.generic');
   });
   it('maps an invalid parent or known-as field', () => {

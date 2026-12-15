@@ -12,7 +12,7 @@
  */
 
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { withRoleDisplayNames } from '@/lib/role-display';
 import { getTranslations } from 'next-intl/server';
 import type { OrgSearchResponse } from '@aggregator-dpg/shared-primitives/user-org';
@@ -21,7 +21,13 @@ type UserSearchOrg = OrgSearchResponse['orgs'][number];
 import { consoleRead, consoleReadOptional } from '@/lib/console-api.server';
 import { getConsoleActor, type ConsoleActorResult } from '@/lib/console-actor';
 import { isKnownAsEnabled } from '@/lib/known-as-flag';
-import { canInvite, canViewCoordinators, selfAddOrgs } from '@/lib/capabilities';
+import {
+  canInvite,
+  canViewCoordinators,
+  needsHomeOrgSetup,
+  networkAdminOrgId,
+  selfAddOrgs,
+} from '@/lib/capabilities';
 import { AddMyselfButton } from '@/components/console/SelfAddDialog';
 import { ownerSelfAddMode } from '@/lib/features.server';
 import { loadConsentContent } from '@/app/(public)/register/register-server';
@@ -121,14 +127,48 @@ function filterChips(
 }
 
 /**
+ * Checks the viewer may use the page and returns the network admin's team org,
+ * the only org its list shows. A network admin without a team goes to setup;
+ * a viewer who cannot see coordinators gets a missing page.
+ *
+ * @param viewer - The viewer, from `read/me`; when it could not be read, nothing is checked here.
+ * @returns The team org id for the network admin; `null` for an owner.
+ */
+function teamOrgOf(viewer: ConsoleActorResult): string | null {
+  if (!viewer.ok) return null;
+  if (needsHomeOrgSetup(viewer.me)) redirect('/console/team/setup');
+  if (!canViewCoordinators(viewer.me)) notFound();
+  return viewer.me.is_network_admin ? networkAdminOrgId(viewer.me) : null;
+}
+
+/**
+ * The org filter: the one in the URL for an owner, ignored for the network
+ * admin, whose list and counts always use its team org.
+ *
+ * @param teamOrgId - The network admin's team org, or `null`.
+ * @param requested - The URL's `org_id`, if any.
+ * @returns `orgId` for the filter controls and `searchOrgId` for the search and counts.
+ */
+function orgScope(
+  teamOrgId: string | null,
+  requested: string | undefined,
+): { orgId: string | undefined; searchOrgId: string | undefined } {
+  if (teamOrgId) return { orgId: undefined, searchOrgId: teamOrgId };
+  const orgId = requested && UUID_RE.test(requested) ? requested : undefined;
+  return { orgId, searchOrgId: orgId };
+}
+
+/**
  * The orgs the viewer owns, what it may do on the page, and which row is theirs.
  *
  * @param actor - The viewer, from `read/me`; nothing is offered when it could not be read.
  * @param offerSelfAdd - Whether to offer "Add myself": the deployment allows it and the network has domains to serve.
+ * @param teamOrgId - The network admin's team org, the only org it lists; `null` for an owner.
  */
 function viewerOf(
   actor: ConsoleActorResult,
   offerSelfAdd: boolean,
+  teamOrgId: string | null,
 ): {
   ownedIds: ReadonlySet<string>;
   showInvite: boolean;
@@ -139,7 +179,7 @@ function viewerOf(
     return { ownedIds: new Set(), showInvite: false, addSelfOrgs: [], ownAccountId: null };
   }
   return {
-    ownedIds: new Set(actor.me.orgs.map((o) => o.id)),
+    ownedIds: new Set(teamOrgId ? [teamOrgId] : actor.me.orgs.map((o) => o.id)),
     // Same gate the sidebar link used to apply, now checked here instead.
     showInvite: canInvite(actor.me),
     addSelfOrgs: offerSelfAdd ? selfAddOrgs(actor.me) : [],
@@ -153,12 +193,10 @@ export default async function ConsoleCoordinatorsPage({
   searchParams: Promise<{ status?: string; org_id?: string; serves?: string; cursor?: string }>;
 }>) {
   const t = await getTranslations('console');
-  // The network admin has no users page.
-  const viewer = await getConsoleActor();
-  if (viewer.ok && !canViewCoordinators(viewer.me)) notFound();
+  const teamOrgId = teamOrgOf(await getConsoleActor());
   const params = await searchParams;
   const status = STATUSES.find((s) => s === params.status);
-  const orgId = params.org_id && UUID_RE.test(params.org_id) ? params.org_id : undefined;
+  const { orgId, searchOrgId } = orgScope(teamOrgId, params.org_id);
   // The search needs the network's domains to check `serves`; it still runs
   // alongside the organisation and actor reads.
   const searchAfterDomains = async () => {
@@ -167,7 +205,7 @@ export default async function ConsoleCoordinatorsPage({
     const page = await consoleRead('/v1/user/search', UserSearchResponseSchema, {
       filter: {
         ...(status ? { status } : {}),
-        ...(orgId ? { org_id: orgId } : {}),
+        ...(searchOrgId ? { org_id: searchOrgId } : {}),
         ...(serves ? { serves } : {}),
       },
       limit: 50,
@@ -180,14 +218,16 @@ export default async function ConsoleCoordinatorsPage({
     readReachableOrgs(),
     getConsoleActor(),
   ]);
-  const selfAddOn = (await ownerSelfAddMode()) !== 'off';
+  // The network admin's team takes its own account whatever the mode, as the API allows.
+  const selfAddOn = teamOrgId !== null || (await ownerSelfAddMode()) !== 'off';
   const { ownedIds, showInvite, addSelfOrgs, ownAccountId } = viewerOf(
     actor,
     selfAddOn && domains.length > 0,
+    teamOrgId,
   );
   // Users are visible only in the orgs the viewer owns, so filters and counts use those.
   const ownOrgs = orgs.filter((o) => ownedIds.has(o.id));
-  const counts = await countCoordinators(ownOrgs, orgId, serves);
+  const counts = await countCoordinators(ownOrgs, searchOrgId, serves);
   const knownAs = isKnownAsEnabled();
   const orgOptions = orgOptionsInTreeOrder(ownOrgs, knownAs);
   const orgById = new Map(ownOrgs.map((o) => [o.id, o]));
@@ -262,6 +302,7 @@ export default async function ConsoleCoordinatorsPage({
                   orgs={addSelfOrgs}
                   domains={domains}
                   consent={consent?.aggregator ?? null}
+                  askPhone={actor.ok && !actor.me.user.contact.phone}
                 />
               ) : null}
               {showInvite ? (

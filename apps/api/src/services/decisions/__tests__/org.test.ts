@@ -4,7 +4,6 @@ import pino from 'pino';
 import {
   OrganisationStoreFake,
   buildOrganisation,
-  buildDefaultOrg,
   _setOrganisationStore,
 } from '../../organisation-store/index.js';
 import { IdpAdminFake, _setIdpAdmin } from '../../idp-admin/index.js';
@@ -62,11 +61,6 @@ describe('approveOrg', () => {
   });
 
   it('returns not_found for an unknown org', async () => {
-    expect(await approve()).toEqual({ kind: 'not_found' });
-  });
-
-  it('returns not_found for the Default org (never decidable)', async () => {
-    store.seed([buildDefaultOrg({ id: ORG_ID })]);
     expect(await approve()).toEqual({ kind: 'not_found' });
   });
 

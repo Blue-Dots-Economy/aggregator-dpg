@@ -24,7 +24,6 @@ import {
   consentRecord,
   registrationInvites,
 } from '../../db/schema.js';
-import { DEFAULT_ORG_SLUG } from '../organisation-store/interface.js';
 import { coordinatorLocations, renderOrgDetails } from './org-details.js';
 import { servesForCreate, servesOf } from './serves.js';
 import {
@@ -372,6 +371,7 @@ export class PostgresUserStore extends UserStoreBase {
       if (filter.serves) {
         conds.push(sql`${filter.serves} = ANY(${users.serves})`);
       }
+      conds.push(notInactiveIn(filter.hideInactiveIn));
       // Compare at millisecond precision: the cursor is a JS Date, `created_at`
       // has microseconds, and rows inserted in one transaction share an instant.
       const createdMs = sql`date_trunc('milliseconds', ${users.createdAt})`;
@@ -400,7 +400,10 @@ export class PostgresUserStore extends UserStoreBase {
     }
   }
 
-  async countByOrg(orgIds: string[]): Promise<StoreResult<Record<string, OrgCoordinatorCounts>>> {
+  async countByOrg(
+    orgIds: string[],
+    hideInactiveIn?: readonly string[],
+  ): Promise<StoreResult<Record<string, OrgCoordinatorCounts>>> {
     if (orgIds.length === 0) return { ok: true, value: {} };
     try {
       const rows = await getDb()
@@ -410,7 +413,7 @@ export class PostgresUserStore extends UserStoreBase {
           pending: sql<number>`count(*) FILTER (WHERE ${users.status} = 'pending')::int`,
         })
         .from(users)
-        .where(coordinator(inArray(users.orgId, orgIds)))
+        .where(coordinator(inArray(users.orgId, orgIds), notInactiveIn(hideInactiveIn)))
         .groupBy(users.orgId);
       const out: Record<string, OrgCoordinatorCounts> = {};
       for (const id of orgIds) out[id] = { total: 0, pending: 0 };
@@ -646,7 +649,6 @@ function toDomain(row: JoinedRow): Coordinator {
     updatedAt: a.updatedAt,
     signalstackOrgId: a.signalstackOrgId,
     parentOrgId: a.orgId,
-    isDefaultOrg: o?.slug === DEFAULT_ORG_SLUG,
     inviteEmail: row.inviteEmail,
     inviteId: a.inviteId,
     rejectedAt: a.rejectedAt,
@@ -665,4 +667,15 @@ function toDomain(row: JoinedRow): Coordinator {
 function coordinator(...conds: (SQL | undefined)[]): SQL {
   const isCoordinator = eq(users.userType, 'coordinator');
   return and(isCoordinator, ...conds) ?? isCoordinator;
+}
+
+/**
+ * Leaves out inactive accounts in the given orgs.
+ *
+ * @param orgIds - The orgs, or nothing.
+ * @returns The condition, or `undefined` when there are no orgs.
+ */
+function notInactiveIn(orgIds: readonly string[] | undefined): SQL | undefined {
+  if (!orgIds || orgIds.length === 0) return undefined;
+  return sql`NOT (${users.status} = 'inactive' AND ${inArray(users.orgId, [...orgIds])})`;
 }

@@ -43,7 +43,13 @@ import { defaultKnownAsKey, fillKnownAsKeys, knownAsKeyValid } from '../known-as
 import { getDb } from '../../db/client.js';
 import { PG_UNIQUE_VIOLATION, pgErrorCode, pgConstraint } from '../../db/pg-error.js';
 import { logger } from '../../logger.js';
-import { linkContact, type DbExecutor } from '../../db/contact-writes.js';
+import {
+  changeContact,
+  ContactTakenError,
+  linkContact,
+  SharedContactError,
+  type DbExecutor,
+} from '../../db/contact-writes.js';
 import {
   IdentityMismatchError,
   IdentityTakenError,
@@ -53,7 +59,8 @@ import {
 import { IDP_PROVIDER } from '../idp-admin/provider.js';
 import {
   OrganisationStoreBase,
-  DEFAULT_ORG_SLUG,
+  NETWORK_ADMIN_ORG_SLUG,
+  LIVE_HOME_ORG_STATUSES,
   type Organisation,
   type CreateOrgInput,
   type OrgStoreError,
@@ -317,8 +324,7 @@ export class PostgresOrganisationStore extends OrganisationStoreBase {
 
   async findByOwnerEmail(email: string): Promise<OrgStoreResult<Organisation | null>> {
     const e = email.trim().toLowerCase();
-    // An owner may own several orgs, so pick live first, then newest. The
-    // Default org is skipped: the network admin owns it.
+    // An owner may own several orgs, so pick live first, then newest.
     return this.findOne(eq(contact.email, e), true);
   }
 
@@ -370,8 +376,40 @@ export class PostgresOrganisationStore extends OrganisationStoreBase {
     }
   }
 
-  async findDefault(): Promise<OrgStoreResult<Organisation | null>> {
-    return this.findOne(eq(organisations.slug, DEFAULT_ORG_SLUG));
+  async setOwnerPhone(ownerUserId: string, phone: string): Promise<OrgStoreResult<void>> {
+    const fail = (code: 'NOT_FOUND' | 'DUPLICATE_PHONE' | 'CONTACT_SHARED', message: string) => {
+      logger.warn({ operation: 'orgStore.setOwnerPhone', status: 'failure', error: code });
+      return { ok: false as const, error: { code, message } };
+    };
+    try {
+      const found = await getDb().transaction(async (tx) => {
+        const [c] = await tx
+          .select({ id: contact.id, email: contact.email, name: contact.name })
+          .from(users)
+          .innerJoin(contact, eq(contact.id, users.contactId))
+          .where(and(eq(users.id, ownerUserId), eq(users.userType, 'admin')))
+          .for('update');
+        if (!c) return false;
+        await changeContact(tx, c.id, { email: c.email, phone, name: c.name });
+        return true;
+      });
+      if (!found) return fail('NOT_FOUND', ownerUserId);
+      return { ok: true, value: undefined };
+    } catch (e) {
+      if (e instanceof ContactTakenError) return fail('DUPLICATE_PHONE', 'phone taken');
+      if (e instanceof SharedContactError) return fail('CONTACT_SHARED', 'contact shared');
+      if (pgErrorCode(e) === PG_UNIQUE_VIOLATION) return fail('DUPLICATE_PHONE', 'phone taken');
+      return mapDbError('orgStore.setOwnerPhone', e);
+    }
+  }
+
+  async findNetworkAdminOrg(): Promise<OrgStoreResult<Organisation | null>> {
+    return this.findOne(
+      and(
+        eq(organisations.slug, NETWORK_ADMIN_ORG_SLUG),
+        inArray(organisations.status, LIVE_HOME_ORG_STATUSES),
+      )!,
+    );
   }
 
   async findRoot(): Promise<OrgStoreResult<Organisation | null>> {
@@ -433,7 +471,7 @@ export class PostgresOrganisationStore extends OrganisationStoreBase {
           .where(scoped(eq(organisations.id, id)))
           .limit(1);
         if (!org) return null;
-        if (org.slug === DEFAULT_ORG_SLUG || org.status === 'inactive') {
+        if (org.status === 'inactive') {
           throw new TreeRefusalError('NOT_EDITABLE');
         }
         if (org.parentId !== expectedParentId) throw new TreeRefusalError('ORG_MOVED');
@@ -466,14 +504,11 @@ export class PostgresOrganisationStore extends OrganisationStoreBase {
         await lockTree(tx);
         // Matched by id alone, not scoped(): the root has a list too.
         const [org] = await tx
-          .select({ orgType: organisations.orgType, slug: organisations.slug })
+          .select({ id: organisations.id })
           .from(organisations)
           .where(eq(organisations.id, id))
           .limit(1);
         if (!org) return null;
-        if (org.orgType === 'aggregator' && org.slug === DEFAULT_ORG_SLUG) {
-          throw new TreeRefusalError('NOT_EDITABLE');
-        }
         const stored = await listOf(tx, id);
         const filled = fillKnownAsKeys(requested, stored);
         if (!filled.ok) throw new UnknownKnownAsKeyError(filled.error.index);
@@ -490,13 +525,7 @@ export class PostgresOrganisationStore extends OrganisationStoreBase {
           .update(organisations)
           .set({ knownAs: defaultKnownAsKey(values) })
           .where(
-            scoped(
-              and(
-                eq(organisations.parentId, id),
-                ne(organisations.slug, DEFAULT_ORG_SLUG),
-                notInArray(organisations.knownAs, keep),
-              ),
-            ),
+            scoped(and(eq(organisations.parentId, id), notInArray(organisations.knownAs, keep))),
           )
           .returning({ id: organisations.id });
         const [row] = await this.selectJoined(tx).where(eq(organisations.id, id)).limit(1);
@@ -581,10 +610,10 @@ export class PostgresOrganisationStore extends OrganisationStoreBase {
 
   async deleteById(id: string): Promise<OrgStoreResult<void>> {
     try {
-      // Never the root or the Default org: they are not removable here.
+      // Never the root: it is not removable here.
       await getDb()
         .delete(organisations)
-        .where(scoped(and(eq(organisations.id, id), ne(organisations.slug, DEFAULT_ORG_SLUG))));
+        .where(scoped(eq(organisations.id, id)));
       return { ok: true, value: undefined };
     } catch (e) {
       return mapDbError('orgStore.deleteById', e);
@@ -724,7 +753,6 @@ export class PostgresOrganisationStore extends OrganisationStoreBase {
                 eq(organisations.id, id),
                 eq(organisations.status, 'pending'),
                 lt(organisations.updatedAt, cutoff),
-                ne(organisations.slug, DEFAULT_ORG_SLUG),
               ),
             ),
           )
@@ -781,8 +809,8 @@ export class PostgresOrganisationStore extends OrganisationStoreBase {
    * Reads at most one org.
    *
    * @param predicate - The filter.
-   * @param byOwner - When true, match admin owners only, skip the Default org,
-   *   and pick live first, then newest.
+   * @param byOwner - When true, match admin owners only, and pick live first,
+   *   then newest.
    */
   private async findOne(
     predicate: SQL,
@@ -790,11 +818,7 @@ export class PostgresOrganisationStore extends OrganisationStoreBase {
   ): Promise<OrgStoreResult<Organisation | null>> {
     try {
       const q = this.selectJoined().where(
-        scoped(
-          byOwner
-            ? and(predicate, eq(users.userType, 'admin'), ne(organisations.slug, DEFAULT_ORG_SLUG))!
-            : predicate,
-        ),
+        scoped(byOwner ? and(predicate, eq(users.userType, 'admin'))! : predicate),
       );
       const [row] = await (byOwner
         ? q
@@ -822,13 +846,8 @@ type JoinedRow = {
 
 function toDomain(row: JoinedRow): Organisation {
   const { o, c } = row;
-  const isDefault = o.orgType === 'aggregator' && o.slug === DEFAULT_ORG_SLUG;
-  let knownAsName: string | null = null;
-  if (o.orgType !== 'network_facilitator') {
-    knownAsName = isDefault
-      ? SYSTEM_KNOWN_AS.name
-      : (row.parentKnownAsName ?? SYSTEM_KNOWN_AS.name);
-  }
+  const knownAsName =
+    o.orgType === 'network_facilitator' ? null : (row.parentKnownAsName ?? SYSTEM_KNOWN_AS.name);
   return {
     id: o.id,
     slug: o.slug,
@@ -848,7 +867,7 @@ function toDomain(row: JoinedRow): Organisation {
     updatedAt: o.updatedAt,
     updatedBy: o.updatedBy,
     rejectedAt: o.rejectedAt,
-    isDefault,
+    isNetworkAdminOrg: o.orgType === 'aggregator' && o.slug === NETWORK_ADMIN_ORG_SLUG,
     locations: o.locations,
     legalName: o.legalName,
     knownAs: o.knownAs,
@@ -868,7 +887,7 @@ function toDomain(row: JoinedRow): Organisation {
  * @param tx - The write transaction.
  * @param requested - The requested parent id; the root when absent.
  * @returns The parent id and depth.
- * @throws {TreeRefusalError} `INVALID_PARENT` when the requested org is not the root or an active, non-Default aggregator org.
+ * @throws {TreeRefusalError} `INVALID_PARENT` when the requested org is not the root or an active aggregator org.
  */
 async function resolveParent(
   tx: DbExecutor,
@@ -926,7 +945,7 @@ function toNode(row: NodeRow): TreeNode {
     depth: row.depth,
     status: row.status,
     isRoot: row.orgType === 'network_facilitator',
-    isDefault: row.orgType === 'aggregator' && row.slug === DEFAULT_ORG_SLUG,
+    isNetworkAdminOrg: row.orgType === 'aggregator' && row.slug === NETWORK_ADMIN_ORG_SLUG,
   };
 }
 
@@ -998,14 +1017,9 @@ async function loadTree(tx: DbExecutor): Promise<Tree> {
   return buildTree(rows.map(toNode));
 }
 
-/** Aggregator orgs that count toward the limits: pending or active, not the Default org. */
+/** Aggregator orgs that count toward the limits: pending or active. */
 function counted(): SQL {
-  return scoped(
-    and(
-      inArray(organisations.status, ['pending', 'active']),
-      ne(organisations.slug, DEFAULT_ORG_SLUG),
-    ),
-  );
+  return scoped(inArray(organisations.status, ['pending', 'active']));
 }
 
 /**

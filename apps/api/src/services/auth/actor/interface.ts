@@ -21,8 +21,6 @@ export interface ActorOrg {
   id: string;
   orgType: 'network_facilitator' | 'aggregator';
   relation: ActorOrgRelation;
-  /** The fixed Default org (`slug = 'default'`). */
-  isDefault: boolean;
 }
 
 /** The resolved caller. */

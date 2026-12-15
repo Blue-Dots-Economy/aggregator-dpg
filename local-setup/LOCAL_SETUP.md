@@ -281,9 +281,6 @@ An organisation registers first and invites its coordinators:
 
 Once approved, the owner can also sign in at `/login` and lands on the
 organisation console (`/console`), where they invite and approve coordinators.
-A coordinator with no organisation of their own registers at `/register` and
-picks the **Default** organisation; that review mail goes to
-`DEFAULT_ORG_OWNER_EMAIL`, or `ADMIN_EMAILS` when it is unset.
 
 > The realm ships with the `user_id` and `phone_number` protocol mappers
 > and `unmanagedAttributePolicy: ENABLED` already baked in — no manual Keycloak

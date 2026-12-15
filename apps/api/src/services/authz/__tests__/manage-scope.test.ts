@@ -36,8 +36,8 @@ function setup(mode: RbacMode extends 'off' ? never : 'log' | 'enforce', index: 
 function networkAdmin(): Actor {
   return buildAdminActor({
     orgs: [
-      { id: ROOT, orgType: 'network_facilitator', relation: 'owner', isDefault: false },
-      { id: OWNED, orgType: 'aggregator', relation: 'owner', isDefault: true },
+      { id: ROOT, orgType: 'network_facilitator', relation: 'owner' },
+      { id: OWNED, orgType: 'aggregator', relation: 'owner' },
     ],
   });
 }

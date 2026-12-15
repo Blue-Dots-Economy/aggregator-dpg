@@ -87,7 +87,7 @@ describe('user-org wire schemas', () => {
       slug: 'org-a',
       org_type: 'aggregator',
       role: 'owner',
-      is_default: false,
+      is_network_admin_org: false,
     };
     expect(MeOrgSchema.parse(org)).toBeTruthy();
     expect(
@@ -147,7 +147,7 @@ describe('user-org wire schemas', () => {
       name: 'Org A',
       org_type: 'aggregator',
       status: 'active',
-      is_default: false,
+      is_network_admin_org: false,
       url: null,
       locations: [location],
       legal_name: null,
@@ -430,7 +430,7 @@ describe('known_as update response', () => {
     name: 'Org A',
     org_type: 'aggregator',
     status: 'active',
-    is_default: false,
+    is_network_admin_org: false,
     locations: [],
     legal_name: null,
     known_as: 'aggregator',
