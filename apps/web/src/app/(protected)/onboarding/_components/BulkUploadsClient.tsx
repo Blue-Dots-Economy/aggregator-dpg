@@ -22,7 +22,7 @@ export interface BulkUploadsClientProps {
 export function BulkUploadsClient({
   attestation,
   verificationStatement,
-}: BulkUploadsClientProps): JSX.Element {
+}: Readonly<BulkUploadsClientProps>): JSX.Element {
   const t = useTranslations('onboarding');
   return (
     <OnboardingSubpage
