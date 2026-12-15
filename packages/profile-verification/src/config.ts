@@ -7,7 +7,7 @@
  */
 
 import { z } from 'zod';
-import { ConfigError } from '@aggregator-dpg/shared-primitives/errors';
+import { ConfigError, errorMessage, errorType } from '@aggregator-dpg/shared-primitives/errors';
 import { err, ok } from '@aggregator-dpg/shared-primitives/result';
 import type { Result } from '@aggregator-dpg/shared-primitives/result';
 
@@ -67,7 +67,7 @@ export function createCredentialService(
 
 /** The logging a {@link CredentialServiceHolder} needs; a pino logger satisfies it. */
 export interface CredentialServiceLogger {
-  error(fields: Record<string, unknown>): void;
+  error(fields: Record<string, unknown>, message?: string): void;
 }
 
 /** A process-wide credential service, built on first use. */
@@ -75,10 +75,11 @@ export interface CredentialServiceHolder {
   /**
    * Checks the settings at boot and keeps the service they build.
    *
-   * @param verificationOn - Whether any domain has verification enabled; `false` when unknown.
+   * @param readVerificationOn - Reads the network config and says whether any domain has verification on.
+   * @throws The read error, after logging it, when the network config cannot be read.
    * @throws ConfigError when the settings are incomplete, or missing while verification is on.
    */
-  assertConfig(verificationOn: boolean): void;
+  assertConfig(readVerificationOn: () => Promise<boolean>): Promise<void>;
   /** Returns the service, or `null` when none is configured or the settings are incomplete. */
   get(): CredentialServiceVerificationBase | null;
   /** Test helper; injects a fake, `null` to disable, or `undefined` to build from the settings again. */
@@ -96,7 +97,22 @@ export function createCredentialServiceHolder(
 ): CredentialServiceHolder {
   let service: CredentialServiceVerificationBase | null | undefined;
   return {
-    assertConfig(verificationOn) {
+    async assertConfig(readVerificationOn) {
+      let verificationOn: boolean;
+      try {
+        verificationOn = await readVerificationOn();
+      } catch (cause) {
+        logger.error(
+          {
+            operation: 'credentialService.bootCheck',
+            status: 'failure',
+            error: errorMessage(cause),
+            error_type: errorType(cause),
+          },
+          'network config unreadable at boot; refusing to start',
+        );
+        throw cause;
+      }
       const built = createCredentialService(config, verificationOn);
       if (!built.success) throw built.error;
       service ??= built.value;

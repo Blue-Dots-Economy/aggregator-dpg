@@ -78,16 +78,35 @@ describe('createCredentialServiceHolder', () => {
     );
   });
 
-  it('refuses to boot with verification on and no service configured', () => {
+  it('refuses to boot with verification on and no service configured', async () => {
     const holder = createCredentialServiceHolder(parse({}), { error: vi.fn() });
-    expect(() => holder.assertConfig(true)).toThrow(/required when verification is on/);
-    expect(() => holder.assertConfig(false)).not.toThrow();
+    await expect(holder.assertConfig(async () => true)).rejects.toThrow(
+      /required when verification is on/,
+    );
+    await expect(holder.assertConfig(async () => false)).resolves.toBeUndefined();
   });
 
-  it('keeps the service the boot check built', () => {
+  it('keeps the service the boot check built', async () => {
     const holder = createCredentialServiceHolder(configured(), { error: vi.fn() });
-    holder.assertConfig(true);
+    await holder.assertConfig(async () => true);
     expect(holder.get()).toBeInstanceOf(SunbirdRcCredentialService);
+  });
+
+  it('logs and refuses to boot when the network config cannot be read', async () => {
+    const error = vi.fn();
+    const holder = createCredentialServiceHolder(configured(), { error });
+    const failure = new Error('config.json unreachable');
+
+    await expect(holder.assertConfig(() => Promise.reject(failure))).rejects.toBe(failure);
+    expect(error).toHaveBeenCalledWith(
+      {
+        operation: 'credentialService.bootCheck',
+        status: 'failure',
+        error: 'config.json unreachable',
+        error_type: 'Error',
+      },
+      'network config unreadable at boot; refusing to start',
+    );
   });
 
   it('takes an injected service, and builds again after a reset', () => {
