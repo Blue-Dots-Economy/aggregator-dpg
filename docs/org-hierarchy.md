@@ -93,6 +93,8 @@ Migration 0028 created a fixed Default org (`slug = 'default'`) for coordinators
    WHERE d.slug = 'default' AND d.org_type = 'aggregator' AND r.org_type = 'network_facilitator';
   ```
 
+  `1`: the network admin owns it, nothing to do. `0`: someone else owns it; handle their Keycloak access after deploying. No row: the Default org is already gone (0041 has run on this instance), so there is nothing to check.
+
 - **Deploy the API and web images together.** The web before this release requires `is_default` in the org responses, which the API no longer sends, so console pages can fail while old web pods are still running. This clears when the web rollout finishes; do not leave the web paused or rolled back on the old tag.
 - 0041 keeps the org's Keycloak group id in `iam_audit` (`default_org_removed`). The API deletes that group at its next boot and records `default_org_group_removed`.
 - A fresh install still gets the Default org from 0028 and loses it in 0041, in the same migration run.
