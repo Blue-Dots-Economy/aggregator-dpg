@@ -51,7 +51,6 @@ describe('approveCoordinator on a shared login', () => {
         serves: ['seeker'],
         type: 'seeker',
         parentOrgId: ORG,
-        isDefaultOrg: false,
       }),
     ]);
     const orgs = new OrganisationStoreFake();

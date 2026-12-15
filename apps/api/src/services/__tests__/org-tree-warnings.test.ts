@@ -1,10 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { OrganisationConfig } from '@aggregator-dpg/network-config/interface';
-import {
-  OrganisationStoreFake,
-  buildDefaultOrg,
-  buildOrganisation,
-} from '../organisation-store/index.js';
+import { OrganisationStoreFake, buildOrganisation } from '../organisation-store/index.js';
 import { warnOrgTreeOverLimits } from '../org-tree-warnings.js';
 
 const ROOT = 'root';
@@ -29,7 +25,6 @@ function seeded(): OrganisationStoreFake {
   );
   store.seedKnownAsValues(ROOT, [{ key: 'state', name: 'State' }]);
   store.seed([
-    buildDefaultOrg({ parentId: ROOT }),
     buildOrganisation({ id: 'a', slug: 'a', status: 'active', parentId: ROOT, knownAs: 'state' }),
     buildOrganisation({ id: 'b', slug: 'b', status: 'active', parentId: 'a', depth: 2 }),
     buildOrganisation({ id: 'c', slug: 'c', parentId: 'b', depth: 3, knownAs: 'state' }),

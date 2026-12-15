@@ -438,8 +438,7 @@ export interface EnableOwnersDeps {
  * Gives every active org's owner sign-in access.
  *
  * Enables the Keycloak user, grants `org_owner` and adds the org's group, also
- * repairing owners already enabled. Idempotent. Skips the Default org and
- * placeholder owners.
+ * repairing owners already enabled. Idempotent. Skips placeholder owners.
  *
  * @param deps - Keycloak, the org list, the grant.
  * @param opts - `dryRun` reads only; `ratePerSecond` (> 0) paces Keycloak calls.
@@ -454,7 +453,7 @@ export async function enableOwnersStep(
     throw new RangeError('--rate must be a positive number of calls per second');
   }
   const orgs = (await deps.listActiveOrgs()).filter(
-    (o) => !o.isDefault && o.ownerEmail !== PLACEHOLDER_OWNER_EMAIL,
+    (o) => o.ownerEmail !== PLACEHOLDER_OWNER_EMAIL,
   );
   const report: EnableOwnersReport = {
     orgs: orgs.length,

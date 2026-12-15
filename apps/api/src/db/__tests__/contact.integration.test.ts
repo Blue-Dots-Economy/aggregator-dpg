@@ -67,8 +67,8 @@ suite('contact (migration 0025) — integration', () => {
   let sql0026: string;
   let legacy = false;
   let headSchema = false;
-  /** The Default org (0028): every coordinator needs an org. */
-  let defaultOrgId = '';
+  /** A team org created in setup (0028 onwards): every coordinator needs an org. */
+  let teamOrgId = '';
 
   beforeAll(async () => {
     _setDbClients(null, null);
@@ -90,8 +90,15 @@ suite('contact (migration 0025) — integration', () => {
     const head = await pool.query(`SELECT to_regclass('public.organisations')::text AS t`);
     headSchema = Boolean(head.rows[0].t);
     if (headSchema) {
-      const d = await pool.query(`SELECT id FROM organisations WHERE slug = 'default'`);
-      defaultOrgId = d.rows[0]?.id ?? '';
+      const d = await pool.query(
+        `INSERT INTO organisations (slug, name, org_type, parent_id, status, org_owner, profile,
+                                    created_by, updated_by)
+         SELECT $1, $1, 'aggregator', r.id, 'active', r.org_owner, '{}'::jsonb, 'it', 'it'
+           FROM organisations r WHERE r.org_type = 'network_facilitator'
+         RETURNING id`,
+        [`it-team-${randomUUID().slice(0, 8)}`],
+      );
+      teamOrgId = d.rows[0].id;
     }
   });
 
@@ -327,7 +334,7 @@ suite('contact (migration 0025) — integration', () => {
         contact: { name: 'Store Test', email, phone: p, gstNumber: 'GST1' },
         consent: CONSENT,
         createdBy: 'it',
-        orgId: defaultOrgId,
+        orgId: teamOrgId,
         updatedBy: 'it',
       });
       expect(created.ok).toBe(true);
@@ -335,7 +342,7 @@ suite('contact (migration 0025) — integration', () => {
       try {
         expect(created.value.contactId).toBe(contactId(email, p));
         // GST belongs to the org since 0028: a submitted value is not stored,
-        // and the Default org has none to render.
+        // and the team org has none to render.
         expect(created.value.contact).toEqual({
           name: 'Store Test',
           email,
@@ -495,14 +502,14 @@ suite('contact (migration 0025) — integration', () => {
         contact: input,
         consent: CONSENT,
         createdBy: 'it',
-        orgId: defaultOrgId,
+        orgId: teamOrgId,
         updatedBy: 'it',
       });
       expect(created.ok).toBe(true);
       if (!created.ok) return;
       try {
         // What Postgres would have stored (and returned) for this object.
-        // Company / GST belong to the org since 0028 (the Default org has none),
+        // Company / GST belong to the org since 0028 (the team org has none),
         // so the coordinator's contact carries only the person's own keys.
         const { gstNumber: _g, company: _c, ...own } = input;
         const asJsonb = await pool.query('SELECT $1::jsonb AS j', [JSON.stringify(own)]);
@@ -527,7 +534,7 @@ suite('contact (migration 0025) — integration', () => {
         type: null,
         consent: CONSENT,
         createdBy: 'it',
-        orgId: defaultOrgId,
+        orgId: teamOrgId,
         updatedBy: 'it',
       };
       const first = await store.create({
@@ -566,7 +573,7 @@ suite('contact (migration 0025) — integration', () => {
         type: null,
         consent: CONSENT,
         createdBy: 'it',
-        orgId: defaultOrgId,
+        orgId: teamOrgId,
         updatedBy: 'it',
       };
       const [a, b] = await Promise.all([
@@ -608,7 +615,7 @@ suite('contact (migration 0025) — integration', () => {
         contact: { name: 'Both', email, phone: p },
         consent: CONSENT,
         createdBy: 'it',
-        orgId: defaultOrgId,
+        orgId: teamOrgId,
         updatedBy: 'it',
       });
       const org = await orgStore.create(
@@ -801,7 +808,7 @@ suite('contact (migration 0025) — integration', () => {
         contact: { name: 'Gc', email, phone: phone() },
         consent: CONSENT,
         createdBy: 'it',
-        orgId: defaultOrgId,
+        orgId: teamOrgId,
         updatedBy: 'it',
       });
       if (!created.ok) throw new Error('create failed');
@@ -841,7 +848,7 @@ suite('contact (migration 0025) — integration', () => {
         },
         consent: CONSENT,
         createdBy: 'it',
-        orgId: defaultOrgId,
+        orgId: teamOrgId,
         updatedBy: 'it',
       });
       if (!org.ok || !coord.ok) throw new Error('setup failed');

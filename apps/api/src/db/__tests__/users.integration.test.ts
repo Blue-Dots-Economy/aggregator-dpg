@@ -47,16 +47,23 @@ suite('users (migration 0027) — integration', () => {
   const aggStore = new PostgresUserStore();
   const orgStore = new PostgresOrganisationStore();
   const identities = new PostgresIdentityStore();
-  /** The Default org (0028): every coordinator needs an org. */
-  let defaultOrgId = '';
+  /** A team org created in setup: every coordinator needs an org. */
+  let teamOrgId = '';
 
   beforeAll(async () => {
     _setDbClients(null, null);
     getPool({ url: realUrl! });
     await migrate(getDb(), { migrationsFolder: MIGRATIONS_DIR });
     pool = new pg.Pool({ connectionString: realUrl, max: 4 });
-    const d = await pool.query(`SELECT id FROM organisations WHERE slug = 'default'`);
-    defaultOrgId = d.rows[0].id;
+    const d = await pool.query(
+      `INSERT INTO organisations (slug, name, org_type, parent_id, status, org_owner, profile,
+                                  created_by, updated_by)
+       SELECT $1, $1, 'aggregator', r.id, 'active', r.org_owner, '{}'::jsonb, 'it', 'it'
+         FROM organisations r WHERE r.org_type = 'network_facilitator'
+       RETURNING id`,
+      [`it-team-${randomUUID().slice(0, 8)}`],
+    );
+    teamOrgId = d.rows[0].id;
   });
 
   afterAll(async () => {
@@ -73,7 +80,7 @@ suite('users (migration 0027) — integration', () => {
       contact: { name: 'Coord', email: e, phone: p },
       consent: CONSENT,
       createdBy: 'it',
-      orgId: defaultOrgId,
+      orgId: teamOrgId,
       updatedBy: 'it',
     });
     if (!r.ok) throw new Error(`coordinator create failed: ${r.error.code}`);

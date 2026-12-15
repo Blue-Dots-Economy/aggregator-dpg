@@ -10,7 +10,6 @@ import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import { UserStoreFake, buildCoordinator, _setUserStore } from '../user-store/index.js';
 import {
   OrganisationStoreFake,
-  buildDefaultOrg,
   buildNetworkAdminOrg,
   buildOrganisation,
   _setOrganisationStore,
@@ -40,7 +39,6 @@ const owned = (id: string) => ({
   id,
   orgType: 'aggregator' as const,
   relation: 'owner' as const,
-  isDefault: false,
 });
 
 const CONSENT = {
@@ -98,7 +96,6 @@ describe('ownerSelfAdd', () => {
       ownerOrg(ORG),
       ownerOrg(ORG_2),
       buildOrganisation({ id: OTHER_ORG, status: 'active', ownerUserId: 'someone-else' }),
-      { ...buildDefaultOrg(), ownerUserId: ADMIN, status: 'active' },
     ]);
     identities = new IdentityStoreFake();
     identities.seed([{ userId: ADMIN, userType: 'admin', provider: IDP_PROVIDER, subject: SUB }]);
@@ -165,21 +162,10 @@ describe('ownerSelfAdd', () => {
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });
 
-  it('refuses the Default org', async () => {
-    const a = buildAdminActor({
-      userId: ADMIN,
-      orgs: [owned(ORG), { ...owned(buildDefaultOrg().id), isDefault: true }],
-    });
-    expect(await errorCode(input({ org_id: buildDefaultOrg().id }), a)).toBe('ORG_NOT_ELIGIBLE');
-  });
-
   it('refuses an owner of the root', async () => {
     const a = buildAdminActor({
       userId: ADMIN,
-      orgs: [
-        { id: ROOT, orgType: 'network_facilitator', relation: 'owner', isDefault: false },
-        owned(ORG),
-      ],
+      orgs: [{ id: ROOT, orgType: 'network_facilitator', relation: 'owner' }, owned(ORG)],
     });
     expect(await errorCode(input(), a)).toBe('ORG_NOT_ELIGIBLE');
   });
@@ -196,15 +182,13 @@ describe('ownerSelfAdd', () => {
     const na = buildAdminActor({
       userId: ADMIN,
       orgs: [
-        { id: ROOT, orgType: 'network_facilitator', relation: 'owner', isDefault: false },
+        { id: ROOT, orgType: 'network_facilitator', relation: 'owner' },
         owned(nao.id),
         owned(ORG),
-        { ...owned(buildDefaultOrg().id), isDefault: true },
       ],
     });
-    // Not in another org it owns, nor in the Default org.
+    // Not in another org it owns.
     expect(await errorCode(input({ org_id: ORG }), na)).toBe('ORG_NOT_ELIGIBLE');
-    expect(await errorCode(input({ org_id: buildDefaultOrg().id }), na)).toBe('ORG_NOT_ELIGIBLE');
     const out = await selfAdd(input({ org_id: nao.id, serves: ['seeker', 'provider'] }), na);
     if (!out.success) throw new Error(`self-add failed: ${out.error.code}`);
     expect(out.value.parentOrgId).toBe(nao.id);
@@ -220,10 +204,7 @@ describe('ownerSelfAdd', () => {
   it('does not treat a non-owner relation to the root as owning it', async () => {
     const a = buildAdminActor({
       userId: ADMIN,
-      orgs: [
-        { id: ROOT, orgType: 'network_facilitator', relation: 'member', isDefault: false },
-        owned(ORG),
-      ],
+      orgs: [{ id: ROOT, orgType: 'network_facilitator', relation: 'member' }, owned(ORG)],
     });
     expect(await errorCode(input(), a)).toBe('ok');
   });
@@ -381,7 +362,6 @@ describe('ownerSelfAdd', () => {
         id: '00000000-0000-4000-8000-0000000000c9',
         status: 'inactive',
         parentOrgId: ORG,
-        isDefaultOrg: false,
         contactEmail: EMAIL,
         contactPhone: PHONE,
         contact: { name: 'Owner Person', email: EMAIL, phone: PHONE },

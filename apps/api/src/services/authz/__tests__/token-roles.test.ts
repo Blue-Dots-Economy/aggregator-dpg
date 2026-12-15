@@ -28,7 +28,7 @@ const coordinator = (over: Partial<Actor> = {}): Actor => ({
   userId: 'c1',
   userType: 'coordinator',
   active: true,
-  orgs: [{ id: ORG, orgType: 'aggregator', relation: 'member', isDefault: false }],
+  orgs: [{ id: ORG, orgType: 'aggregator', relation: 'member' }],
   ...over,
 });
 
@@ -92,8 +92,8 @@ describe('tokenRolesOf', () => {
   it('lists the network admin owning the root and an aggregator organisation', () => {
     const actor = buildAdminActor({
       orgs: [
-        { id: ROOT, orgType: 'network_facilitator', relation: 'owner', isDefault: false },
-        { id: ORG, orgType: 'aggregator', relation: 'owner', isDefault: true },
+        { id: ROOT, orgType: 'network_facilitator', relation: 'owner' },
+        { id: ORG, orgType: 'aggregator', relation: 'owner' },
       ],
     });
     expect(tokenRolesOf(actor, NOW)).toEqual(['network_admin', 'org_admin']);
@@ -213,7 +213,7 @@ describe('syncTokenRoles on a shared login', () => {
   const COORD = 'c1';
   const owner = buildAdminActor({
     userId: ADMIN,
-    orgs: [{ id: ORG, orgType: 'aggregator', relation: 'owner', isDefault: true }],
+    orgs: [{ id: ORG, orgType: 'aggregator', relation: 'owner' }],
   });
 
   /** An owner (`a1`) whose coordinator account (`c1`) shares their Keycloak user. */

@@ -29,10 +29,9 @@ SELECT 'V4 tenant_org_mismatch' AS check_id, 'gate' AS category,
      + (SELECT count(*) FROM onboarding t JOIN users u ON u.id = t.user_id WHERE t.org_id <> u.org_id)
      + (SELECT count(*) FROM campaign_job t JOIN users u ON u.id = t.user_id WHERE t.org_id <> u.org_id) AS n;
 
--- V5  the fixed Default org is missing
-SELECT 'V5 no_default_org' AS check_id, 'gate' AS category,
-       CASE WHEN EXISTS (SELECT 1 FROM organisations WHERE slug = 'default' AND org_type = 'aggregator')
-            THEN 0 ELSE 1 END AS n;
+-- V5  the Default org created by 0028 is still there (0041 removes it)
+SELECT 'V5 default_org_present' AS check_id, 'gate' AS category, count(*) AS n
+  FROM organisations WHERE slug = 'default' AND org_type = 'aggregator';
 
 -- V6  (informational) the root still has its placeholder owner — set ADMIN_EMAILS
 --     and boot the API (ensureRootOrganisation)

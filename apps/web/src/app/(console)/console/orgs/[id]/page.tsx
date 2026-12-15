@@ -1,7 +1,7 @@
 /**
  * Organisation detail page: owner, place in the tree, counts and the details form.
  *
- * The Default org and the root are read-only. Only the org's owner edits its
+ * The root is read-only. Only the org's owner edits its
  * details, the name included; the network admin sees them read-only. The owner
  * of the parent org sets the org's "known as" value; the org's owner defines
  * the values for the organisations under it. "Known as" shows only with
@@ -51,7 +51,7 @@ type OrgData = OrgReadResponse;
  */
 function orgPageAccess(me: Me, data: OrgData) {
   const { org, owner } = data;
-  const aggregatorOrg = org.org_type === 'aggregator' && !org.is_default;
+  const aggregatorOrg = org.org_type === 'aggregator';
   // An owner also views, read-only, the orgs directly under its own.
   const own = me.orgs.some((o) => o.id === org.id);
   // The parent and its list; null when the viewer cannot set this org's value.
@@ -69,7 +69,7 @@ function orgPageAccess(me: Me, data: OrgData) {
     // The API sends `parent` only to the parent's owner, the one who repairs access.
     canRepair: parent !== null && org.status === 'active',
     contactShown: own || (parent !== null && org.status === 'pending'),
-    // The Default org, the network admin's home org and the root never move;
+    // The network admin's home org and the root never move;
     // only pending and active orgs can.
     movable:
       aggregatorOrg &&
@@ -283,8 +283,7 @@ function orgTiles(
           />
         </>
       ) : null}
-      {/* The Default org never has child orgs. */}
-      {access.own && !org.is_default ? (
+      {access.own ? (
         <CountTile
           icon={<Network size={20} strokeWidth={2} />}
           tone="green"

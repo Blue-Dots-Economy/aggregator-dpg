@@ -14,9 +14,8 @@
  *   POST  /v1/org/invite/search         unused org invites of an org the actor owns
  *
  * Every handler calls `requireActor` first (admins only). A target out of
- * reach answers 404; a route the actor's kind cannot use answers 403. The
- * Default org's details are never editable. Only the network admin can read
- * the root, and search never returns it.
+ * reach answers 404; a route the actor's kind cannot use answers 403. Only
+ * the network admin can read the root, and search never returns it.
  */
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -190,12 +189,12 @@ async function organisationConfig(): Promise<OrganisationConfig> {
 /**
  * Whether the actor may set the org's `known_as`: the parent is an active org
  * the actor owns, or the parent is the root and the actor is the network admin.
- * Never for the root or the Default org.
+ * Never for the root.
  *
  * @throws {HttpError} DB_UNAVAILABLE when the root cannot be read.
  */
 async function ownsParentOf(actor: Actor, org: Organisation): Promise<boolean> {
-  if (org.parentId === null || org.isDefault) return false;
+  if (org.parentId === null) return false;
   if (ownedOrgIds(actor).includes(org.parentId)) return true;
   if (!isNetworkAdmin(actor)) return false;
   const root = await getOrganisationStore().findRoot();
@@ -223,7 +222,7 @@ async function decidesFor(req: FastifyRequest, actor: Actor, org: Organisation):
 
 /**
  * The org the actor invites child orgs into: the root for the network admin,
- * or an active, non-Default org it owns where, with access control enforced,
+ * or an active org it owns where, with access control enforced,
  * it holds `orgs.onboard`.
  *
  * @throws {HttpError} NOT_FOUND or DB_UNAVAILABLE.
@@ -238,7 +237,7 @@ async function invitingParent(
     const found = await store.findById(parentId);
     if (!found.ok) dbDown('orgStore.findById', found.error.message);
     const org = found.value;
-    if (!org || org.isDefault || org.status !== 'active') throw httpError('NOT_FOUND');
+    if (org?.status !== 'active') throw httpError('NOT_FOUND');
     if (!(await onboardsIn(req, actor, parentId))) throw httpError('NOT_FOUND');
     return org;
   }
@@ -399,7 +398,7 @@ async function childCountsOf(ids: string[]): Promise<Record<string, number>> {
  * @param found - The org, already in the actor's view reach.
  * @param values - The new list from the request.
  * @returns The 200 body: the org with the saved list.
- * @throws {HttpError} CONFLICT for the Default org, FORBIDDEN for a non-owner, and the store refusals.
+ * @throws {HttpError} FORBIDDEN for a non-owner, and the store refusals.
  */
 async function setKnownAsValues(
   req: FastifyRequest,
@@ -408,11 +407,8 @@ async function setKnownAsValues(
   { org, orgType }: FoundOrg,
   values: KnownAsValuesRequest,
 ): Promise<z.input<typeof OrgKnownAsUpdateResponseSchema>> {
-  if (orgType === 'aggregator') {
-    if (org.isDefault) {
-      throw httpError('CONFLICT', { detail: "This organisation's details are not editable." });
-    }
-    if (!ownedOrgIds(actor).includes(org.id)) throw httpError('FORBIDDEN');
+  if (orgType === 'aggregator' && !ownedOrgIds(actor).includes(org.id)) {
+    throw httpError('FORBIDDEN');
   }
   await guardWriteRate(actor, reply);
 
@@ -448,7 +444,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: 'One organisation within reach, with its owner and coordinator counts',
         description:
-          "An owner also reads, read-only, the direct children of its own organisations, and nothing deeper; the owner contact of such an organisation is masked, except to the parent's owner while the organisation is pending. The network admin reads the top-level organisations the same way. For such an organisation coordinator_count, pending_count and child_count are 0. The fields query adds data that is left out by default. fields=known_as_values adds org.known_as_values: the values the organisation defines for its direct children, or null when it cannot have child organisations (the Default organisation, or an organisation at max_depth). fields=parent.known_as_values adds org.parent: the parent's id, name and stored known_as_values list ([] when it has none), which holds the choices for this org's known_as (the list, or only \"aggregator\" when it is empty). org.parent is null unless the caller owns the parent (the network admin for a top-level organisation), and for the root, the Default organisation and a rejected organisation. An unknown name in fields answers 400 SCHEMA_VALIDATION.",
+          "An owner also reads, read-only, the direct children of its own organisations, and nothing deeper; the owner contact of such an organisation is masked, except to the parent's owner while the organisation is pending. The network admin reads the top-level organisations the same way. For such an organisation coordinator_count, pending_count and child_count are 0. The fields query adds data that is left out by default. fields=known_as_values adds org.known_as_values: the values the organisation defines for its direct children, or null when it cannot have child organisations (an organisation at max_depth). fields=parent.known_as_values adds org.parent: the parent's id, name and stored known_as_values list ([] when it has none), which holds the choices for this org's known_as (the list, or only \"aggregator\" when it is empty). org.parent is null unless the caller owns the parent (the network admin for a top-level organisation), and for the root and a rejected organisation. An unknown name in fields answers 400 SCHEMA_VALIDATION.",
         params: IdParamsSchema,
         querystring: OrgReadQuerySchema,
         response: { 200: OrgReadResponseSchema, ...errorResponses(401, 403, 404, 503) },
@@ -489,7 +485,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
         pending_count: below ? 0 : (c?.pending ?? 0),
       };
       if (fields.includes('known_as_values')) {
-        const childrenAllowed = isRoot || (!org.isDefault && org.depth < hierarchy.max_depth);
+        const childrenAllowed = isRoot || org.depth < hierarchy.max_depth;
         body.org.known_as_values = childrenAllowed ? await knownAsValuesOf(org.id) : null;
       }
       if (fields.includes('parent.known_as_values')) {
@@ -553,7 +549,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: "Update an organisation's details",
         description:
-          "Every field, the name included, is the org's owner's only (the slug never changes); the network admin views other owners' orgs but does not edit them (403). known_as changes through PATCH /v1/org/known-as/update/:id and the parent through PATCH /v1/org/parent/update/:id. The Default org's details are not editable. `profile` changes fields of the deployment's org-registration schema (e.g. website, GST number, domains): only fields marked x-updatable, checked against that schema; null removes a field. A bad field answers 400 with fields.field_errors and saves nothing. Locations, legal name, website and GST number are rendered for every coordinator of the org; description is shown in the console only.",
+          "Every field, the name included, is the org's owner's only (the slug never changes); the network admin views other owners' orgs but does not edit them (403). known_as changes through PATCH /v1/org/known-as/update/:id and the parent through PATCH /v1/org/parent/update/:id. `profile` changes fields of the deployment's org-registration schema (e.g. website, GST number, domains): only fields marked x-updatable, checked against that schema; null removes a field. A bad field answers 400 with fields.field_errors and saves nothing. Locations, legal name, website and GST number are rendered for every coordinator of the org; description is shown in the console only.",
         params: IdParamsSchema,
         body: OrgMetadataUpdateRequestSchema,
         response: { 200: OrgSchema, ...errorResponses(400, 401, 403, 404, 409, 429, 503) },
@@ -565,7 +561,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
       const body = req.body;
       // A direct child is visible, so editing it answers 403 rather than 404.
       const { org, orgType } = await orgInReach(actor, id, 'view');
-      if (orgType !== 'aggregator' || org.isDefault) {
+      if (orgType !== 'aggregator') {
         throw httpError('CONFLICT', { detail: "This organisation's details are not editable." });
       }
       requireOwner(actor, org);
@@ -620,8 +616,8 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
           'Set what an organisation is known as, or the "known as" values it defines for the organisations under it',
         description:
           'The body has exactly one of known_as or known_as_values. An organisation the caller cannot see answers 404.\n\n' +
-          "known_as sets the organisation's own value. Only the owner of the organisation's parent sets it: the network admin for a top-level organisation, else the owner of the parent organisation (an active organisation it owns); anyone else gets 403. known_as must be a key of the parent's list, or aggregator when that list is empty (400 SCHEMA_VALIDATION with fields.known_as otherwise). The network, the Default organisation and a rejected organisation answer 409, and so does an organisation moved while the request ran (fields.reason: moved). The organisation's owner is emailed when it is not the caller. Sending the current value answers 200 with the organisation unchanged and sends no email.\n\n" +
-          "known_as_values replaces the whole list the organisation defines for its direct children, and the response adds the saved known_as_values with every key set. Only the organisation's owner sets it (an active organisation it owns; the network's list for the network admin): 403 when the caller sees but does not own it, 409 for the Default organisation. An entry that is already saved sends its key back and keeps it; a new entry sends only a name, and the API makes its key from the name. A key that is not already in the list answers 400 SCHEMA_VALIDATION (fields.known_as_values: unknown_key, fields.index). At most one entry is the default; new organisations under this one get it, else aggregator. Organisations under this one whose value leaves the list take the default, else aggregator; a renamed entry keeps its key, so they keep it too.",
+          "known_as sets the organisation's own value. Only the owner of the organisation's parent sets it: the network admin for a top-level organisation, else the owner of the parent organisation (an active organisation it owns); anyone else gets 403. known_as must be a key of the parent's list, or aggregator when that list is empty (400 SCHEMA_VALIDATION with fields.known_as otherwise). The network and a rejected organisation answer 409, and so does an organisation moved while the request ran (fields.reason: moved). The organisation's owner is emailed when it is not the caller. Sending the current value answers 200 with the organisation unchanged and sends no email.\n\n" +
+          "known_as_values replaces the whole list the organisation defines for its direct children, and the response adds the saved known_as_values with every key set. Only the organisation's owner sets it (an active organisation it owns; the network's list for the network admin): 403 when the caller sees but does not own it. An entry that is already saved sends its key back and keeps it; a new entry sends only a name, and the API makes its key from the name. A key that is not already in the list answers 400 SCHEMA_VALIDATION (fields.known_as_values: unknown_key, fields.index). At most one entry is the default; new organisations under this one get it, else aggregator. Organisations under this one whose value leaves the list take the default, else aggregator; a renamed entry keeps its key, so they keep it too.",
         params: IdParamsSchema,
         body: OrgKnownAsUpdateRequestSchema,
         response: {
@@ -645,7 +641,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
         );
         return reply.status(200).send(saved);
       }
-      if (orgType !== 'aggregator' || org.isDefault || org.status === 'inactive') {
+      if (orgType !== 'aggregator' || org.status === 'inactive') {
         throw httpError('CONFLICT', {
           detail: 'What this organisation is known as cannot be changed.',
         });
@@ -682,7 +678,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: 'Move an organisation under a new parent (network admin)',
         description:
-          "Moves the organisation and every organisation below it; their depths follow. The org must be pending or active, not the Default org. The parent must be the network or an active organisation, not the org or one below it, with room for another child, and the moved orgs must stay within max_depth. The moved org keeps its known_as when the new parent's list has it; otherwise it takes the new parent's default value, else aggregator. Organisations below it keep theirs. The owner is told when the org moved.",
+          "Moves the organisation and every organisation below it; their depths follow. The org must be pending or active. The parent must be the network or an active organisation, not the org or one below it, with room for another child, and the moved orgs must stay within max_depth. The moved org keeps its known_as when the new parent's list has it; otherwise it takes the new parent's default value, else aggregator. Organisations below it keep theirs. The owner is told when the org moved.",
         params: IdParamsSchema,
         body: OrgParentUpdateRequestSchema,
         response: { 200: OrgSchema, ...errorResponses(400, 401, 403, 404, 409, 429, 503) },

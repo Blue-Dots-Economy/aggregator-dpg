@@ -115,7 +115,7 @@ export async function createAggregatorWithSlug(
     recordConsent: RecordConsentHook;
     /** The coordinator's org (`users.org_id`). */
     orgId: string;
-    /** The coordinator's own org details (Default-org registrations only). */
+    /** The coordinator's own org details (`legacy_org_details`). */
     legacyOrgDetails: LegacyOrgDetails | null;
     /** The coordinator's own address (`users.locations`). */
     locations: BecknLocation[];

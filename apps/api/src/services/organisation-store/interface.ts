@@ -7,8 +7,7 @@
  * never throws.
  *
  * Every method except {@link OrganisationStoreBase.findRoot} sees `aggregator`
- * orgs only, never the network-facilitator root. Owner lookups also skip the
- * Default org, which the network admin owns.
+ * orgs only, never the network-facilitator root.
  */
 
 import type { AggregatorStatus, BecknLocation } from '@aggregator-dpg/shared-primitives/aggregator';
@@ -17,9 +16,6 @@ import type {
   KnownAsValuesRequest,
 } from '@aggregator-dpg/shared-primitives/user-org';
 import type { RecordConsentHook } from '../consent-ledger/hook.js';
-
-/** Slug of the fixed Default org, which holds coordinators with no other org. */
-export const DEFAULT_ORG_SLUG = 'default';
 
 /** Slug of the fixed network admin org, which holds the network admin's own coordinators. */
 export const NETWORK_ADMIN_ORG_SLUG = 'network-admin';
@@ -67,8 +63,6 @@ export interface Organisation {
   updatedBy: string | null;
   /** Write-once rejection time; drives the cooling window. */
   rejectedAt: Date | null;
-  /** Whether this is the fixed Default org (slug {@link DEFAULT_ORG_SLUG}). */
-  isDefault: boolean;
   /** Whether this is the fixed network admin org (slug {@link NETWORK_ADMIN_ORG_SLUG}). */
   isNetworkAdminOrg: boolean;
   /** Org details, shown for every coordinator of the org. */
@@ -78,7 +72,7 @@ export interface Organisation {
   knownAs: string;
   /**
    * Name of `knownAs`: the parent's value with that key ("Aggregator" for a key
-   * the parent does not have, and for the Default org). `null` for the root.
+   * the parent does not have). `null` for the root.
    */
   knownAsName: string | null;
   /** Depth in the tree: 0 for the root, 1 for a top-level org. Set by the store on create and move. */
@@ -100,7 +94,7 @@ export interface TreeRules {
   maxDepth: number;
   /** The most pending and active direct children of any org, root included; `null` is no limit. */
   maxChildren: number | null;
-  /** The most pending and active aggregator orgs, root and Default excluded. */
+  /** The most pending and active aggregator orgs, root excluded. */
   maxTotalOrgs: number;
 }
 
@@ -119,8 +113,8 @@ export interface CreateOrgInput {
   /** Org locations from the registration form's address. */
   locations?: BecknLocation[];
   /**
-   * Parent org id; the root when omitted. Must be the root or an active,
-   * non-Default aggregator org, else `INVALID_PARENT`.
+   * Parent org id; the root when omitted. Must be the root or an active
+   * aggregator org, else `INVALID_PARENT`.
    */
   parentId?: string;
   /**
@@ -192,7 +186,7 @@ export type OrgStoreError =
   | { code: 'DUPLICATE_EMAIL'; message: string }
   /** The owner's phone already belongs to another person. */
   | { code: 'DUPLICATE_PHONE'; message: string }
-  /** The requested parent is not the root or an active, non-Default aggregator org. */
+  /** The requested parent is not the root or an active aggregator org. */
   | { code: 'INVALID_PARENT'; message: string }
   /** The org, or the deepest org below it, would sit deeper than `maxDepth`. */
   | { code: 'DEPTH_LIMIT'; message: string }
@@ -202,7 +196,7 @@ export type OrgStoreError =
   | { code: 'TOTAL_LIMIT'; message: string }
   /** The new parent is the org itself or an org below it. */
   | { code: 'PARENT_CYCLE'; message: string }
-  /** The org is the root, the Default org, or not pending or active. */
+  /** The org is the root, or not pending or active. */
   | { code: 'NOT_MOVABLE'; message: string }
   /** The org row is locked by another write. */
   | { code: 'ORG_BUSY'; message: string }
@@ -212,7 +206,7 @@ export type OrgStoreError =
   | { code: 'ORG_MOVED'; message: string }
   /** A sent "known as" key is not in the org's stored list; `index` is the entry. */
   | { code: 'KNOWN_AS_UNKNOWN_KEY'; message: string; index: number }
-  /** The org is the Default org or a rejected org, whose "known as" values do not change. */
+  /** The org is a rejected org, whose "known as" value does not change. */
   | { code: 'NOT_EDITABLE'; message: string }
   /** The `recordConsent` hook failed; nothing was created. */
   | { code: 'CONSENT_WRITE_FAILED'; message: string }
@@ -245,7 +239,7 @@ export abstract class OrganisationStoreBase {
    * `aggregator`; otherwise it takes the new parent's default entry, else `aggregator`. Orgs
    * below it keep theirs.
    *
-   * @param id - The org to move; must be pending or active, not the root or the Default org.
+   * @param id - The org to move; must be pending or active, not the root.
    * @param change - The new parent.
    * @param rules - Tree limits.
    * @returns The moved org, its parent before the move and the number of orgs moved; `NOT_MOVABLE`,
@@ -273,14 +267,14 @@ export abstract class OrganisationStoreBase {
     }>
   >;
   /**
-   * Counts pending and active direct children per org, Default excluded.
+   * Counts pending and active direct children per org.
    *
    * @param ids - The parent org ids.
    * @returns Count per id; every given id is present.
    */
   abstract childCounts(ids: readonly string[]): Promise<OrgStoreResult<Record<string, number>>>;
   /**
-   * Counts pending and active aggregator orgs, Default excluded.
+   * Counts pending and active aggregator orgs.
    *
    * @returns The count checked against `maxTotalOrgs`.
    */
@@ -299,18 +293,12 @@ export abstract class OrganisationStoreBase {
    */
   abstract findByOwnerPhone(phone: string): Promise<OrgStoreResult<Organisation | null>>;
   /**
-   * Lists active aggregator orgs (the registration dropdown), Default
-   * included, sorted by name (case-insensitive).
+   * Lists active aggregator orgs (the registration dropdown), sorted by name
+   * (case-insensitive).
    *
    * @returns Active aggregator orgs, possibly empty.
    */
   abstract listActive(): Promise<OrgStoreResult<Organisation[]>>;
-  /**
-   * Finds the fixed Default org.
-   *
-   * @returns The Default org, or `null` when it is not seeded.
-   */
-  abstract findDefault(): Promise<OrgStoreResult<Organisation | null>>;
   /**
    * Sets the phone of an owner's contact, keeping its email and name. Every
    * org the owner owns shows the new phone.
@@ -359,11 +347,11 @@ export abstract class OrganisationStoreBase {
    * Takes the tree lock first, so a move or a list edit cannot change the
    * parent or its list between the check and the write.
    *
-   * @param id - The org; an aggregator org other than the Default org.
+   * @param id - The org; an aggregator org.
    * @param key - The new key: an entry of the parent's list, or `aggregator` when the list is empty.
    * @param expectedParentId - The parent the caller checked the actor against.
    * @param updatedBy - The acting admin's user id.
-   * @returns The updated org; `NOT_FOUND`, `NOT_EDITABLE` (the Default org or a rejected org),
+   * @returns The updated org; `NOT_FOUND`, `NOT_EDITABLE` (a rejected org),
    *   `ORG_MOVED` (the parent is not `expectedParentId`) or `KNOWN_AS_INVALID` when refused.
    */
   abstract setKnownAs(
@@ -378,8 +366,8 @@ export abstract class OrganisationStoreBase {
    * Takes the tree lock first, then reads the org's stored values and fills
    * the missing keys from them (`fillKnownAsKeys`). The org's list is saved in
    * one transaction; an empty list removes it, and an unchanged list is not
-   * written. In the same transaction, every child (any status, the Default
-   * org excluded) whose key is neither in the new list nor `aggregator` takes
+   * written. In the same transaction, every child (any status) whose key is
+   * neither in the new list nor `aggregator` takes
    * the new default entry, else `aggregator`. Those children keep their
    * `updated_at`. The root can be written too.
    *
@@ -387,7 +375,7 @@ export abstract class OrganisationStoreBase {
    * @param values - The requested list; a sent key must be in the stored list.
    * @param updatedBy - The acting admin's user id.
    * @returns The updated org, the saved list and the number of children reset;
-   *   `NOT_FOUND`, `NOT_EDITABLE` (the Default org) or `KNOWN_AS_UNKNOWN_KEY` when refused.
+   *   `NOT_FOUND` or `KNOWN_AS_UNKNOWN_KEY` when refused.
    */
   abstract setKnownAsValues(
     id: string,
@@ -411,8 +399,8 @@ export abstract class OrganisationStoreBase {
     orgIds: readonly string[],
   ): Promise<OrgStoreResult<Record<string, string>>>;
   /**
-   * Counts pending and active aggregator orgs, Default excluded, whose
-   * `known_as` is neither `aggregator` nor a key of their parent's values.
+   * Counts pending and active aggregator orgs whose `known_as` is neither
+   * `aggregator` nor a key of their parent's values.
    * Such orgs read as "Aggregator".
    *
    * @returns The count.
@@ -446,7 +434,7 @@ export abstract class OrganisationStoreBase {
    */
   abstract approve(id: string, updatedBy: string): Promise<OrgStoreResult<Organisation | null>>;
   /**
-   * Lists the aggregator orgs (Default included) an admin account owns.
+   * Lists the aggregator orgs an admin account owns.
    *
    * @param ownerUserId - The admin `users.id`.
    * @returns The owned orgs, by name; empty when none.

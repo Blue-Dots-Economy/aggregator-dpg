@@ -467,14 +467,14 @@ export const ERR = {
     title: 'Parent organisation is full',
     detail:
       'The selected parent organisation cannot take more organisations. Choose another parent.',
-    hint: 'Store CHILD_LIMIT: pending + active children of the parent (Default excluded) reached organisation.hierarchy.max_children.',
+    hint: 'Store CHILD_LIMIT: pending + active children of the parent reached organisation.hierarchy.max_children.',
   },
   ORG_TOTAL_LIMIT: {
     code: 'ORG_TOTAL_LIMIT',
     status: 409,
     title: 'Registration closed',
     detail: 'This network is not accepting new organisations right now.',
-    hint: 'Store TOTAL_LIMIT: pending + active aggregator orgs (root and Default excluded) reached organisation.hierarchy.max_total_orgs.',
+    hint: 'Store TOTAL_LIMIT: pending + active aggregator orgs (the root excluded) reached organisation.hierarchy.max_total_orgs.',
   },
   ORG_PARENT_CYCLE: {
     code: 'ORG_PARENT_CYCLE',

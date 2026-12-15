@@ -21,7 +21,7 @@ export function _setOrganisationStore(s: OrganisationStoreBase | null): void {
   instance = s;
 }
 
-export { OrganisationStoreBase, DEFAULT_ORG_SLUG, NETWORK_ADMIN_ORG_SLUG } from './interface.js';
+export { OrganisationStoreBase, NETWORK_ADMIN_ORG_SLUG } from './interface.js';
 export type {
   Organisation,
   CreateOrgInput,
@@ -32,9 +32,4 @@ export type {
 } from './interface.js';
 export { InMemoryOrganisationStore } from './memory.js';
 export { PostgresOrganisationStore } from './postgres.js';
-export {
-  OrganisationStoreFake,
-  buildOrganisation,
-  buildDefaultOrg,
-  buildNetworkAdminOrg,
-} from './testing.js';
+export { OrganisationStoreFake, buildOrganisation, buildNetworkAdminOrg } from './testing.js';

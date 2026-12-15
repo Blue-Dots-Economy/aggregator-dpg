@@ -4,7 +4,7 @@
  * rules through its join (see `postgres.test.ts` and the integration suite).
  */
 import { describe, it, expect } from 'vitest';
-import { InMemoryUserStore, MEMORY_DEFAULT_ORG_ID } from '../memory.js';
+import { InMemoryUserStore } from '../memory.js';
 import { UserStoreFake, buildCoordinator, buildCreateCoordinatorInput } from '../testing.js';
 import { NO_CONSENT_WRITE } from '../../consent-ledger/hook.js';
 
@@ -29,13 +29,6 @@ describe('aggregator store org link (0028)', () => {
       orgId: 'org-1',
     });
     expect(r.ok && r.value.parentOrgId).toBe('org-1');
-    expect(r.ok && r.value.isDefaultOrg).toBe(false);
-  });
-
-  it('marks a Default-org coordinator', async () => {
-    const store = new InMemoryUserStore();
-    const r = await store.create(buildCreateCoordinatorInput({ orgId: MEMORY_DEFAULT_ORG_ID }));
-    expect(r.ok && r.value.isDefaultOrg).toBe(true);
   });
 
   it("findByParentOrgId returns only that org's coordinators", async () => {

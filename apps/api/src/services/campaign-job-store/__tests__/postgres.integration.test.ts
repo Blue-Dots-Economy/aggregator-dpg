@@ -28,6 +28,7 @@ const realUrl = process.env.INTEGRATION_DATABASE_URL;
 const suite = realUrl ? describe : describe.skip;
 
 let userId: string = randomUUID();
+let teamOrgId = '';
 
 suite('PostgresCampaignJobStore (integration)', () => {
   beforeAll(async () => {
@@ -37,6 +38,15 @@ suite('PostgresCampaignJobStore (integration)', () => {
     getPool({ url: realUrl! });
 
     const suffix = randomUUID().slice(0, 8);
+    const team = await getDb().execute<{ id: string }>(
+      sql`INSERT INTO organisations (slug, name, org_type, parent_id, status, org_owner, profile,
+                                     created_by, updated_by)
+          SELECT ${`cjs-team-${suffix}`}, 'Campaign Job Store Team', 'aggregator', r.id, 'active',
+                 r.org_owner, '{}'::jsonb, 'integration-test', 'integration-test'
+            FROM organisations r WHERE r.org_type = 'network_facilitator'
+          RETURNING id`,
+    );
+    teamOrgId = team.rows[0]!.id;
     const contactId = await linkContact(getDb(), {
       name: 'Test',
       phone: `+9100000${String(parseInt(suffix.slice(0, 5), 16) % 100000).padStart(5, '0')}`,
@@ -49,8 +59,8 @@ suite('PostgresCampaignJobStore (integration)', () => {
         signalstackOrgSlug: `cjs-test-${suffix}`,
         signalstackOrgName: 'Campaign Job Store Test',
         contactId,
-        // Every coordinator has an org since 0028: the Default org.
-        orgId: sql`(SELECT id FROM organisations WHERE slug = 'default')`,
+        // Every coordinator has an org: the team org created above.
+        orgId: teamOrgId,
         createdBy: 'integration-test',
         updatedBy: 'integration-test',
       })
@@ -62,6 +72,7 @@ suite('PostgresCampaignJobStore (integration)', () => {
     // campaign_job_item cascades on the job delete; then remove the test aggregator.
     await getDb().delete(campaignJob).where(eq(campaignJob.userId, userId));
     await getDb().delete(users).where(eq(users.id, userId));
+    await getDb().execute(sql`DELETE FROM organisations WHERE id = ${teamOrgId}`);
     await closeDb();
   });
 

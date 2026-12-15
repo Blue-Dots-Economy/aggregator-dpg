@@ -42,7 +42,7 @@ export default async function ConsoleHomePage() {
   // Everyone but an owner of one organisation works from the organisations page.
   if (coordinatorsHref(me) !== CONSOLE_HOME_HREF) redirect('/console/orgs');
 
-  const homeOrgId = me.orgs.find((o) => o.org_type === 'aggregator' && !o.is_default)?.id;
+  const homeOrgId = me.orgs.find((o) => o.org_type === 'aggregator')?.id;
   if (!homeOrgId) redirect('/console/orgs');
   const read = await consoleRead(`/v1/org/read/${homeOrgId}`, OrgReadResponseSchema);
   const homeOrg: OrgRow = {

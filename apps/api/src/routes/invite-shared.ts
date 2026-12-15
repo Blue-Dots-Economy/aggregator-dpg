@@ -3,7 +3,7 @@
  *
  * An invite link is usable when its token verifies for the expected role, its
  * row is still pending and unexpired, and the inviting org is the root or an
- * active, non-Default aggregator org.
+ * active aggregator org.
  */
 
 import type { FastifyBaseLogger, FastifyReply, FastifyRequest } from 'fastify';
@@ -40,7 +40,7 @@ function dbDown(subOperation: string, message: string): never {
 }
 
 /**
- * Resolves the org an invite was sent from: the root or an active, non-Default aggregator org.
+ * Resolves the org an invite was sent from: the root or an active aggregator org.
  *
  * @throws {HttpError} TARGET_ORG_INACTIVE or DB_UNAVAILABLE.
  */
@@ -49,7 +49,7 @@ async function inviteOrg(orgId: string): Promise<UsableInvite['org']> {
   const found = await store.findById(orgId);
   if (!found.ok) dbDown('orgStore.findById', found.error.message);
   if (found.value) {
-    if (found.value.status !== 'active' || found.value.isDefault) {
+    if (found.value.status !== 'active') {
       throw httpError('TARGET_ORG_INACTIVE');
     }
     return { id: found.value.id, name: found.value.displayName, isRoot: false };

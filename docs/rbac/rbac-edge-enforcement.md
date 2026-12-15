@@ -98,7 +98,7 @@ A login that holds both an owner account and its own coordinator account (one Ke
 
 Because base roles are listed only for active memberships, a token with at least one role belongs to an active account. The claim is top-level `roles`, separate from Keycloak's own `realm_access.roles` (realm roles such as `org_owner`, read by the web app at `apps/web/src/lib/jwt.ts:60-62`).
 
-The claim is coarse by design: it says the user holds a role somewhere, never where. Nothing may use it for a per-organisation decision; those stay in the API (section 4). For example, the network admin's claim holds `org_admin` (it owns the Default organisation), so it passes the edge on `org.manage` routes; the API then answers 404 for coordinators of other organisations, as it does today.
+The claim is coarse by design: it says the user holds a role somewhere, never where. Nothing may use it for a per-organisation decision; those stay in the API (section 4). For example, the network admin's claim holds `org_admin` (it owns its home organisation, `network-admin`), so it passes the edge on `org.manage` routes; the API then answers 404 for coordinators of other organisations, as it does today.
 
 **Acting account.** An org owner can act as its own coordinator account: the web BFF sends the owner's token with `x-acting-account: <coordinator users.id>`. The edge (`policy/rbac/edge.rego`, rule `roles`) decides with these roles:
 

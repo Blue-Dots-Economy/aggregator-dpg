@@ -56,7 +56,6 @@ const networkAdmin = (teamId: string | null): MeResponse => ({
           slug: 'network-admin',
           org_type: 'aggregator',
           role: 'owner',
-          is_default: false,
           is_network_admin_org: true,
           capabilities: ['org.manage'],
         },

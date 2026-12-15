@@ -9,8 +9,7 @@
  *     registration, its Signals org, the domains it serves, its org and its
  *     status. An `admin` row is an org owner's identity only. Consent lives
  *     only in `consent_record`.
- *   - `organisations`: the network-facilitator root, the Default org and every
- *     aggregator org.
+ *   - `organisations`: the network-facilitator root and every aggregator org.
  *   - `bulk_uploads`: one row per CSV upload, with its status. Counters and
  *     per-row state are in Redis during the run; afterwards counters are in
  *     `onboarding` and row errors in `errors.csv` on S3.
@@ -298,8 +297,7 @@ export const users = pgTable(
     // approval or login records it.
     signalstackOrgId: text('signalstack_org_id'),
 
-    // The coordinator's org. Coordinators with no other org belong to the
-    // Default org. NULL for admin accounts; their orgs are found by
+    // The coordinator's org. NULL for admin accounts; their orgs are found by
     // `organisations.org_owner`.
     orgId: uuid('org_id')
       .notNull()
@@ -365,8 +363,7 @@ export const userIdentities = pgTable(
 
 // ─── organisations ───────────────────────────────────────────────────────────
 // Exactly one `network_facilitator` org (the root, `parent_id` NULL). Every
-// other org is an `aggregator` under it, including the Default org
-// (`slug = 'default'`). Status `inactive` means rejected.
+// other org is an `aggregator` under it. Status `inactive` means rejected.
 
 export const orgTypeEnum = pgEnum('org_type', ['network_facilitator', 'aggregator']);
 

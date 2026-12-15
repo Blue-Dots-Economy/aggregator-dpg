@@ -136,7 +136,6 @@ function makeRow(overrides: Partial<Organisation> = {}): Organisation {
     updatedAt: createdAt,
     updatedBy: null,
     rejectedAt: null,
-    isDefault: false,
     isNetworkAdminOrg: false,
     locations: [],
     legalName: null,
@@ -936,7 +935,7 @@ describe('PostgresOrganisationStore — move statements', () => {
       if (fields.length === 1 && fields[0] === 'knownAs') {
         return [{ knownAs: script.current ?? 'aggregator' }];
       }
-      if (fields.includes('slug') && !fields.includes('depth')) {
+      if ((fields.includes('slug') && !fields.includes('depth')) || fields.join() === 'id') {
         return script.target ? [script.target] : [];
       }
       if (fields.length === 1 && fields[0] === 'n') return [{ n: script.live ?? 0 }];
@@ -1089,7 +1088,6 @@ describe('PostgresOrganisationStore — move statements', () => {
     ['KNOWN_AS_INVALID', { parentId: 'p1', slug: 'o1', status: 'active' }, 'block'],
     ['KNOWN_AS_INVALID', { parentId: 'p1', slug: 'o1', status: 'active' }, 'aggregator'],
     ['ORG_MOVED', { parentId: 'p2', slug: 'o1', status: 'active' }, 'ward'],
-    ['NOT_EDITABLE', { parentId: 'p1', slug: 'default', status: 'active' }, 'ward'],
     ['NOT_EDITABLE', { parentId: 'p1', slug: 'o1', status: 'inactive' }, 'ward'],
     ['NOT_FOUND', null, 'ward'],
   ] as const)('setKnownAs refuses with %s and writes nothing', async (expected, target, key) => {
@@ -1134,10 +1132,10 @@ describe('PostgresOrganisationStore — move statements', () => {
     expect(s.sets[0]).toMatchObject({ updatedBy: 'admin' });
     // The org write is not limited to aggregator orgs, so the root can be written.
     expect(s.wheres[0]).not.toContain('org_type');
-    // The reset sets only known_as (updated_at is kept) and skips aggregator, the list and Default.
+    // The reset sets only known_as (updated_at is kept) and skips aggregator and the list.
     expect(s.sets[1]).toEqual({ knownAs: 'ward' });
     expect(s.wheres[1]).toContain('"org_type" = ');
-    expect(s.wheres[1]).toContain('"slug" <> ');
+    expect(s.wheres[1]).not.toContain('"slug"');
     expect(s.wheres[1]).toContain('"known_as" not in');
   });
 
@@ -1190,12 +1188,7 @@ describe('PostgresOrganisationStore — move statements', () => {
     expect(s.sets[1]).toEqual({ knownAs: 'aggregator' });
   });
 
-  it('setKnownAsValues refuses the Default org and an unknown org', async () => {
-    const def = scripted({ target: { orgType: 'aggregator', slug: 'default' } });
-    const r = await def.store.setKnownAsValues('d0', [], 'u1');
-    expect(!r.ok && r.error.code).toBe('NOT_EDITABLE');
-    expect(def.sets).toEqual([]);
-    expect(def.deletes).toEqual([]);
+  it('setKnownAsValues refuses an unknown org', async () => {
     const none = scripted({ target: null });
     const n = await none.store.setKnownAsValues('x', [], 'u1');
     expect(!n.ok && n.error.code).toBe('NOT_FOUND');

@@ -4,8 +4,7 @@
  *
  * Reach follows ownership: an admin reaches the coordinators of the
  * aggregator organisations it owns, never those of a child organisation; the
- * network admin follows the same rule (the Default org, and any other
- * organisation it owns). Managing coordinators (list, read, decide, edit,
+ * network admin follows the same rule (every organisation it owns). Managing coordinators (list, read, decide, edit,
  * invite) also needs `org.manage` in the coordinator's organisation, which an
  * organisation's owner holds through Org Admin. A root-held `org.manage` (or
  * `network.administer` for viewing) keeps the owned reach without narrowing it.

@@ -65,7 +65,6 @@ const org = (over: Partial<MeOrg>): MeOrg => ({
   slug: 'real-org',
   org_type: 'aggregator',
   role: 'owner',
-  is_default: false,
   is_network_admin_org: false,
   capabilities: ['org.manage'],
   ...over,
@@ -118,7 +117,7 @@ describe('console coordinators page — invite button', () => {
 
   it("lists only the network admin's team org, whatever org the URL asks for", async () => {
     const NAO = '00000000-0000-4000-8000-0000000000e0';
-    const DEF = '00000000-0000-4000-8000-0000000000d0';
+    const OTHER = '00000000-0000-4000-8000-0000000000d0';
     vi.mocked(getConsoleActor).mockResolvedValue({
       ok: true,
       me: me({
@@ -130,12 +129,12 @@ describe('console coordinators page — invite button', () => {
             org_type: 'network_facilitator',
             capabilities: ['network.administer'],
           }),
-          org({ id: DEF, name: 'Default', is_default: true }),
+          org({ id: OTHER, name: 'Other Org' }),
           org({ id: NAO, name: 'Network Team', is_network_admin_org: true }),
         ],
       }),
     });
-    show(await ConsoleCoordinatorsPage({ searchParams: Promise.resolve({ org_id: DEF }) }));
+    show(await ConsoleCoordinatorsPage({ searchParams: Promise.resolve({ org_id: OTHER }) }));
     expect(consoleRead).toHaveBeenCalledWith(
       '/v1/user/search',
       expect.anything(),
@@ -144,7 +143,7 @@ describe('console coordinators page — invite button', () => {
     expect(consoleRead).not.toHaveBeenCalledWith(
       '/v1/user/search',
       expect.anything(),
-      expect.objectContaining({ filter: expect.objectContaining({ org_id: DEF }) }),
+      expect.objectContaining({ filter: expect.objectContaining({ org_id: OTHER }) }),
     );
     expect(screen.getByRole('link', { name: /console\.nav\.invite/ })).toBeInTheDocument();
   });
@@ -170,7 +169,6 @@ const orgRow = (id: string, name: string, over: Partial<OrgRow> = {}): OrgRow =>
   name,
   org_type: 'aggregator',
   status: 'active',
-  is_default: false,
   is_network_admin_org: false,
   url: null,
   locations: [],
@@ -391,15 +389,6 @@ describe('console coordinators page — adding the owner to My Team', () => {
     });
     show(await renderPage());
     expect(addMyself()).toBeInTheDocument();
-  });
-
-  it('does not offer it for the Default organisation alone', async () => {
-    vi.mocked(getConsoleActor).mockResolvedValue({
-      ok: true,
-      me: me({ orgs: [org({ is_default: true })] }),
-    });
-    show(await renderPage());
-    expect(addMyself()).toBeNull();
   });
 
   it('hides it once the account exists and tags only that row "You"', async () => {

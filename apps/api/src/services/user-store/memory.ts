@@ -4,8 +4,7 @@
  * Matches the Postgres adapter's behaviour: unique slug, phone and email,
  * `serves` from `type`, the fail-closed consent hook, immutable slug, and org
  * details from the org with the `legacy_org_details` fallback. Org details are
- * seeded per org id (`UserStoreFake.seedOrgDetails`); the Default org is
- * {@link MEMORY_DEFAULT_ORG_ID} unless a test changes it.
+ * seeded per org id (`UserStoreFake.seedOrgDetails`).
  */
 
 import { randomUUID } from 'node:crypto';
@@ -28,8 +27,8 @@ import type { AggregatorStatus, BecknContact } from '@aggregator-dpg/shared-prim
 import { coordinatorLocations, renderOrgDetails, type OrgDetailColumns } from './org-details.js';
 import { servesForCreate, servesOf } from './serves.js';
 
-/** The Default org's id in the in-memory store (matches `buildDefaultOrg`). */
-export const MEMORY_DEFAULT_ORG_ID = '00000000-0000-0000-0000-0000000000d0';
+/** The org id the test builders give a coordinator unless a test sets another. */
+export const MEMORY_TEAM_ORG_ID = '00000000-0000-0000-0000-0000000000d0';
 import { contactId } from '@aggregator-dpg/shared-primitives/contact';
 
 /**
@@ -56,8 +55,6 @@ export class InMemoryUserStore extends UserStoreBase {
   protected readonly legacy = new Map<string, LegacyOrgDetails | null>();
   /** Each coordinator's own `users.locations`. */
   protected readonly ownLocations = new Map<string, Coordinator['locations']>();
-  /** Which org id is the Default org. */
-  protected defaultOrgId: string = MEMORY_DEFAULT_ORG_ID;
   /** Invite addresses by `jti` (the Postgres store reads them from `registration_invites`). */
   protected readonly inviteEmails = new Map<string, string>();
 
@@ -159,7 +156,6 @@ export class InMemoryUserStore extends UserStoreBase {
       updatedAt: now,
       signalstackOrgId: null,
       parentOrgId: input.orgId,
-      isDefaultOrg: input.orgId === this.defaultOrgId,
       inviteEmail: input.inviteId ? (this.inviteEmails.get(input.inviteId) ?? null) : null,
       inviteId: input.inviteId ?? null,
       rejectedAt: null,

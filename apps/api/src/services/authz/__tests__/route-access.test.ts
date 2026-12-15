@@ -62,7 +62,7 @@ function setup(mode: 'log' | 'enforce', active = true) {
     userId: 'u1',
     userType: 'coordinator',
     active,
-    orgs: [{ id: 'org-a', orgType: 'aggregator', relation: 'member', isDefault: false }],
+    orgs: [{ id: 'org-a', orgType: 'aggregator', relation: 'member' }],
   });
   _setActorResolver(resolver);
 }

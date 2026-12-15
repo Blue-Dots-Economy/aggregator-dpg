@@ -190,7 +190,7 @@ SELECT 'F12b database_mb' AS check_id, 'info' AS category,
 
 -- F13 coordinators of a real org whose url / locations / company / GST differ
 -- from another active member's (the org adopts nothing; they keep their own
--- values as a fallback) — and every flat coordinator (F14: into Default)
+-- values as a fallback)
 SELECT 'F13 coordinators_seeing_org_values' AS check_id, 'info' AS category, count(*) AS n FROM (
   SELECT a.parent_org_id
     FROM aggregators a
@@ -201,7 +201,10 @@ SELECT 'F13 coordinators_seeing_org_values' AS check_id, 'info' AS category, cou
       OR count(DISTINCT coalesce(nullif(btrim(a.contact->>'company'), ''), '')) > 1
       OR count(DISTINCT coalesce(nullif(btrim(a.contact->>'gstNumber'), ''), '')) > 1) d;
 
-SELECT 'F14 coordinators_into_default' AS check_id, 'info' AS category, count(*) AS n
+-- F14 coordinators with no org: 0028 would put them in the Default org and 0041
+--     refuses to remove it while they are there. Upgrade with an earlier release,
+--     give each an org (or delete it), then upgrade to this one.
+SELECT 'F14 coordinators_without_org' AS check_id, 'blocker' AS category, count(*) AS n
   FROM aggregators WHERE parent_org_id IS NULL;
 
 -- F15 one owner with two Keycloak subjects / F15b one subject on two owners (0027 refuses)

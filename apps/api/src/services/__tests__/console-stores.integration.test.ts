@@ -287,13 +287,6 @@ suite('console store methods (Postgres)', () => {
       expect(gone.ok && gone.value).toBeNull();
     });
 
-    it('never deletes the Default org', async () => {
-      const def = await orgs.findDefault();
-      if (!def.ok || !def.value) throw new Error('no Default');
-      const r = await orgs.deleteIfPending(def.value.id, future(), async () => true);
-      expect(r.ok && r.value).toBe('not_pending');
-    });
-
     it('deletes a stale pending org', async () => {
       const r = await orgs.deleteIfPending(ids.orgP, future(), async () => true);
       expect(r.ok && r.value).toBe('deleted');
@@ -338,12 +331,11 @@ suite('console store methods (Postgres)', () => {
   });
 
   describe('root handover of the home org', () => {
-    const cfg = (nfOwnerEmail: string, defaultOwnerEmail: string | null = null) => ({
+    const cfg = (nfOwnerEmail: string) => ({
       nfSlug: null,
       nfName: null,
       nfLegalName: null,
       nfOwnerEmail,
-      defaultOwnerEmail,
     });
     /** The home org; set by the first test, which the others build on. */
     let homeId = '';
@@ -420,12 +412,11 @@ suite('console store methods (Postgres)', () => {
       expect(refused?.root.ownerEmail).toBe('na1@x.test');
     });
 
-    it('moves the Default org with the root owner when no Default owner is configured', async () => {
+    it('hands the root and the home org to a new owner and releases the former one', async () => {
       const handed = await reconcileRootOrganisations(cfg('na3@x.test'), getDb());
       expect(handed?.root.ownerEmail).toBe('na3@x.test');
-      expect(handed?.defaultOrg.ownerEmail).toBe('na3@x.test');
       expect(handed?.networkAdminOrg?.ownerEmail).toBe('na3@x.test');
-      expect(handed?.changed).toMatchObject({ rootOwner: true, defaultOwner: true });
+      expect(handed?.changed).toMatchObject({ rootOwner: true });
       // na1 owns nothing now: its admin account is released, its coordinator
       // account in the home org stays, inactive.
       const na1Admin = await pool.query<{ n: number }>(
@@ -436,26 +427,6 @@ suite('console store methods (Postgres)', () => {
       const na1Coordinator = await coordinators.findByContactEmail('na1@x.test');
       expect(na1Coordinator.ok && na1Coordinator.value?.status).toBe('inactive');
       expect(na1Coordinator.ok && na1Coordinator.value?.parentOrgId).toBe(homeId);
-    });
-
-    it('applies the Default owner rules to the home org', async () => {
-      // An active teammate in the home org is refused as Default owner.
-      const mate = await reconcileRootOrganisations(cfg('na3@x.test', 'mate@x.test'), getDb());
-      expect(mate?.changed.defaultOwner).toBe(false);
-      expect(mate?.defaultOrg.ownerEmail).toBe('na3@x.test');
-      // So is a coordinator of an ordinary org, and the owner of another org.
-      const coord = await reconcileRootOrganisations(cfg('na3@x.test', 'c2@x.test'), getDb());
-      expect(coord?.defaultOrg.ownerEmail).toBe('na3@x.test');
-      const owner = await reconcileRootOrganisations(cfg('na3@x.test', 'owner.a@x.test'), getDb());
-      expect(owner?.defaultOrg.ownerEmail).toBe('na3@x.test');
-      // A former network admin, whose only coordinator account is the inactive
-      // one in the home org, may own the Default org.
-      const former = await reconcileRootOrganisations(cfg('na3@x.test', 'na1@x.test'), getDb());
-      expect(former?.changed.defaultOwner).toBe(true);
-      expect(former?.defaultOrg.ownerEmail).toBe('na1@x.test');
-      // Owning the home org does not count as owning another org.
-      const back = await reconcileRootOrganisations(cfg('na3@x.test', 'na3@x.test'), getDb());
-      expect(back?.defaultOrg.ownerEmail).toBe('na3@x.test');
     });
   });
 });

@@ -4,7 +4,6 @@ import { buildApp } from '../app.js';
 import { UserStoreFake, _setUserStore } from '../services/user-store/index.js';
 import {
   OrganisationStoreFake,
-  buildDefaultOrg,
   buildNetworkAdminOrg,
   buildOrganisation,
   _setOrganisationStore,
@@ -224,9 +223,15 @@ describe('invite read and accept routes', () => {
       expect(res.json()).toMatchObject({ org: { id: nao.id, name: 'Network Team' } });
     });
 
-    it('answers 409 TARGET_ORG_INACTIVE for a coordinator invite into the Default org', async () => {
-      orgStore.seed([buildDefaultOrg({ parentId: ROOT })]);
-      const token = await inviteToken('coordinator', { parentOrgId: buildDefaultOrg().id });
+    it('answers 409 TARGET_ORG_INACTIVE for a coordinator invite into a rejected org', async () => {
+      const rejected = buildOrganisation({
+        id: '00000000-0000-4000-8000-0000000000e9',
+        slug: 'rejected-org',
+        status: 'inactive',
+        parentId: ROOT,
+      });
+      orgStore.seed([rejected]);
+      const token = await inviteToken('coordinator', { parentOrgId: rejected.id });
       const res = await read('/v1/user/invite/read', token);
       expect(res.statusCode).toBe(409);
       expect(errorCode(res)).toBe('TARGET_ORG_INACTIVE');

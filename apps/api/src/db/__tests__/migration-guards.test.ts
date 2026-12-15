@@ -38,6 +38,8 @@ const BOOT_SAFE_AFTER_UPGRADE = [
   '0039_registration_links_voice_bot_key',
   // Adds `user_identities.user_type` and swaps its unique; idempotent.
   '0040_user_identities_user_type',
+  // Deletes the Default org when nothing references it, else refuses; a no-op once it is gone.
+  '0041_remove_default_org',
 ];
 
 const journal: JournalEntry[] = [

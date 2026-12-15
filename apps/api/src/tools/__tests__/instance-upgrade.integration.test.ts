@@ -102,23 +102,31 @@ async function seedOrg(pool: pg.Pool, slug: string, n: number): Promise<string> 
     pool,
     `INSERT INTO aggregator_orgs (slug, display_name, owner_email, owner_phone, status, created_at, updated_at)
      VALUES ($1, $1, $2, $3, 'active', $4, $4) RETURNING id`,
-    [slug, `owner${n}@x.test`, `+91930000000${n}`, STAMP],
+    [slug, `owner${n}@x.test`, `+9193000000${String(n).padStart(2, '0')}`, STAMP],
   );
   return r.id;
 }
 
-/** Seeds a coordinator in the 0022 shape, with its registration ledger row. */
+/** Offset for the owner numbers of the orgs `seedCoordinator` creates. */
+const OWN_ORG_OFFSET = 50;
+
+/**
+ * Seeds a coordinator in the 0022 shape, with its registration ledger row.
+ * Without `orgId` it gets an org of its own; `orgId: null` seeds a flat one.
+ */
 async function seedCoordinator(
   pool: pg.Pool,
   p: {
     slug: string;
     n: number;
-    orgId?: string;
+    orgId?: string | null;
     type?: string;
     inviteEmail?: string;
     status?: string;
   },
 ): Promise<string> {
+  const orgId =
+    p.orgId === undefined ? await seedOrg(pool, `org-${p.slug}`, p.n + OWN_ORG_OFFSET) : p.orgId;
   const contact = {
     name: `Coordinator ${p.n}`,
     email: `c${p.n}@x.test`,
@@ -136,7 +144,7 @@ async function seedCoordinator(
       p.type ?? null,
       JSON.stringify(contact),
       CONSENT,
-      p.orgId ?? null,
+      orgId,
       p.inviteEmail ?? null,
       STAMP,
       p.status ?? 'active',
@@ -233,7 +241,7 @@ suite('instance upgrade from 0022 (instance-upgrade run) — integration', () =>
   describe('a clean 0022 instance', () => {
     let pool: pg.Pool;
     let url: string;
-    const ids = {} as Record<'org' | 'inOrg' | 'flat' | 'invited', string>;
+    const ids = {} as Record<'org' | 'inOrg' | 'other' | 'invited', string>;
     let checked: { code: number; out: string };
     let dry: { code: number; out: string };
     let committed: { code: number; out: string };
@@ -243,7 +251,7 @@ suite('instance upgrade from 0022 (instance-upgrade run) — integration', () =>
       ({ pool, url } = await dbAt());
       ids.org = await seedOrg(pool, 'org-train-1', 1);
       ids.inOrg = await seedCoordinator(pool, { slug: 'c1', n: 1, orgId: ids.org, type: 'seeker' });
-      ids.flat = await seedCoordinator(pool, { slug: 'c2', n: 2 });
+      ids.other = await seedCoordinator(pool, { slug: 'c2', n: 2 });
       await pool.query(
         `INSERT INTO registration_invites (parent_org_id, email, status, expires_at, created_by, consumed_at)
          VALUES ($1, 'invited@x.test', 'consumed', now() + interval '7 days', 'it', $2)`,
@@ -295,15 +303,20 @@ suite('instance upgrade from 0022 (instance-upgrade run) — integration', () =>
       );
       expect(users.rows.map((r) => [r.id, r.org])).toEqual([
         [ids.inOrg, 'org-train-1'],
-        [ids.flat, 'default'],
+        [ids.other, 'org-c2'],
         [ids.invited, 'org-train-1'],
       ]);
       expect(users.rows[0]?.serves).toEqual(['seeker']);
+      const defaultOrg = await one<{ n: number }>(
+        pool,
+        `SELECT count(*)::int AS n FROM organisations WHERE slug = 'default'`,
+      );
+      expect(defaultOrg.n).toBe(0);
       const consent = await one<{ n: number }>(
         pool,
         `SELECT count(*)::int AS n FROM consent_record
           WHERE subject_type = 'user' AND user_id = ANY($1::uuid[])`,
-        [[ids.inOrg, ids.flat, ids.invited]],
+        [[ids.inOrg, ids.other, ids.invited]],
       );
       expect(consent.n).toBe(3);
       const invited = await one<{ invite_id: string | null }>(
@@ -415,6 +428,20 @@ suite('instance upgrade from 0022 (instance-upgrade run) — integration', () =>
       const f22 = await cli(url, ['run', '--dry-run']);
       expect(f22.out).toMatch(/F22 aggregator_profile_with_data\s+blocker\s+1/);
       expect(f22.code).toBe(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'refuses a coordinator with no org (F14): it would stay in the Default org that 0041 removes',
+    async () => {
+      const { pool, url } = await dbAt();
+      await seedCoordinator(pool, { slug: 'f1', n: 1, orgId: null });
+      const r = await cli(url, ['run', '--dry-run']);
+      expect(r.out).toMatch(/F14 coordinators_without_org\s+blocker\s+1/);
+      expect(r.out).toMatch(/REFUSED: 1 blocker\(s\)/);
+      expect(r.code).toBe(1);
+      expect(await rows(pool)).toBe(ROWS_AT_0022);
     },
     TIMEOUT_MS,
   );
