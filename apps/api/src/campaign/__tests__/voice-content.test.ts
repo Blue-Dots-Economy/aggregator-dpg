@@ -6,287 +6,177 @@
 import { describe, it, expect } from 'vitest';
 import { voiceContentSchema, voiceStartOptions } from '../voice-content.js';
 
+const SCHEDULE = {
+  timezone: 'Asia/Kolkata',
+  start_time: '09:00',
+  end_time: '18:00',
+  days: [1, 2, 3, 4, 5],
+};
+
+/** Minimal valid content. */
+const BASE = { agent_id: 'agent-123', schedule: SCHEDULE, max_retries: 0, retry_after_hrs: 1 };
+
+/** The `path`s of the issues a rejected content produces. */
+function issuePaths(content: unknown): string[] {
+  const res = voiceContentSchema.safeParse(content);
+  return res.success ? [] : res.error.issues.map((i) => i.path.join('.'));
+}
+
 describe('voiceContentSchema', () => {
-  it('parses a minimal voice content with required agent_id', () => {
-    const parsed = voiceContentSchema.parse({ agent_id: 'agent-123' });
-    expect(parsed.agent_id).toBe('agent-123');
-    expect(parsed.action).toBe('dispatch');
+  it('parses the minimal content and defaults action to "dispatch"', () => {
+    const parsed = voiceContentSchema.parse(BASE);
+    expect(parsed).toEqual({ ...BASE, action: 'dispatch' });
     expect(parsed.provider).toBeUndefined();
     expect(parsed.batch_name).toBeUndefined();
     expect(parsed.variables).toBeUndefined();
   });
 
-  it('defaults action to "dispatch"', () => {
-    const parsed = voiceContentSchema.parse({ agent_id: 'agent-123' });
-    expect(parsed.action).toBe('dispatch');
-  });
-
-  it('accepts explicit action "dispatch"', () => {
-    const parsed = voiceContentSchema.parse({ agent_id: 'agent-123', action: 'dispatch' });
-    expect(parsed.action).toBe('dispatch');
-  });
-
   it('rejects action values other than "dispatch"', () => {
-    const res = voiceContentSchema.safeParse({ agent_id: 'agent-123', action: 'other' });
-    expect(res.success).toBe(false);
+    expect(issuePaths({ ...BASE, action: 'other' })).toEqual(['action']);
   });
 
-  it('rejects missing agent_id', () => {
-    const res = voiceContentSchema.safeParse({ action: 'dispatch' });
-    expect(res.success).toBe(false);
-  });
+  it.each([['agent_id'], ['schedule'], ['max_retries'], ['retry_after_hrs']])(
+    'rejects content without %s, naming the field',
+    (field) => {
+      const content: Record<string, unknown> = { ...BASE };
+      delete content[field];
+      expect(issuePaths(content)).toEqual([field]);
+    },
+  );
 
   it('rejects empty agent_id', () => {
-    const res = voiceContentSchema.safeParse({ agent_id: '' });
-    expect(res.success).toBe(false);
+    expect(issuePaths({ ...BASE, agent_id: '' })).toEqual(['agent_id']);
   });
 
-  it('accepts optional provider "raya"', () => {
-    const parsed = voiceContentSchema.parse({ agent_id: 'agent-123', provider: 'raya' });
-    expect(parsed.provider).toBe('raya');
+  it('accepts provider "raya" and rejects others', () => {
+    expect(voiceContentSchema.parse({ ...BASE, provider: 'raya' }).provider).toBe('raya');
+    expect(issuePaths({ ...BASE, provider: 'unknown' })).toEqual(['provider']);
   });
 
-  it('rejects unknown provider value', () => {
-    const res = voiceContentSchema.safeParse({ agent_id: 'agent-123', provider: 'unknown' });
-    expect(res.success).toBe(false);
+  it('checks batch_name length 1-200', () => {
+    expect(voiceContentSchema.parse({ ...BASE, batch_name: 'my batch' }).batch_name).toBe(
+      'my batch',
+    );
+    expect(issuePaths({ ...BASE, batch_name: '' })).toEqual(['batch_name']);
+    expect(issuePaths({ ...BASE, batch_name: 'x'.repeat(201) })).toEqual(['batch_name']);
   });
 
-  it('accepts optional batch_name with length 1-200', () => {
-    const parsed = voiceContentSchema.parse({ agent_id: 'agent-123', batch_name: 'my batch' });
-    expect(parsed.batch_name).toBe('my batch');
+  it('accepts variables and rejects empty names', () => {
+    expect(voiceContentSchema.parse({ ...BASE, variables: ['a', 'b'] }).variables).toEqual([
+      'a',
+      'b',
+    ]);
+    expect(issuePaths({ ...BASE, variables: ['a', ''] })).toEqual(['variables.1']);
   });
 
-  it('rejects empty batch_name', () => {
-    const res = voiceContentSchema.safeParse({ agent_id: 'agent-123', batch_name: '' });
-    expect(res.success).toBe(false);
+  it('checks max_retries is a non-negative integer', () => {
+    expect(voiceContentSchema.parse({ ...BASE, max_retries: 3 }).max_retries).toBe(3);
+    expect(issuePaths({ ...BASE, max_retries: -1 })).toEqual(['max_retries']);
+    expect(issuePaths({ ...BASE, max_retries: 3.5 })).toEqual(['max_retries']);
   });
 
-  it('rejects batch_name exceeding 200 chars', () => {
-    const longName = 'x'.repeat(201);
-    const res = voiceContentSchema.safeParse({ agent_id: 'agent-123', batch_name: longName });
-    expect(res.success).toBe(false);
+  it('checks retry_after_hrs is non-negative', () => {
+    expect(voiceContentSchema.parse({ ...BASE, retry_after_hrs: 2.5 }).retry_after_hrs).toBe(2.5);
+    expect(issuePaths({ ...BASE, retry_after_hrs: -1 })).toEqual(['retry_after_hrs']);
   });
 
-  it('accepts optional variables as string array', () => {
-    const parsed = voiceContentSchema.parse({
-      agent_id: 'agent-123',
-      variables: ['var1', 'var2'],
-    });
-    expect(parsed.variables).toEqual(['var1', 'var2']);
+  it('checks max_concurrent_calls is a positive integer', () => {
+    expect(
+      voiceContentSchema.parse({ ...BASE, max_concurrent_calls: 10 }).max_concurrent_calls,
+    ).toBe(10);
+    expect(issuePaths({ ...BASE, max_concurrent_calls: 0 })).toEqual(['max_concurrent_calls']);
+    expect(issuePaths({ ...BASE, max_concurrent_calls: 10.5 })).toEqual(['max_concurrent_calls']);
   });
 
-  it('rejects variables with empty strings', () => {
-    const res = voiceContentSchema.safeParse({
-      agent_id: 'agent-123',
-      variables: ['var1', ''],
-    });
-    expect(res.success).toBe(false);
-  });
-
-  it('accepts optional schedule passthrough object', () => {
-    const schedule = { date: '2026-08-26', time: '10:00' };
-    const parsed = voiceContentSchema.parse({
-      agent_id: 'agent-123',
-      schedule,
-    });
-    expect(parsed.schedule).toEqual(schedule);
-  });
-
-  it('accepts optional max_retries as non-negative integer', () => {
-    const parsed = voiceContentSchema.parse({
-      agent_id: 'agent-123',
-      max_retries: 3,
-    });
-    expect(parsed.max_retries).toBe(3);
-  });
-
-  it('rejects negative max_retries', () => {
-    const res = voiceContentSchema.safeParse({
-      agent_id: 'agent-123',
-      max_retries: -1,
-    });
-    expect(res.success).toBe(false);
-  });
-
-  it('rejects non-integer max_retries', () => {
-    const res = voiceContentSchema.safeParse({
-      agent_id: 'agent-123',
-      max_retries: 3.5,
-    });
-    expect(res.success).toBe(false);
-  });
-
-  it('accepts optional retry_after_hrs as non-negative number', () => {
-    const parsed = voiceContentSchema.parse({
-      agent_id: 'agent-123',
-      retry_after_hrs: 2.5,
-    });
-    expect(parsed.retry_after_hrs).toBe(2.5);
-  });
-
-  it('rejects negative retry_after_hrs', () => {
-    const res = voiceContentSchema.safeParse({
-      agent_id: 'agent-123',
-      retry_after_hrs: -1,
-    });
-    expect(res.success).toBe(false);
-  });
-
-  it('accepts optional max_concurrent_calls as positive integer', () => {
-    const parsed = voiceContentSchema.parse({
-      agent_id: 'agent-123',
-      max_concurrent_calls: 10,
-    });
-    expect(parsed.max_concurrent_calls).toBe(10);
-  });
-
-  it('rejects non-positive max_concurrent_calls', () => {
-    const res = voiceContentSchema.safeParse({
-      agent_id: 'agent-123',
-      max_concurrent_calls: 0,
-    });
-    expect(res.success).toBe(false);
-  });
-
-  it('rejects non-integer max_concurrent_calls', () => {
-    const res = voiceContentSchema.safeParse({
-      agent_id: 'agent-123',
-      max_concurrent_calls: 10.5,
-    });
-    expect(res.success).toBe(false);
-  });
-
-  it('accepts optional selected_statuses as string array', () => {
-    const parsed = voiceContentSchema.parse({
-      agent_id: 'agent-123',
-      selected_statuses: ['active', 'pending'],
-    });
-    expect(parsed.selected_statuses).toEqual(['active', 'pending']);
+  it('accepts selected_statuses', () => {
+    expect(
+      voiceContentSchema.parse({ ...BASE, selected_statuses: ['Pending'] }).selected_statuses,
+    ).toEqual(['Pending']);
   });
 
   it('rejects unknown top-level keys (strict envelope)', () => {
-    const res = voiceContentSchema.safeParse({
-      agent_id: 'agent-123',
-      unknown_field: 'should fail',
-    });
-    expect(res.success).toBe(false);
+    expect(issuePaths({ ...BASE, unknown_field: 'x' })).toEqual(['']);
   });
 
-  it('parses full voice content with all fields', () => {
-    const schedule = { date: '2026-08-26' };
-    const parsed = voiceContentSchema.parse({
-      action: 'dispatch',
-      provider: 'raya',
-      agent_id: 'agent-123',
-      batch_name: 'batch-1',
-      variables: ['var1', 'var2'],
-      schedule,
-      max_retries: 3,
-      retry_after_hrs: 2,
-      max_concurrent_calls: 5,
-      selected_statuses: ['active'],
+  describe('schedule', () => {
+    const withSchedule = (patch: Record<string, unknown>) => ({
+      ...BASE,
+      schedule: { ...SCHEDULE, ...patch },
     });
-    expect(parsed.action).toBe('dispatch');
-    expect(parsed.provider).toBe('raya');
-    expect(parsed.agent_id).toBe('agent-123');
-    expect(parsed.batch_name).toBe('batch-1');
-    expect(parsed.variables).toEqual(['var1', 'var2']);
-    expect(parsed.schedule).toEqual(schedule);
-    expect(parsed.max_retries).toBe(3);
-    expect(parsed.retry_after_hrs).toBe(2);
-    expect(parsed.max_concurrent_calls).toBe(5);
-    expect(parsed.selected_statuses).toEqual(['active']);
+
+    it('rejects an unknown time zone', () => {
+      expect(issuePaths(withSchedule({ timezone: 'Mars/Olympus' }))).toEqual(['schedule.timezone']);
+    });
+
+    it.each([['9:00'], ['24:00'], ['09:60'], ['0900']])('rejects start_time %s', (t) => {
+      expect(issuePaths(withSchedule({ start_time: t }))).toEqual(['schedule.start_time']);
+    });
+
+    it('rejects an end_time not after start_time', () => {
+      expect(issuePaths(withSchedule({ start_time: '18:00', end_time: '09:00' }))).toEqual([
+        'schedule.end_time',
+      ]);
+      expect(issuePaths(withSchedule({ start_time: '09:00', end_time: '09:00' }))).toEqual([
+        'schedule.end_time',
+      ]);
+    });
+
+    it.each([[[]], [[0]], [[8]], [[1, 1]], [[1.5]]])('rejects days %j', (days) => {
+      expect(issuePaths(withSchedule({ days })).every((p) => p.startsWith('schedule.days'))).toBe(
+        true,
+      );
+      expect(issuePaths(withSchedule({ days }))).not.toEqual([]);
+    });
+
+    it('rejects unknown schedule keys', () => {
+      expect(issuePaths(withSchedule({ date: '2026-08-26' }))).toEqual(['schedule']);
+    });
+
+    it('accepts a full-day, every-day window', () => {
+      const full = { start_time: '00:00', end_time: '23:59', days: [1, 2, 3, 4, 5, 6, 7] };
+      expect(voiceContentSchema.parse(withSchedule(full)).schedule).toEqual({
+        ...SCHEDULE,
+        ...full,
+      });
+    });
   });
 });
 
 describe('voiceStartOptions', () => {
-  it('returns empty object when no passthrough keys are present', () => {
-    const content = voiceContentSchema.parse({ agent_id: 'agent-123' });
-    const options = voiceStartOptions(content);
-    expect(options).toEqual({});
-  });
-
-  it('returns only schedule when supplied', () => {
-    const schedule = { date: '2026-08-26', time: '10:00' };
-    const content = voiceContentSchema.parse({
-      agent_id: 'agent-123',
-      schedule,
+  it('returns the required start options', () => {
+    expect(voiceStartOptions(voiceContentSchema.parse(BASE))).toEqual({
+      schedule: SCHEDULE,
+      max_retries: 0,
+      retry_after_hrs: 1,
     });
-    const options = voiceStartOptions(content);
-    expect(options).toEqual({ schedule });
   });
 
-  it('returns only max_retries when supplied', () => {
+  it('adds the optional start options when supplied', () => {
     const content = voiceContentSchema.parse({
-      agent_id: 'agent-123',
-      max_retries: 3,
-    });
-    const options = voiceStartOptions(content);
-    expect(options).toEqual({ max_retries: 3 });
-  });
-
-  it('returns only retry_after_hrs when supplied', () => {
-    const content = voiceContentSchema.parse({
-      agent_id: 'agent-123',
-      retry_after_hrs: 2.5,
-    });
-    const options = voiceStartOptions(content);
-    expect(options).toEqual({ retry_after_hrs: 2.5 });
-  });
-
-  it('returns only max_concurrent_calls when supplied', () => {
-    const content = voiceContentSchema.parse({
-      agent_id: 'agent-123',
-      max_concurrent_calls: 10,
-    });
-    const options = voiceStartOptions(content);
-    expect(options).toEqual({ max_concurrent_calls: 10 });
-  });
-
-  it('returns only selected_statuses when supplied', () => {
-    const content = voiceContentSchema.parse({
-      agent_id: 'agent-123',
-      selected_statuses: ['active', 'pending'],
-    });
-    const options = voiceStartOptions(content);
-    expect(options).toEqual({ selected_statuses: ['active', 'pending'] });
-  });
-
-  it('returns multiple passthrough keys when supplied', () => {
-    const schedule = { date: '2026-08-26' };
-    const content = voiceContentSchema.parse({
-      agent_id: 'agent-123',
-      schedule,
-      max_retries: 3,
-      retry_after_hrs: 2,
+      ...BASE,
       max_concurrent_calls: 5,
-      selected_statuses: ['active'],
+      selected_statuses: ['Pending'],
     });
-    const options = voiceStartOptions(content);
-    expect(options).toEqual({
-      schedule,
-      max_retries: 3,
-      retry_after_hrs: 2,
+    expect(voiceStartOptions(content)).toEqual({
+      schedule: SCHEDULE,
+      max_retries: 0,
+      retry_after_hrs: 1,
       max_concurrent_calls: 5,
-      selected_statuses: ['active'],
+      selected_statuses: ['Pending'],
     });
   });
 
-  it('ignores non-passthrough fields', () => {
-    const content = voiceContentSchema.parse({
-      agent_id: 'agent-123',
-      action: 'dispatch',
-      provider: 'raya',
-      batch_name: 'batch-1',
-      variables: ['var1'],
-      max_retries: 3,
-    });
-    const options = voiceStartOptions(content);
-    expect(options).toEqual({ max_retries: 3 });
-    expect(options).not.toHaveProperty('agent_id');
-    expect(options).not.toHaveProperty('action');
-    expect(options).not.toHaveProperty('provider');
-    expect(options).not.toHaveProperty('batch_name');
-    expect(options).not.toHaveProperty('variables');
+  it('ignores fields that are not start options', () => {
+    const options = voiceStartOptions(
+      voiceContentSchema.parse({
+        ...BASE,
+        provider: 'raya',
+        batch_name: 'batch-1',
+        variables: ['var1'],
+      }),
+    );
+    for (const k of ['agent_id', 'action', 'provider', 'batch_name', 'variables']) {
+      expect(options).not.toHaveProperty(k);
+    }
   });
 });

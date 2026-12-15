@@ -180,7 +180,7 @@ describe('campaign job client', () => {
     expect(sets.some((s) => s.completedAt instanceof Date)).toBe(true);
   });
 
-  it('markSubmitted sets submitted + raya_batch_id (+ provider_ref when given)', async () => {
+  it('markSubmitted sets sent + raya_batch_id (+ provider_ref when given)', async () => {
     queue(undefined);
     await client.markSubmitted('job-1', 'a', { providerBatchRef: 'batch-1', providerRef: 'ref-1' });
     expect(
@@ -188,7 +188,7 @@ describe('campaign job client', () => {
       // (`rayaBatchId`, unchanged) — `markSubmitted`'s `providerBatchRef` arg
       // is mapped onto it, not passed through verbatim.
       sets.some(
-        (s) => s.status === 'submitted' && s.rayaBatchId === 'batch-1' && s.providerRef === 'ref-1',
+        (s) => s.status === 'sent' && s.rayaBatchId === 'batch-1' && s.providerRef === 'ref-1',
       ),
     ).toBe(true);
   });
@@ -197,7 +197,7 @@ describe('campaign job client', () => {
     queue(undefined);
     await client.markSubmitted('job-1', 'a', { providerBatchRef: 'batch-2' });
     const set = sets.at(-1)!;
-    expect(set.status).toBe('submitted');
+    expect(set.status).toBe('sent');
     expect('providerRef' in set).toBe(false);
   });
 

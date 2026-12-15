@@ -8,11 +8,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
+import { UserStoreFake, buildCoordinator, _setUserStore } from '../services/user-store/index.js';
 import {
-  AggregatorStoreFake,
-  buildAggregator,
-  _setAggregatorStore,
-} from '../services/aggregator-store/index.js';
+  _setActorResolver,
+  ActorResolverFake,
+  buildNetworkAdminActor,
+} from '../services/auth/actor/index.js';
 import {
   InMemoryCampaignJobStore,
   _setCampaignJobStore,
@@ -47,11 +48,11 @@ describe('POST /v1/campaign/export', () => {
     store = new InMemoryCampaignJobStore();
     _setCampaignJobStore(store);
 
-    const aggStore = new AggregatorStoreFake();
+    const aggStore = new UserStoreFake();
     aggStore.seed([
-      buildAggregator({ id: 'agg-1', contactEmail: 'aggregator@org.example', status: 'active' }),
+      buildCoordinator({ id: 'agg-1', contactEmail: 'aggregator@org.example', status: 'active' }),
     ]);
-    _setAggregatorStore(aggStore);
+    _setUserStore(aggStore);
 
     _resetJwks();
     process.env.KEYCLOAK_URL = 'http://kc.local';
@@ -60,7 +61,7 @@ describe('POST /v1/campaign/export', () => {
       if (token === 'good') {
         return {
           sub: 'u1',
-          aggregator_id: 'agg-1',
+          user_id: 'agg-1',
           signalstack_org_id: 'org_5d3b7fa4-x',
           azp: 'campaign-manager',
         };
@@ -74,8 +75,25 @@ describe('POST /v1/campaign/export', () => {
   afterEach(async () => {
     await app?.close();
     _setAccessTokenVerifier(null);
-    _setAggregatorStore(null);
+    _setUserStore(null);
     _setCampaignJobStore(null);
+    _setActorResolver(null);
+  });
+
+  it('refuses the network admin with 403 NOT_THROUGH_ROOT: export releases personal data', async () => {
+    const resolver = new ActorResolverFake();
+    resolver.seed('admin-sub', buildNetworkAdminActor());
+    _setActorResolver(resolver);
+    _setAccessTokenVerifier(async (token) => {
+      if (token === 'admin') {
+        return { sub: 'admin-sub', azp: 'campaign-manager', email: 'admin@network.example' };
+      }
+      throw new Error('invalid');
+    });
+    const res = await post({ item_ids: [VALID_UUID] }, { authorization: 'Bearer admin' });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error.fields.reason).toBe('NOT_THROUGH_ROOT');
+    expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
   });
 
   function post(payload: unknown, headers: Record<string, string> = {}) {
@@ -109,7 +127,7 @@ describe('POST /v1/campaign/export', () => {
       if (token === 'good') {
         return {
           sub: 'u1',
-          aggregator_id: 'agg-1',
+          user_id: 'agg-1',
           signalstack_org_id: 'org_5d3b7fa4-x',
           azp: 'campaign-manager',
           email: 'user@sanketika.in',
@@ -162,7 +180,7 @@ describe('POST /v1/campaign/export', () => {
     // Seed the per-org active-job cap (default 3) so the request is the 4th.
     for (let i = 0; i < 3; i++) {
       await store.createJob({
-        aggregatorId: 'agg-1',
+        userId: 'agg-1',
         signalstackOrgId: 'org_5d3b7fa4-x',
         channel: 'export',
         metadata: [],
@@ -182,7 +200,7 @@ describe('POST /v1/campaign/export', () => {
       if (token === 'good') {
         return {
           sub: 'u1',
-          aggregator_id: 'agg-1',
+          user_id: 'agg-1',
           signalstack_org_id: 'org_5d3b7fa4-x',
           azp: 'aggregator-portal',
         };
@@ -196,11 +214,11 @@ describe('POST /v1/campaign/export', () => {
   });
 
   it('returns 403 AGGREGATOR_INACTIVE when the requesting aggregator is not active', async () => {
-    const aggStore = new AggregatorStoreFake();
+    const aggStore = new UserStoreFake();
     aggStore.seed([
-      buildAggregator({ id: 'agg-1', contactEmail: 'aggregator@org.example', status: 'inactive' }),
+      buildCoordinator({ id: 'agg-1', contactEmail: 'aggregator@org.example', status: 'inactive' }),
     ]);
-    _setAggregatorStore(aggStore);
+    _setUserStore(aggStore);
     const res = await post({ item_ids: [VALID_UUID] });
     expect(res.statusCode).toBe(403);
     expect(res.json().error.fields.reason).toBe('AGGREGATOR_INACTIVE');
@@ -208,9 +226,9 @@ describe('POST /v1/campaign/export', () => {
   });
 
   it('returns 403 RECIPIENT_UNRESOLVED when neither token nor aggregator has an email', async () => {
-    const aggStore = new AggregatorStoreFake();
-    aggStore.seed([buildAggregator({ id: 'agg-1', contactEmail: '', status: 'active' })]);
-    _setAggregatorStore(aggStore);
+    const aggStore = new UserStoreFake();
+    aggStore.seed([buildCoordinator({ id: 'agg-1', contactEmail: '', status: 'active' })]);
+    _setUserStore(aggStore);
     const res = await post({ item_ids: [VALID_UUID] });
     expect(res.statusCode).toBe(403);
     expect(res.json().error.fields.reason).toBe('RECIPIENT_UNRESOLVED');
@@ -227,7 +245,7 @@ describe('POST /v1/campaign/export', () => {
 
   it('returns 403 when the token has no signalstack_org_id claim', async () => {
     _setAccessTokenVerifier(async (token) => {
-      if (token === 'good') return { sub: 'u1', aggregator_id: 'agg-1', azp: 'campaign-manager' };
+      if (token === 'good') return { sub: 'u1', user_id: 'agg-1', azp: 'campaign-manager' };
       throw new Error('invalid');
     });
     const res = await post({ item_ids: [VALID_UUID] });
@@ -270,11 +288,11 @@ describe('POST /v1/campaign/export', () => {
   });
 
   // Reverse direction of the #692 auth split, asserted at the REAL route rather
-  // than only against the requireCampaignAuth helper: the campaign-manager
+  // than only against the requireCampaignCaller helper: the campaign-manager
   // SYSTEM token shares this client's azp, so nothing but the guard stops it
   // reaching participant PII here. Two shapes, because they fail on different
   // checks and a refactor could plausibly break one and not the other.
-  it('rejects the campaign-manager system token (correctly provisioned: no aggregator_id)', async () => {
+  it('rejects the campaign-manager system token (correctly provisioned: no user_id)', async () => {
     _setAccessTokenVerifier(async (token) => {
       if (token === 'good') {
         return {
@@ -287,7 +305,7 @@ describe('POST /v1/campaign/export', () => {
     });
     const res = await post({ item_ids: [VALID_UUID] });
     expect(res.statusCode).toBe(403);
-    expect(res.json().error.fields.reason).toBe('MISSING_AGGREGATOR_ID');
+    expect(res.json().error.fields.reason).toBe('SYSTEM_TOKEN_NOT_PERMITTED');
   });
 
   it('rejects a MISPROVISIONED system token that does carry org claims', async () => {
@@ -299,7 +317,7 @@ describe('POST /v1/campaign/export', () => {
           sub: 'sa-uuid',
           azp: 'campaign-manager',
           preferred_username: 'service-account-campaign-manager',
-          aggregator_id: 'agg-1',
+          user_id: 'agg-1',
           signalstack_org_id: 'org_5d3b7fa4-x',
         };
       }
