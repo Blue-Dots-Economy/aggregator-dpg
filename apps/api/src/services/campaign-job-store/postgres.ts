@@ -54,6 +54,7 @@ export class PostgresCampaignJobStore extends CampaignJobStoreBase {
       const result = await getDb().transaction(async (tx) => {
         const values = {
           userId: input.userId,
+          ...(input.orgId ? { orgId: input.orgId } : {}),
           signalstackOrgId: input.signalstackOrgId,
           channel: input.channel,
           metadata: input.metadata,

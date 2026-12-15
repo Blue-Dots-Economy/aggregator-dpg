@@ -296,6 +296,9 @@ describe('audit rows never contain a participant PII value (#617)', () => {
       ],
       content: {
         agent_id: 'agent-123',
+        schedule: { timezone: 'Asia/Kolkata', start_time: '09:00', end_time: '18:00', days: [1] },
+        max_retries: 0,
+        retry_after_hrs: 1,
         variables: ['role', PII[0], PII[1], PII[2]],
       },
     });

@@ -7,41 +7,168 @@
  * `signalstack_org_id` claim.
  *
  * The same client also issues the system (client credentials) token for the
- * dump route. `requireCampaignAuth` rejects the system username;
+ * dump route. `requireCampaignCaller` rejects the system username;
  * `requireCampaignSystemAuth` requires it.
  *
  * @module @aggregator-dpg/api
  */
 import type { FastifyRequest } from 'fastify';
-import { authenticate, authenticateAny, type AuthContext } from '../services/auth/access-token.js';
-import { campaignDumpServiceAccount, campaignManagerAllowedAzp } from '../config.js';
+import { NOT_THROUGH_ROOT } from '@aggregator-dpg/rbac';
+import {
+  authenticateAny,
+  authenticateUserOrSubject,
+  type AnyAuthContext,
+  type AuthContext,
+} from '../services/auth/access-token.js';
+import { config, campaignDumpServiceAccount, campaignManagerAllowedAzp } from '../config.js';
 import { httpError, type HttpError } from '../errors/http-error.js';
 import { callerFromAuth, recordRouteCaller } from '../services/authz/index.js';
+import type { RouteAccess } from '../services/authz/route-access.js';
+import { getActorResolver, networkRootOrgId } from '../services/auth/actor/index.js';
+import { logger } from '../logger.js';
+
+/** A campaign caller: a coordinator, or the network admin. */
+export type CampaignCaller = {
+  userId: string;
+  signalstackOrgId: string;
+  subject: string;
+  azp?: string;
+} & (
+  | { scope: 'aggregator'; email?: string }
+  /** `orgId` is the root organisation, stamped on the job. */
+  | { scope: 'network'; orgId: string; email: string }
+);
 
 /**
- * Authenticates a campaign request and returns the auth context, or throws the
- * catalogue error (401/403).
+ * Authenticates a campaign request from a coordinator or the network admin.
  *
- * @param req - The inbound request carrying the Bearer token.
- * @returns The verified {@link AuthContext}.
- * @throws `UNAUTHORIZED`/`FORBIDDEN` when auth fails; `FORBIDDEN` for the campaign-manager system token.
+ * @param req - The inbound request.
+ * @returns The caller.
+ * @throws `UNAUTHORIZED`, `FORBIDDEN`, `DB_UNAVAILABLE` or `CAMPAIGN_NOT_CONFIGURED`.
  */
-export async function requireCampaignAuth(req: FastifyRequest): Promise<AuthContext> {
-  const result = await authenticate(req, { allowedAzp: campaignManagerAllowedAzp() });
+export async function requireCampaignCaller(req: FastifyRequest): Promise<CampaignCaller> {
+  const result = await authenticateUserOrSubject(req, { allowedAzp: campaignManagerAllowedAzp() });
   if (!result.ok) {
-    const code = result.error.code === 'MISSING_USER_ID' ? 'FORBIDDEN' : 'UNAUTHORIZED';
-    throw httpError(code, { detail: result.error.message, fields: { reason: result.error.code } });
+    throw httpError('UNAUTHORIZED', {
+      detail: result.error.message,
+      fields: { reason: result.error.code },
+    });
   }
-  // The system token shares this client's `azp`. Reject it even if it was
-  // given a `user_id` by mistake, so it can never reach org-scoped PII.
-  if (result.context.preferredUsername === campaignDumpServiceAccount()) {
+  if (result.kind === 'subject') return requireNetworkAdmin(req, result.context);
+  const auth = await requireCoordinator(req, result.context);
+  return {
+    scope: 'aggregator',
+    userId: auth.userId,
+    signalstackOrgId: requireOrgId(auth),
+    subject: auth.subject,
+    ...(auth.email ? { email: auth.email } : {}),
+    ...(auth.azp ? { azp: auth.azp } : {}),
+  };
+}
+
+/** Accepts a coordinator token. */
+async function requireCoordinator(req: FastifyRequest, auth: AuthContext): Promise<AuthContext> {
+  assertNotSystemToken(auth.preferredUsername);
+  await recordRouteCaller(req, callerFromAuth(auth));
+  return auth;
+}
+
+/** Rejects the campaign-manager system token (same `azp`). */
+function assertNotSystemToken(preferredUsername: string | undefined): void {
+  if (preferredUsername === campaignDumpServiceAccount()) {
     throw httpError('FORBIDDEN', {
       detail: 'the campaign-manager system token cannot access org-scoped campaign routes',
       fields: { reason: 'SYSTEM_TOKEN_NOT_PERMITTED' },
     });
   }
-  await recordRouteCaller(req, callerFromAuth(result.context));
-  return result.context;
+}
+
+/** Admits a token with no `user_id` only when its `sub` owns the root organisation. */
+async function requireNetworkAdmin(
+  req: FastifyRequest,
+  auth: AnyAuthContext,
+): Promise<CampaignCaller> {
+  assertNotSystemToken(auth.preferredUsername);
+  if (routeExposesPii(req.routeOptions?.config?.rbac)) {
+    throw forbidNetworkAdmin(
+      auth.subject,
+      'NOT_THROUGH_ROOT',
+      'a login without a user account cannot use a campaign that releases personal data',
+    );
+  }
+
+  const resolved = await getActorResolver().resolve({ subject: auth.subject });
+  if (!resolved.ok) {
+    throw httpError('DB_UNAVAILABLE', {
+      cause: resolved.error,
+      fields: { sub_operation: 'actorResolver.resolve' },
+    });
+  }
+  const actor = resolved.value;
+  if (!actor) {
+    throw forbidNetworkAdmin(auth.subject, 'ACCOUNT_NOT_LINKED', 'no account for this login');
+  }
+  if (!actor.active) {
+    throw forbidNetworkAdmin(auth.subject, 'ACCOUNT_INACTIVE', 'the account is not active');
+  }
+  const rootOrgId = networkRootOrgId(actor);
+  if (!rootOrgId) {
+    throw forbidNetworkAdmin(
+      auth.subject,
+      'NOT_NETWORK_ADMIN',
+      'the account does not own the network root organisation',
+    );
+  }
+
+  const signalstackOrgId = config.SIGNALSTACK_ACTING_ORG_ID;
+  if (!signalstackOrgId) {
+    logger.error({
+      operation: 'campaign.networkAdminAuth',
+      status: 'failure',
+      reason: 'SIGNALSTACK_ACTING_ORG_ID_UNSET',
+      sub: auth.subject,
+    });
+    throw httpError('CAMPAIGN_NOT_CONFIGURED');
+  }
+  if (!auth.email) {
+    throw forbidNetworkAdmin(auth.subject, 'RECIPIENT_UNRESOLVED', 'the token has no email claim');
+  }
+
+  return {
+    scope: 'network',
+    userId: actor.userId,
+    orgId: rootOrgId,
+    signalstackOrgId,
+    email: auth.email,
+    subject: auth.subject,
+    ...(auth.authorizedParty ? { azp: auth.authorizedParty } : {}),
+  };
+}
+
+/** Whether a route may release personal data (`NOT_THROUGH_ROOT`); `true` when undeclared. */
+function routeExposesPii(decl: RouteAccess | undefined): boolean {
+  if (decl && 'capability' in decl) return NOT_THROUGH_ROOT.includes(decl.capability);
+  if (decl && 'anyCapability' in decl) {
+    return decl.anyCapability.some((capability) => NOT_THROUGH_ROOT.includes(capability));
+  }
+  return true;
+}
+
+/**
+ * Checks at startup that network-admin campaigns can run.
+ *
+ * @throws {Error} If `SIGNALSTACK_ACTING_ORG_ID` is not set.
+ */
+export function assertNetworkCampaignConfig(): void {
+  if (!config.SIGNALSTACK_ACTING_ORG_ID) {
+    throw new Error('SIGNALSTACK_ACTING_ORG_ID is not set: network admin campaigns cannot run');
+  }
+}
+
+/** Logs a refused network-admin request and builds its 403. */
+function forbidNetworkAdmin(subject: string, reason: string, detail: string): HttpError {
+  logger.warn({ operation: 'campaign.networkAdminAuth', status: 'failure', reason, sub: subject });
+  return httpError('FORBIDDEN', { detail, fields: { reason } });
 }
 
 /**

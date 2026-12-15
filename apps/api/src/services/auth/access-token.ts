@@ -525,13 +525,15 @@ export async function authenticateAny(
   if (!payload.sub) {
     return { ok: false, error: { code: 'INVALID_TOKEN', message: 'missing sub claim' } };
   }
+  return { ok: true, context: buildAnyAuthContext(payload.sub, payload) };
+}
+
+/** Builds an {@link AnyAuthContext} from verified claims. */
+function buildAnyAuthContext(subject: string, payload: JWTPayload): AnyAuthContext {
   const claims = payload as Record<string, unknown>;
   const claim = readUserIdClaim(payload);
   const userId = claim.kind === 'present' ? claim.userId : undefined;
-  const ctx: AnyAuthContext = {
-    subject: payload.sub,
-    isUser: Boolean(userId),
-  };
+  const ctx: AnyAuthContext = { subject, isUser: Boolean(userId) };
   if (typeof claims.azp === 'string') ctx.authorizedParty = claims.azp;
   if (typeof claims.client_id === 'string') ctx.clientId = claims.client_id;
   if (typeof claims.preferred_username === 'string') {
@@ -539,7 +541,33 @@ export async function authenticateAny(
   }
   if (userId) ctx.userId = userId;
   if (typeof claims.email === 'string') ctx.email = claims.email;
-  return { ok: true, context: ctx };
+  return ctx;
+}
+
+/** Outcome of {@link authenticateUserOrSubject}. */
+export type UserOrSubjectResult =
+  | { ok: true; kind: 'user'; context: AuthContext }
+  | { ok: true; kind: 'subject'; context: AnyAuthContext }
+  | { ok: false; error: AuthError };
+
+/**
+ * Verifies the Bearer token and says whether it carries `user_id`.
+ *
+ * @param req - The Fastify request.
+ * @param opts.allowedAzp - `azp` allow-list that replaces `KEYCLOAK_ALLOWED_AZP`.
+ * @returns The user or subject context, or the auth error.
+ */
+export async function authenticateUserOrSubject(
+  req: FastifyRequest,
+  opts?: { allowedAzp?: readonly string[] },
+): Promise<UserOrSubjectResult> {
+  const verified = await verifyRequest(req, opts);
+  if (!verified.ok) return verified;
+  const { sub, payload } = verified;
+  const claim = readUserIdClaim(payload);
+  return claim.kind === 'present'
+    ? { ok: true, kind: 'user', context: hydrateContext(sub, claim.userId, payload) }
+    : { ok: true, kind: 'subject', context: buildAnyAuthContext(sub, payload) };
 }
 
 /**

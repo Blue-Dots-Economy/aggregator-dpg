@@ -39,7 +39,7 @@ export function registerCampaignVoiceRoutes(base: FastifyInstance): void {
         tags: ['campaign'],
         summary: 'Request an async voice-call campaign dispatch',
         description:
-          'Creates a durable campaign job that dispatches a Raya voice-call batch to the given owned items. Body is the shared campaign envelope { item_ids, metadata[], content{} } where content is the voice dispatch request (agent_id required; action is dispatch-only in v1). Send an Idempotency-Key header to make retries safe. Returns 202 { status, requested, job_id }; poll GET /v1/campaign/voice/{job_id} for status.',
+          'Creates a durable campaign job that dispatches a Raya voice-call batch to the given owned items. Body is the shared campaign envelope { item_ids, metadata[], content{} } where content is the voice dispatch request (agent_id, schedule, max_retries and retry_after_hrs required; action is dispatch-only in v1). Send an Idempotency-Key header to make retries safe. Returns 202 { status, requested, job_id }; poll GET /v1/campaign/voice/{job_id} for status.',
         security: [{ bearerAuth: [] }],
         body: campaignEnvelopeSchema,
         response: campaignSubmitResponses(),

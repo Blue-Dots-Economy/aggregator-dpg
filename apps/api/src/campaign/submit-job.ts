@@ -19,7 +19,7 @@ import type {
 import { enqueueCampaignProcess } from '../services/campaign-process-queue/index.js';
 import { dedupeItemIds, metadataValue } from './envelope.js';
 import type { CampaignEnvelope } from './envelope.js';
-import { requireCampaignAuth, requireOrgId } from './auth.js';
+import { requireCampaignCaller } from './auth.js';
 import { consume } from '../services/rate-limiter/index.js';
 import { httpError } from '../errors/http-error.js';
 import type { ErrorCode } from '../errors/codes.js';
@@ -77,9 +77,12 @@ export async function submitCampaignJob<C extends Record<string, unknown>>(
   envelope: CampaignEnvelope,
   opts: SubmitCampaignJobOptions<C>,
 ): Promise<void> {
-  const auth = await requireCampaignAuth(req);
-  const orgId = requireOrgId(auth);
-  const requestedBy = await resolveRequestedBy(auth.userId, auth.email);
+  const caller = await requireCampaignCaller(req);
+  const orgId = caller.signalstackOrgId;
+  const requestedBy =
+    caller.scope === 'network'
+      ? caller.email
+      : await resolveRequestedBy(caller.userId, caller.email);
 
   const content = opts.parseContent(envelope.content);
 
@@ -112,7 +115,8 @@ export async function submitCampaignJob<C extends Record<string, unknown>>(
 
   const idempotencyKey = readIdempotencyKey(req);
   const created = await store.createJob({
-    userId: auth.userId,
+    userId: caller.userId,
+    ...(caller.scope === 'network' ? { orgId: caller.orgId } : {}),
     signalstackOrgId: orgId,
     channel: opts.channel,
     metadata: envelope.metadata,
@@ -137,9 +141,9 @@ export async function submitCampaignJob<C extends Record<string, unknown>>(
         getCampaignAuditWriter().recordRequested({
           correlationId: created.value.job.id,
           channel: opts.channel,
-          actorUserId: auth.subject,
+          actorUserId: caller.subject,
           actorSignalstackOrgId: orgId,
-          ...(auth.azp ? { actorAzp: auth.azp } : {}),
+          ...(caller.azp ? { actorAzp: caller.azp } : {}),
           piiFields: opts.piiFields(content),
           itemCount: itemIds.length,
           requestedAt: new Date(),

@@ -26,6 +26,7 @@ import { warnOrgTreeOverLimits } from './services/org-tree-warnings.js';
 import { initRbac, stopRbacRefresh } from './services/authz/index.js';
 import { startTokenRolesRepair, stopTokenRolesRepair } from './services/authz/token-roles-sweep.js';
 import { setEmailBrand } from './services/email-templates/shared.js';
+import { assertNetworkCampaignConfig } from './campaign/auth.js';
 import {
   loadEmailMessageOverrides,
   assertMessagesComplete,
@@ -44,6 +45,15 @@ async function main(): Promise<void> {
   }
 
   initObjectStorage(config);
+  try {
+    assertNetworkCampaignConfig();
+  } catch (err) {
+    logger.error(
+      { err, operation: 'config.checkNetworkCampaign', status: 'failure' },
+      'invalid config',
+    );
+    process.exit(1);
+  }
   const app = await buildApp();
 
   // Load the RBAC role snapshot once. No-op with RBAC_MODE=off; otherwise an

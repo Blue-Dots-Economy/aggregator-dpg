@@ -234,6 +234,27 @@ export function phoneForSchema(
   return re.test(phone.nationalNumber) ? phone.nationalNumber : e164;
 }
 
+/** A stored phone split into calling code (no `+`) and national number. */
+export interface SplitPhone {
+  countryCallingCode: string;
+  nationalNumber: string;
+}
+
+/**
+ * Splits an E.164 phone into calling code and national number.
+ *
+ * @param e164 - A number as {@link parsePhone} returns it.
+ * @returns The two parts, or `null` when invalid.
+ */
+export function splitStoredPhone(e164: string): SplitPhone | null {
+  const phone = STORED_PHONE_REGEX.test(e164) ? parsePhoneNumberFromString(e164) : undefined;
+  if (!phone?.isValid()) return null;
+  return {
+    countryCallingCode: String(phone.countryCallingCode),
+    nationalNumber: String(phone.nationalNumber),
+  };
+}
+
 /**
  * Describes a country for a phone box: its dial code, how many digits its
  * mobiles have, and a sample mobile number.

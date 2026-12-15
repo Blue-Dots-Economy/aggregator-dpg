@@ -14,6 +14,12 @@ export type {
   ResolveActorInput,
 } from './interface.js';
 export { StoreActorResolver } from './store.js';
-export { isNetworkAdmin, ownedOrgIds } from './facts.js';
+export { isNetworkAdmin, networkRootOrgId, ownedOrgIds } from './facts.js';
 export { requireActor, type ResolvedCaller } from './require.js';
-export { ActorResolverFake, buildAdminActor, buildCoordinatorActor } from './testing.js';
+export {
+  ActorResolverFake,
+  buildAdminActor,
+  buildCoordinatorActor,
+  buildNetworkAdminActor,
+  NETWORK_ROOT_ORG_ID,
+} from './testing.js';

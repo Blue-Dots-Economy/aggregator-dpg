@@ -6,11 +6,17 @@ process.env.SIGNALSTACK_ACTING_ORG_ID = 'svc';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
+import { config } from '../config.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import {
   InMemoryCampaignJobStore,
   _setCampaignJobStore,
 } from '../services/campaign-job-store/index.js';
+import {
+  _setActorResolver,
+  ActorResolverFake,
+  buildNetworkAdminActor,
+} from '../services/auth/actor/index.js';
 
 const ORG = 'org_5d3b7fa4-x';
 
@@ -36,6 +42,7 @@ async function seedJob(
 describe('campaign job status endpoints', () => {
   let app: FastifyInstance;
   let store: InMemoryCampaignJobStore;
+  const previousActingOrg = config.SIGNALSTACK_ACTING_ORG_ID;
 
   beforeEach(async () => {
     store = new InMemoryCampaignJobStore();
@@ -53,6 +60,9 @@ describe('campaign job status endpoints', () => {
           azp: 'campaign-manager',
         };
       }
+      if (token === 'network-admin') {
+        return { sub: 'admin-sub', azp: 'campaign-manager', email: 'admin@network.example' };
+      }
       if (token === 'other-org') {
         return {
           sub: 'u2',
@@ -64,6 +74,11 @@ describe('campaign job status endpoints', () => {
       throw new Error('invalid');
     });
 
+    const resolver = new ActorResolverFake();
+    resolver.seed('admin-sub', buildNetworkAdminActor());
+    _setActorResolver(resolver);
+    config.SIGNALSTACK_ACTING_ORG_ID = 'svc';
+
     app = await buildApp();
   });
 
@@ -71,9 +86,60 @@ describe('campaign job status endpoints', () => {
     await app?.close();
     _setAccessTokenVerifier(null);
     _setCampaignJobStore(null);
+    _setActorResolver(null);
+    config.SIGNALSTACK_ACTING_ORG_ID = previousActingOrg;
   });
 
   const auth = { authorization: 'Bearer good' };
+
+  it('lists only network jobs for the network admin, and only its own jobs for a coordinator', async () => {
+    const networkJob = await seedJob(store, 'svc', ['a'], 'voice');
+    const coordinatorJob = await seedJob(store, ORG, ['b'], 'voice');
+
+    const asAdmin = await app.inject({
+      method: 'GET',
+      url: '/v1/campaign/voice',
+      headers: { authorization: 'Bearer network-admin' },
+    });
+    expect(asAdmin.statusCode).toBe(200);
+    expect(asAdmin.json().jobs.map((j: { job_id: string }) => j.job_id)).toEqual([networkJob]);
+
+    const asCoordinator = await app.inject({
+      method: 'GET',
+      url: '/v1/campaign/voice',
+      headers: auth,
+    });
+    expect(asCoordinator.json().jobs.map((j: { job_id: string }) => j.job_id)).toEqual([
+      coordinatorJob,
+    ]);
+  });
+
+  it('lets the network admin poll a network job and answers 403 for a coordinator job', async () => {
+    const networkJob = await seedJob(store, 'svc', ['a'], 'voice');
+    const coordinatorJob = await seedJob(store, ORG, ['b'], 'voice');
+    const headers = { authorization: 'Bearer network-admin' };
+
+    const own = await app.inject({
+      method: 'GET',
+      url: `/v1/campaign/voice/${networkJob}`,
+      headers,
+    });
+    expect(own.statusCode).toBe(200);
+
+    const other = await app.inject({
+      method: 'GET',
+      url: `/v1/campaign/voice/${coordinatorJob}`,
+      headers,
+    });
+    expect(other.statusCode).toBe(403);
+
+    const coordinatorOnNetwork = await app.inject({
+      method: 'GET',
+      url: `/v1/campaign/voice/${networkJob}`,
+      headers: auth,
+    });
+    expect(coordinatorOnNetwork.statusCode).toBe(403);
+  });
 
   it('GET /:job_id returns the job status and per-item outcomes', async () => {
     const jobId = await seedJob(store, ORG, ['a', 'b']);

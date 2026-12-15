@@ -12,7 +12,17 @@ import type { Actor } from './interface.js';
  * @returns `true` for the root's owner.
  */
 export function isNetworkAdmin(actor: Actor): boolean {
-  return actor.orgs.some((o) => o.orgType === 'network_facilitator' && o.relation === 'owner');
+  return networkRootOrgId(actor) !== undefined;
+}
+
+/**
+ * The root (`network_facilitator`) organisation the actor owns, if any.
+ *
+ * @param actor - A resolved actor.
+ * @returns The root's id, or `undefined`.
+ */
+export function networkRootOrgId(actor: Actor): string | undefined {
+  return actor.orgs.find((o) => o.orgType === 'network_facilitator' && o.relation === 'owner')?.id;
 }
 
 /**

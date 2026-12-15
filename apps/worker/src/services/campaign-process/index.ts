@@ -63,7 +63,7 @@ export interface CampaignJobClient {
   setNotifiedAt(jobId: string): Promise<void>;
   /** Fails items still `pending` on a job that has run out of retries. */
   failPendingItems(jobId: string, errorReason: string): Promise<void>;
-  /** Voice: marks an item `submitted` and stores `providerBatchRef` (column `raya_batch_id`). */
+  /** Voice: marks an item `sent` and stores `providerBatchRef` (column `raya_batch_id`). */
   markSubmitted(jobId: string, itemId: string, args: MarkSubmittedArgs): Promise<void>;
   /** Voice: stores the raw provider response on the job. */
   setProviderResponse(jobId: string, response: unknown): Promise<void>;

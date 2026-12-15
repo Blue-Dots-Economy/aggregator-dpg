@@ -10,6 +10,11 @@ import { buildApp } from '../app.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import { UserStoreFake, buildCoordinator, _setUserStore } from '../services/user-store/index.js';
 import {
+  _setActorResolver,
+  ActorResolverFake,
+  buildNetworkAdminActor,
+} from '../services/auth/actor/index.js';
+import {
   InMemoryCampaignJobStore,
   _setCampaignJobStore,
 } from '../services/campaign-job-store/index.js';
@@ -72,6 +77,23 @@ describe('POST /v1/campaign/export', () => {
     _setAccessTokenVerifier(null);
     _setUserStore(null);
     _setCampaignJobStore(null);
+    _setActorResolver(null);
+  });
+
+  it('refuses the network admin with 403 NOT_THROUGH_ROOT: export releases personal data', async () => {
+    const resolver = new ActorResolverFake();
+    resolver.seed('admin-sub', buildNetworkAdminActor());
+    _setActorResolver(resolver);
+    _setAccessTokenVerifier(async (token) => {
+      if (token === 'admin') {
+        return { sub: 'admin-sub', azp: 'campaign-manager', email: 'admin@network.example' };
+      }
+      throw new Error('invalid');
+    });
+    const res = await post({ item_ids: [VALID_UUID] }, { authorization: 'Bearer admin' });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error.fields.reason).toBe('NOT_THROUGH_ROOT');
+    expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
   });
 
   function post(payload: unknown, headers: Record<string, string> = {}) {
@@ -266,7 +288,7 @@ describe('POST /v1/campaign/export', () => {
   });
 
   // Reverse direction of the #692 auth split, asserted at the REAL route rather
-  // than only against the requireCampaignAuth helper: the campaign-manager
+  // than only against the requireCampaignCaller helper: the campaign-manager
   // SYSTEM token shares this client's azp, so nothing but the guard stops it
   // reaching participant PII here. Two shapes, because they fail on different
   // checks and a refactor could plausibly break one and not the other.
@@ -283,7 +305,7 @@ describe('POST /v1/campaign/export', () => {
     });
     const res = await post({ item_ids: [VALID_UUID] });
     expect(res.statusCode).toBe(403);
-    expect(res.json().error.fields.reason).toBe('MISSING_USER_ID');
+    expect(res.json().error.fields.reason).toBe('SYSTEM_TOKEN_NOT_PERMITTED');
   });
 
   it('rejects a MISPROVISIONED system token that does carry org claims', async () => {

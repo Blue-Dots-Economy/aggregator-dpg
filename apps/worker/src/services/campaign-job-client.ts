@@ -64,7 +64,7 @@ export interface ProcessingJobItem {
   status: CampaignJobItemStatus;
   /**
    * Provider batch id this item was submitted under (voice: the Raya batch id).
-   * Set with `submitted` by {@link markSubmitted}. The voice handler checks it
+   * Set with `sent` by {@link markSubmitted}. The voice handler checks it
    * to avoid a second dispatch. Stored in the `raya_batch_id` column.
    */
   providerBatchRef: string | null;
@@ -211,12 +211,14 @@ export async function markItem(
 }
 
 /**
- * Marks an item `submitted` to the voice provider and stores its batch id.
+ * Marks an item `sent` once the voice provider has it in a batch, and stores the batch id.
+ *
+ * `sent` is terminal and outside the duplicate guard, so the person can be called again later.
  *
  * No-op when the item is already terminal, like {@link markItem}.
  *
  * @param jobId - The job the item belongs to.
- * @param itemId - The item that was submitted.
+ * @param itemId - The item that was handed to the provider.
  * @param args - The provider batch id (voice: the Raya batch id), and
  *   optionally a provider ref returned synchronously by the submission call.
  */
@@ -229,11 +231,11 @@ export async function markSubmitted(
   await getDb()
     .update(campaignJobItem)
     .set({
-      status: 'submitted',
+      status: 'sent',
       rayaBatchId: args.providerBatchRef,
       ...(args.providerRef !== undefined ? { providerRef: args.providerRef } : {}),
       updatedAt: now,
-      completedAt: now, // 'submitted' is terminal
+      completedAt: now, // 'sent' is terminal
     })
     .where(
       and(
@@ -311,7 +313,7 @@ export interface AuditCounts {
 /**
  * Maps item counts to the `completed` audit row's count columns.
  *
- * `resolvedCount` = `resolved` + `submitted` (voice items end at `submitted`).
+ * `resolvedCount` = `resolved` + `submitted` (voice items created before #1225 end at `submitted`).
  * `skippedCount` = `skipped_not_owned` + `skipped_no_contact` + `duplicate_active`.
  * `sentCount` = `sent`.
  *

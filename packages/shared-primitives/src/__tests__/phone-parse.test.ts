@@ -8,6 +8,7 @@ import {
   phoneCountryInfo,
   phoneForSchema,
   readPhoneCountries,
+  splitStoredPhone,
   type PhoneRules,
 } from '../phone/index.js';
 
@@ -188,5 +189,29 @@ describe('phoneForSchema', () => {
     expect(phoneForSchema('+447911123456', schema('^[0-9]{10}$'), 'phone', 'IN')).toBe(
       '+447911123456',
     );
+  });
+});
+
+describe('splitStoredPhone', () => {
+  it('splits an Indian number into 91 and its 10 digits', () => {
+    expect(splitStoredPhone('+919876543210')).toEqual({
+      countryCallingCode: '91',
+      nationalNumber: '9876543210',
+    });
+  });
+
+  it('splits a UK number', () => {
+    expect(splitStoredPhone('+447911123456')).toEqual({
+      countryCallingCode: '44',
+      nationalNumber: '7911123456',
+    });
+  });
+
+  it('refuses a number without +', () => {
+    expect(splitStoredPhone('9876543210')).toBeNull();
+  });
+
+  it('refuses an invalid number', () => {
+    expect(splitStoredPhone('+911234')).toBeNull();
   });
 });
