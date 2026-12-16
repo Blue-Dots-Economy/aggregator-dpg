@@ -124,6 +124,10 @@ function baseUpload(overrides: Partial<BulkUploadStatus> = {}): BulkUploadStatus
     schema_version: '1.0',
     created_at: new Date().toISOString(),
     completed_at: new Date().toISOString(),
+    verification_confirmed: null,
+    verified: 0,
+    not_verified_missing_fields: 0,
+    verification_not_recorded: 0,
     ...overrides,
   };
 }
@@ -251,6 +255,67 @@ describe('<CSVUpload />', () => {
     fireEvent.change(input, { target: { files: [makeCsv()] } });
     await user.click(screen.getByRole('checkbox'));
   }
+
+  function withVerification(confirmation: 'mandatory' | 'optional' | null, enabled = true) {
+    useAggregatorConfig.mockReturnValue({
+      data: {
+        domains: [
+          {
+            ...cfg.domains[0],
+            verification: { enabled, bulk_upload_confirmation: confirmation },
+          },
+          cfg.domains[1],
+        ],
+      },
+    });
+  }
+
+  async function pickFile(user: ReturnType<typeof userEvent.setup>) {
+    const input = document.getElementById('csv-file-input') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [makeCsv()] } });
+    await user.click(screen.getAllByRole('checkbox')[0]!);
+  }
+
+  it('shows no verification checkbox when verification is off', () => {
+    withVerification(null, false);
+    renderUpload();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+  });
+
+  it('requires the verification checkbox when the confirmation is mandatory', async () => {
+    withVerification('mandatory');
+    mutateAsync.mockResolvedValue({ duplicate: false });
+    const user = userEvent.setup();
+    renderUpload({
+      verificationStatement: { version: 1, title: 'Verify', content: 'I checked every row.' },
+    });
+    await pickFile(user);
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(screen.getByText('Verification confirmation is required.')).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'I checked every row.' }));
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    expect(mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ attestation: true, verificationConfirmed: true }),
+    );
+  });
+
+  it('sends an unticked optional confirmation as false', async () => {
+    withVerification('optional');
+    mutateAsync.mockResolvedValue({ duplicate: false });
+    const user = userEvent.setup();
+    renderUpload();
+    expect(
+      screen.getByRole('checkbox', {
+        name: /I confirm I have checked the details in this file/,
+      }),
+    ).toBeInTheDocument();
+    await pickFile(user);
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    expect(mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ verificationConfirmed: false }),
+    );
+  });
 
   it('uploads successfully: clears the file, shows a success toast, refetches, and navigates back after a delay', async () => {
     mutateAsync.mockResolvedValue({ duplicate: false });
@@ -542,6 +607,73 @@ describe('<RecentUploadsBody />', () => {
     renderRecent();
     expect(screen.getByText('provider')).toBeInTheDocument();
     expect(screen.getByText('2d ago')).toBeInTheDocument();
+  });
+
+  it('leaves out the Verification column when no upload was checked for verification', () => {
+    useRecentBulkUploads.mockReturnValue({
+      data: { items: [baseUpload()] },
+      isLoading: false,
+      error: null,
+    });
+    renderRecent();
+    expect(screen.queryByText('Verification')).toBeNull();
+  });
+
+  it('shows the verification counts of a confirmed upload', () => {
+    useRecentBulkUploads.mockReturnValue({
+      data: {
+        items: [
+          baseUpload({
+            upload_id: 'up-v',
+            verification_confirmed: true,
+            verified: 5,
+            not_verified_missing_fields: 2,
+            verification_not_recorded: 1,
+          }),
+          baseUpload({ upload_id: 'up-n', verification_confirmed: false }),
+          baseUpload({ upload_id: 'up-off' }),
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderRecent();
+    expect(screen.getByText('Verification')).toBeInTheDocument();
+    expect(screen.getByText('5 verified')).toBeInTheDocument();
+    expect(screen.getByText('2 not verified (details missing)')).toBeInTheDocument();
+    expect(screen.getByText('1 verification not recorded')).toBeInTheDocument();
+    expect(screen.getByText('Not confirmed')).toBeInTheDocument();
+  });
+
+  it('leaves out the zero verification counts', () => {
+    useRecentBulkUploads.mockReturnValue({
+      data: { items: [baseUpload({ verification_confirmed: true, verified: 3 })] },
+      isLoading: false,
+      error: null,
+    });
+    renderRecent();
+    expect(screen.getByText('3 verified')).toBeInTheDocument();
+    expect(screen.queryByText(/details missing/)).toBeNull();
+    expect(screen.queryByText(/not recorded/)).toBeNull();
+  });
+
+  it('offers the report when every row passed but some were not verified', () => {
+    useRecentBulkUploads.mockReturnValue({
+      data: {
+        items: [
+          baseUpload({
+            failed: 0,
+            errors_csv_s3_key: 'k2',
+            verification_confirmed: true,
+            not_verified_missing_fields: 1,
+          }),
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    renderRecent();
+    expect(screen.getByText('errors.csv')).toBeInTheDocument();
   });
 
   it('shows "All rows passed" for a completed upload with zero failures', () => {

@@ -66,6 +66,7 @@ suite('remove the Default org (migration 0041) — integration', () => {
   let admin: pg.Client;
   let tmpDir: string;
   let beforeFolder: string;
+  let journalLength: number;
   const dbs: { name: string; url: string; pool: pg.Pool }[] = [];
 
   /** Creates a scratch database migrated to `folder` and returns its pool. */
@@ -152,6 +153,7 @@ suite('remove the Default org (migration 0041) — integration', () => {
       await readFile(path.join(MIGRATIONS_DIR, 'meta/_journal.json'), 'utf8'),
     ) as { entries: JournalEntry[] } & Record<string, unknown>;
     expect(journal.entries.some((e) => e.tag === MIGRATION_TAG)).toBe(true);
+    journalLength = journal.entries.length;
     const older = journal.entries.filter((e) => e.idx <= LAST_BEFORE_IDX);
     tmpDir = await mkdtemp(path.join(os.tmpdir(), 'remove-default-org-'));
     beforeFolder = path.join(tmpDir, 'migrations');
@@ -389,7 +391,7 @@ suite('remove the Default org (migration 0041) — integration', () => {
         pool,
         'SELECT count(*)::text AS n FROM drizzle.__drizzle_migrations',
       );
-      expect(Number(n.n)).toBe(LAST_BEFORE_IDX + 2);
+      expect(Number(n.n)).toBe(journalLength);
     },
     TIMEOUT_MS,
   );

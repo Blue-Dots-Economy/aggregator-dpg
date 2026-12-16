@@ -26,7 +26,9 @@ import type { BaseError } from '@aggregator-dpg/shared-primitives/errors';
 import {
   SignalStackWriterFake,
   InMemorySignalStackWriter,
+  buildProfileVerification,
 } from '@aggregator-dpg/signalstack-writer/testing';
+import { CredentialServiceFake } from '@aggregator-dpg/profile-verification/testing';
 import type {
   SignalStackOnboardParticipantInput,
   SignalStackOnboardParticipantResult,
@@ -40,13 +42,14 @@ let heartbeatShouldThrow: Error | null = null;
 const heartbeatUpdates: Array<Record<string, unknown>> = [];
 
 function makeDb() {
+  const lookup = {
+    where: () => ({
+      limit: async () => [{ signalstackOrgId: orgId, orgId: 'org-1', orgName: 'Helping Hands' }],
+    }),
+  };
   return {
     select: () => ({
-      from: () => ({
-        where: () => ({
-          limit: async () => [{ signalstackOrgId: orgId }],
-        }),
-      }),
+      from: () => ({ ...lookup, leftJoin: () => lookup }),
     }),
     update: () => ({
       set: (v: Record<string, unknown>) => {
@@ -122,6 +125,8 @@ vi.mock('../config.js', () => ({
     LOG_LEVEL: 'silent',
     NODE_ENV: 'test',
     PHONE_COUNTRIES: ['IN'],
+    BULK_VERIFY_ATTEMPTS: 2,
+    BULK_VERIFY_RETRY_BASE_MS: 1,
   },
 }));
 
@@ -130,6 +135,7 @@ const { _setSignalStackWriter } = await import('../services/signalstack.js');
 const { _setNetworkConfig } = await import('../services/network-config.js');
 const { _setDb } = await import('../db.js');
 const { logger } = await import('../logger.js');
+const { _setCredentialService } = await import('../services/credential-service.js');
 
 // ─── Fakes that fail on demand (extend the real in-memory impls) ───────────
 
@@ -788,5 +794,108 @@ describe('processBulkRow — geo_location column (#807)', () => {
     const input = recorder.inputs.at(-1)!;
     expect(input.item_locations).toBeUndefined();
     expect(input.profile).toHaveProperty('geo_location', '12.9352|77.6245');
+  });
+});
+
+describe('processBulkRow — verification', () => {
+  /** Makes every new profile verifiable, as Signals does for a domain with verification on. */
+  class VerifiableSignalStackWriter extends SignalStackWriterFake {
+    constructor(private readonly state = buildProfileVerification()) {
+      super();
+    }
+    override async onboard(
+      input: SignalStackOnboardParticipantInput,
+    ): Promise<Result<SignalStackOnboardParticipantResult, BaseError>> {
+      const result = await super.onboard(input);
+      if (result.success) this.seedVerification(result.value.profile_item_id, this.state);
+      return result;
+    }
+  }
+
+  let credentials: CredentialServiceFake;
+
+  const commitArgs = () => {
+    const call = evalshaCalls.at(-1)!;
+    return { outcome: call[8], errorPayload: String(call[9]), verification: call[11] };
+  };
+
+  beforeEach(() => {
+    credentials = new CredentialServiceFake();
+    credentials.seed(['org-1']);
+    _setCredentialService(credentials);
+  });
+
+  afterEach(() => {
+    _setCredentialService(undefined);
+  });
+
+  it("verifies a confirmed row in the uploading organisation's name", async () => {
+    const writer = new VerifiableSignalStackWriter();
+    _setSignalStackWriter(writer);
+    const result = await processBulkRow(makeJob({ verificationConfirmed: true }));
+    expect(result).toMatchObject({ outcome: 'passed', verification: 'verified' });
+    expect(commitArgs()).toEqual({ outcome: 'passed', errorPayload: '', verification: 'verified' });
+    expect(credentials.signed[0]?.record).toMatchObject({
+      organisationId: 'org-1',
+      issuer: { name: 'Helping Hands' },
+    });
+    expect(writer.attached[0]).toMatchObject({ source: 'bulk_upload', uploadId: 'up-1' });
+  });
+
+  it('passes but does not verify a row missing a required field, with a note', async () => {
+    _setSignalStackWriter(
+      new VerifiableSignalStackWriter(
+        buildProfileVerification({ missing_required: ['phone'], to_sign: null }),
+      ),
+    );
+    await processBulkRow(makeJob({ verificationConfirmed: true }));
+    const commit = commitArgs();
+    expect(commit.outcome).toBe('passed');
+    expect(commit.verification).toBe('not_verified_missing_fields');
+    expect(JSON.parse(commit.errorPayload)).toMatchObject({
+      error_category: 'not_verified',
+      reasons: ['Not verified: required fields empty: phone'],
+    });
+  });
+
+  it('counts a row as not recorded when signing fails', async () => {
+    _setSignalStackWriter(new VerifiableSignalStackWriter());
+    const down = new UpstreamError('down', { code: 'CREDENTIAL_SERVICE_UNAVAILABLE' });
+    credentials.failNextSign(down);
+    credentials.failNextSign(down);
+    await processBulkRow(makeJob({ verificationConfirmed: true }));
+    const commit = commitArgs();
+    expect(commit.outcome).toBe('passed');
+    expect(commit.verification).toBe('verification_not_recorded');
+    expect(JSON.parse(commit.errorPayload).reasons).toEqual([
+      'Verification not recorded (the verification service was unavailable)',
+    ]);
+  });
+
+  it('retries an attach that hit a Signals 500 and verifies the row', async () => {
+    const writer = new VerifiableSignalStackWriter();
+    _setSignalStackWriter(writer);
+    writer.failNextAttach(
+      new UpstreamError('500', {
+        code: 'SIGNALSTACK_SERVER_ERROR',
+        details: { status: 500, upstreamCode: 'Internal Server Error' },
+      }),
+    );
+    await processBulkRow(makeJob({ verificationConfirmed: true }));
+    expect(commitArgs().verification).toBe('verified');
+  });
+
+  it('counts a row as not recorded when no credential service is configured', async () => {
+    _setCredentialService(null);
+    _setSignalStackWriter(new VerifiableSignalStackWriter());
+    await processBulkRow(makeJob({ verificationConfirmed: true }));
+    expect(commitArgs().verification).toBe('verification_not_recorded');
+  });
+
+  it('does not verify when the upload was not confirmed', async () => {
+    _setSignalStackWriter(new VerifiableSignalStackWriter());
+    await processBulkRow(makeJob());
+    expect(commitArgs()).toEqual({ outcome: 'passed', errorPayload: '', verification: '' });
+    expect(credentials.signed).toHaveLength(0);
   });
 });

@@ -40,6 +40,10 @@ const BOOT_SAFE_AFTER_UPGRADE = [
   '0040_user_identities_user_type',
   // Deletes the Default org when nothing references it, else refuses; a no-op once it is gone.
   '0041_remove_default_org',
+  '0042_coordinator_verify_permission',
+  '0043_bulk_upload_verification',
+  '0044_users_signalstack_org_id_idx',
+  '0045_org_onboarder_drop_verify',
 ];
 
 const journal: JournalEntry[] = [

@@ -176,6 +176,7 @@ export async function processBulkFile(job: BulkFileProcessJob): Promise<ProcessO
       schemaVersion: job.schemaVersion,
       participantType: job.participantType,
       payload: r.payload,
+      verificationConfirmed: row.verificationConfirmed === true,
     }));
 
     // Save each row's cells as a JSON array for the finaliser.

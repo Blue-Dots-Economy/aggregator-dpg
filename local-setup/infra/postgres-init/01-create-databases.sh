@@ -8,15 +8,16 @@
 # POSTGRES_DB gets created and signals/keycloak connections will error with
 # 'database "signals" does not exist'.
 #
-# We host three logical databases on one Postgres server:
+# We host four logical databases on one Postgres server:
 #   - ${POSTGRES_DB}  (default: aggregator)  -> already created by the image
 #   - signals                                -> signals-dpg (DPG / Signals Stack)
 #   - keycloak                               -> Keycloak realm/user storage
+#   - identity                               -> Sunbird RC identity (verification profile)
 #
 # If you `docker compose down -v` (wipes the volume) this re-runs cleanly.
 set -eu
 
-for db in signals keycloak; do
+for db in signals keycloak identity; do
   echo "postgres-init: ensuring database '${db}' exists"
   psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB}" <<-EOSQL
 		SELECT 'CREATE DATABASE ${db}'
@@ -24,4 +25,4 @@ for db in signals keycloak; do
 	EOSQL
 done
 
-echo "postgres-init: done (aggregator + signals + keycloak databases ready)"
+echo "postgres-init: done (aggregator + signals + keycloak + identity databases ready)"

@@ -10,9 +10,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
-const { loadBulkAttestation } = vi.hoisted(() => ({ loadBulkAttestation: vi.fn() }));
+const { loadBulkAttestation, loadBulkVerificationStatement } = vi.hoisted(() => ({
+  loadBulkAttestation: vi.fn(),
+  loadBulkVerificationStatement: vi.fn(),
+}));
 vi.mock('@/lib/bulk-attestation.server', () => ({
   loadBulkAttestation: () => loadBulkAttestation(),
+  loadBulkVerificationStatement: () => loadBulkVerificationStatement(),
 }));
 
 const { clientPropsSpy } = vi.hoisted(() => ({ clientPropsSpy: vi.fn() }));
@@ -30,21 +34,27 @@ describe('BulkUploadsPage (server component)', () => {
 
   it('forwards a configured attestation to the client body', async () => {
     const attestation = { version: 1, title: 'T', content: 'C' };
+    const verificationStatement = { version: 1, title: 'V', content: 'Checked' };
     loadBulkAttestation.mockResolvedValue(attestation);
+    loadBulkVerificationStatement.mockResolvedValue(verificationStatement);
 
     const el = await BulkUploadsPage();
     render(el);
 
-    expect(clientPropsSpy).toHaveBeenCalledWith({ attestation });
+    expect(clientPropsSpy).toHaveBeenCalledWith({ attestation, verificationStatement });
     expect(screen.getByTestId('bulk-uploads-client')).toBeInTheDocument();
   });
 
   it('forwards null when the attestation is unconfigured', async () => {
     loadBulkAttestation.mockResolvedValue(null);
+    loadBulkVerificationStatement.mockResolvedValue(null);
 
     const el = await BulkUploadsPage();
     render(el);
 
-    expect(clientPropsSpy).toHaveBeenCalledWith({ attestation: null });
+    expect(clientPropsSpy).toHaveBeenCalledWith({
+      attestation: null,
+      verificationStatement: null,
+    });
   });
 });

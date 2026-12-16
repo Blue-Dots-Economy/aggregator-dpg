@@ -19,6 +19,9 @@ export interface BulkAttestationContent {
   content: string;
 }
 
+/** The coordinator documents shown on the bulk-upload page. */
+type BulkUploadDocument = 'bulk_upload_attestation' | 'bulk_upload_verification';
+
 /**
  * Loads the current-version bulk-upload attestation statement for the active
  * network/brand. Never throws.
@@ -26,11 +29,26 @@ export interface BulkAttestationContent {
  * @returns The attestation `{ version, title, content }`, or null.
  */
 export async function loadBulkAttestation(): Promise<BulkAttestationContent | null> {
+  return loadBulkUploadDocument('bulk_upload_attestation');
+}
+
+/**
+ * Loads the current-version statement the uploader ticks to confirm the file's details are verified.
+ *
+ * @returns The statement, or null when the deployment has none.
+ */
+export async function loadBulkVerificationStatement(): Promise<BulkAttestationContent | null> {
+  return loadBulkUploadDocument('bulk_upload_verification');
+}
+
+async function loadBulkUploadDocument(
+  name: BulkUploadDocument,
+): Promise<BulkAttestationContent | null> {
   const network = process.env.AGGREGATOR_NETWORK?.trim() || 'blue_dot';
   const brand = process.env.AGGREGATOR_BRAND?.trim() || undefined;
   try {
     const cfg = await loadConsentConfig(network, brand);
-    const doc = cfg.audiences.aggregator.documents.bulk_upload_attestation;
+    const doc = cfg.audiences.aggregator.documents[name];
     if (!doc?.versions?.length) return null;
     const v = doc.versions.find((x) => x.version === doc.current_version) ?? doc.versions[0];
     if (!v) return null;

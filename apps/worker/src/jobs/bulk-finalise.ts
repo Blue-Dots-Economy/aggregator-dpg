@@ -4,7 +4,8 @@
  * Steps:
  *   1. Read row errors from `bu:{id}:errors` and write errors.csv to object storage
  *      (original header columns + error_category + error_reason + what_to_do).
- *   2. Mark the upload completed and insert the onboarding rollup row.
+ *      Passed rows that were not verified are listed too.
+ *   2. Mark the upload completed with its verification counters and insert the onboarding rollup row.
  *   3. Delete the `bu:{id}:*` Redis keys after the DB writes succeed.
  *
  * Idempotent: the jobId `${uploadId}__finalise` dedups triggers, the storage key is
@@ -108,13 +109,19 @@ export async function finaliseBulk(job: BulkFinaliseJob): Promise<FinaliseOutcom
   const failed = Number.parseInt(counters['failed'] ?? '0', 10) || 0;
   const skipped = Number.parseInt(counters['skipped'] ?? '0', 10) || 0;
   const total = passed + failed + skipped;
+  const verificationCounts = {
+    verified: Number.parseInt(counters['verified'] ?? '0', 10) || 0,
+    notVerifiedMissingFields:
+      Number.parseInt(counters['not_verified_missing_fields'] ?? '0', 10) || 0,
+    verificationNotRecorded: Number.parseInt(counters['verification_not_recorded'] ?? '0', 10) || 0,
+  };
 
-  // 5. Write errors.csv only when at least one row failed.
+  // 5. Write errors.csv only when at least one row failed or was not verified.
   let errorsKey: string | null = null;
-  if (failed > 0) {
+  if (failed > 0 || errors.length > 0) {
     const headerCols = await readHeaderCols(redis, `${ns}:meta`);
     const csvHeader = [...headerCols, 'error_category', 'error_reason', FIX_ADVICE_COLUMN];
-    // Fetch stored cells for the failed rows only.
+    // Fetch stored cells for the listed rows only.
     const indices = errors.map((e) => String(e.row_index));
     const rawRows: (string | null)[] =
       indices.length > 0 ? await redis.hmget(`${ns}:lines`, ...indices) : [];
@@ -162,6 +169,7 @@ export async function finaliseBulk(job: BulkFinaliseJob): Promise<FinaliseOutcom
       .set({
         status: 'completed',
         errorsCsvStorageKey: errorsKey,
+        ...verificationCounts,
         completedAt,
         lastProgressAt: completedAt,
         updatedAt: completedAt,
@@ -205,6 +213,9 @@ export async function finaliseBulk(job: BulkFinaliseJob): Promise<FinaliseOutcom
     passed,
     failed,
     skipped,
+    verified: verificationCounts.verified,
+    not_verified_missing_fields: verificationCounts.notVerifiedMissingFields,
+    verification_not_recorded: verificationCounts.verificationNotRecorded,
     errors_csv_s3_key: errorsKey,
   });
   return { status: 'completed', total, passed, failed, skipped };

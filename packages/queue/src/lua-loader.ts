@@ -71,6 +71,10 @@ async function scriptDigest(redis: Redis, script: LuaScript): Promise<string> {
 
 export type BulkRowOutcome = 'passed' | 'failed' | 'skipped';
 
+/** Verification counter a committed row adds to; the API reads the same names. */
+export type BulkRowVerification =
+  'verified' | 'not_verified_missing_fields' | 'verification_not_recorded';
+
 export interface BulkRowCommitResult {
   /** Total rows committed so far (SCARD). */
   processed: number;
@@ -90,8 +94,9 @@ export interface BulkRowCommitResult {
  * @param uploadId - bulk_uploads.id; used as the key namespace `bu:{id}:`.
  * @param rowIndex - row position in the original CSV (0-indexed after header).
  * @param outcome - 'passed' | 'failed' | 'skipped'.
- * @param errorPayloadJson - JSON-serialised error details when outcome != passed; empty string otherwise.
+ * @param errorPayloadJson - JSON-serialised errors.csv entry for the row; empty string when it has none.
  * @param ttlSeconds - TTL set on every bu:{id} key so PII expires if the upload stalls; 0 to skip.
+ * @param verification - Verification counter to add to, or `null` when the row was not verified.
  * @returns The commit counters and flags.
  */
 export async function runBulkRowCommit(
@@ -101,6 +106,7 @@ export async function runBulkRowCommit(
   outcome: BulkRowOutcome,
   errorPayloadJson: string,
   ttlSeconds: number,
+  verification: BulkRowVerification | null = null,
 ): Promise<BulkRowCommitResult> {
   const ns = `bu:${uploadId}`;
   const keys = [
@@ -110,7 +116,13 @@ export async function runBulkRowCommit(
     `${ns}:error_rows`,
     `${ns}:meta`,
   ];
-  const args = [String(rowIndex), outcome, errorPayloadJson, String(ttlSeconds)];
+  const args = [
+    String(rowIndex),
+    outcome,
+    errorPayloadJson,
+    String(ttlSeconds),
+    verification ?? '',
+  ];
 
   // SCRIPT LOAD can fail on its own (SCRIPT renamed or ACL-blocked, timeout).
   // Fall back to EVAL so the row commit still succeeds. A failed load is not

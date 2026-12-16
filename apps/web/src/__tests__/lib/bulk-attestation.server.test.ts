@@ -5,7 +5,8 @@ vi.mock('@aggregator-dpg/config-loader/fs', () => ({
   loadConsentConfig: loadConsentConfigMock,
 }));
 
-const { loadBulkAttestation } = await import('@/lib/bulk-attestation.server');
+const { loadBulkAttestation, loadBulkVerificationStatement } =
+  await import('@/lib/bulk-attestation.server');
 
 const ENV_KEYS = ['AGGREGATOR_NETWORK', 'AGGREGATOR_BRAND'];
 
@@ -100,5 +101,32 @@ describe('loadBulkAttestation', () => {
   it('returns null (never throws) when the config loader rejects', async () => {
     loadConsentConfigMock.mockRejectedValue(new Error('config not found'));
     await expect(loadBulkAttestation()).resolves.toBeNull();
+  });
+});
+
+describe('loadBulkVerificationStatement', () => {
+  beforeEach(() => {
+    loadConsentConfigMock.mockReset();
+  });
+
+  it('returns the current-version verification statement', async () => {
+    loadConsentConfigMock.mockResolvedValue(
+      cfgWithAttestation({
+        bulk_upload_verification: {
+          current_version: 1,
+          versions: [{ version: 1, title: 'Verification', content: 'I checked the details' }],
+        },
+      }),
+    );
+    await expect(loadBulkVerificationStatement()).resolves.toEqual({
+      version: 1,
+      title: 'Verification',
+      content: 'I checked the details',
+    });
+  });
+
+  it('returns null when the deployment has no verification statement', async () => {
+    loadConsentConfigMock.mockResolvedValue(cfgWithAttestation());
+    await expect(loadBulkVerificationStatement()).resolves.toBeNull();
   });
 });

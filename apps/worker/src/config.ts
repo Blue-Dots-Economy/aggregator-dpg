@@ -4,6 +4,7 @@
  * Holds only the variables the worker uses.
  */
 
+import { credentialServiceConfigFields } from '@aggregator-dpg/profile-verification/config';
 import { z } from 'zod';
 import { storageConfigFields } from '@aggregator-dpg/object-storage/config';
 import {
@@ -55,6 +56,11 @@ const ConfigSchema = z.object({
    */
   BULK_UPLOAD_REDIS_TTL_SECONDS: z.coerce.number().int().positive().default(86_400),
 
+  /** Tries per sign or attach step when verifying a bulk row. */
+  BULK_VERIFY_ATTEMPTS: z.coerce.number().int().min(1).default(3),
+  /** First wait before a retry of a bulk row's sign or attach step; it doubles per retry. */
+  BULK_VERIFY_RETRY_BASE_MS: z.coerce.number().int().positive().default(1000),
+
   // ─── Worker role selection ──────────────────────────────────────────────
   /**
    * Comma-separated roles this process runs: `file`, `row`, `finalise`, `cron`,
@@ -88,6 +94,7 @@ const ConfigSchema = z.object({
   // ─── SignalStack outward push ───────────────────────────────────────────
   // Shared with the api via @aggregator-dpg/shared-primitives/config.
   ...signalStackConfigFields,
+  ...credentialServiceConfigFields,
   ...phoneConfigFields,
   /** Keycloak base URL, used only to get the Signals service token in bearer mode. */
   KEYCLOAK_URL: z.string().optional(),

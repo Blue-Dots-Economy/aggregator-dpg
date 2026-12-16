@@ -399,8 +399,7 @@
             "profiles.retire",
             "profiles.view",
             "orgs.onboard",
-            "profiles.move",
-            "profiles.verify"
+            "profiles.move"
           ]
         },
         "org": {

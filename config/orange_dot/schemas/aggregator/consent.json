@@ -60,6 +60,17 @@
               "effective_from": "2026-08-01"
             }
           ]
+        },
+        "bulk_upload_verification": {
+          "current_version": 1,
+          "versions": [
+            {
+              "version": 1,
+              "title": "Bulk Upload Verification",
+              "content": "I confirm that the details in this file have been verified, and profiles with complete verification fields can be publicly tagged as “Verified”.",
+              "effective_from": "2026-12-09"
+            }
+          ]
         }
       }
     }
