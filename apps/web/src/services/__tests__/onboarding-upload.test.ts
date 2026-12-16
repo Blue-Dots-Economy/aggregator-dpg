@@ -39,6 +39,10 @@ const started = () =>
       schema_version: '1',
       created_at: '2026-01-01',
       completed_at: null,
+      verification_confirmed: null,
+      verified: 0,
+      not_verified_missing_fields: 0,
+      verification_not_recorded: 0,
     }),
     { status: 202, headers: { 'content-type': 'application/json' } },
   );

@@ -6,7 +6,8 @@
  * the dialog, and focus returns to where it was on close.
  */
 
-import { useEffect, useId, useRef } from 'react';
+import { useId, useRef } from 'react';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { Button } from './Button';
 import { buttonClass } from './button-class';
 
@@ -37,38 +38,7 @@ export function ConfirmDialog({
   const bodyId = useId();
   const confirmRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
-  // The latest cancel handler, so a new function from the parent does not re-run the effect.
-  const cancelRef = useRef(onCancel);
-  cancelRef.current = onCancel;
-
-  useEffect(() => {
-    if (!open) return;
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    confirmRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        cancelRef.current();
-        return;
-      }
-      if (e.key !== 'Tab') return;
-      const items = dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled])');
-      if (!items || items.length === 0) return;
-      const first = items[0]!;
-      const last = items[items.length - 1]!;
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      before?.focus();
-    };
-  }, [open]);
+  useDialogFocus(open, dialogRef, confirmRef, onCancel);
 
   if (!open) return null;
   return (

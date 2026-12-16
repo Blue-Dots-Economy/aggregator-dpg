@@ -61,11 +61,19 @@ const AggregatorConfigDomainSchema = z.object({
   id: z.string(),
   label: z.string(),
   plural_label: z.string(),
+  singular_label: z.string().optional(),
   item_type: z.string(),
   guardian_consent_required: z.boolean().optional(),
   go_live_required: z.array(z.string()).optional(),
   dashboardTiles: DashboardTilesSchema.optional(),
   status_rules: z.array(StatusRuleSchema).optional(),
+  verification: z
+    .object({
+      enabled: z.boolean(),
+      bulk_upload_confirmation: z.enum(['mandatory', 'optional']).nullable(),
+      field_labels: z.record(z.string(), z.string()).optional(),
+    })
+    .optional(),
 });
 export type AggregatorConfigDomain = z.infer<typeof AggregatorConfigDomainSchema>;
 

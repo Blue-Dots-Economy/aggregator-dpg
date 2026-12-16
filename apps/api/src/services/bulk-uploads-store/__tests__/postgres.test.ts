@@ -88,6 +88,10 @@ function makeRow(overrides: Partial<BulkUploadRow> = {}): BulkUploadRow {
     createdAt,
     updatedAt: createdAt,
     completedAt: null,
+    verificationConfirmed: null,
+    verified: 0,
+    notVerifiedMissingFields: 0,
+    verificationNotRecorded: 0,
     ...overrides,
   };
 }
@@ -308,7 +312,7 @@ describe('PostgresBulkUploadsStore.markUploaded', () => {
     _setDbClients(null, db as never);
     const store = new PostgresBulkUploadsStore();
 
-    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-1');
+    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-1', null);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.status).toBe('uploaded');
@@ -325,7 +329,7 @@ describe('PostgresBulkUploadsStore.markUploaded', () => {
     _setDbClients(null, db as never);
     const store = new PostgresBulkUploadsStore();
 
-    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-1');
+    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-1', null);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error.code).toBe('DB_UNAVAILABLE');
@@ -336,7 +340,7 @@ describe('PostgresBulkUploadsStore.markUploaded', () => {
     _setDbClients(null, db as never);
     const store = new PostgresBulkUploadsStore();
 
-    const result = await store.markUploaded('missing', 'agg-1', 'etag-1');
+    const result = await store.markUploaded('missing', 'agg-1', 'etag-1', null);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error.code).toBe('NOT_FOUND');
@@ -347,7 +351,7 @@ describe('PostgresBulkUploadsStore.markUploaded', () => {
     _setDbClients(null, db as never);
     const store = new PostgresBulkUploadsStore();
 
-    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-1');
+    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-1', null);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error.code).toBe('INVALID_TRANSITION');
@@ -358,7 +362,7 @@ describe('PostgresBulkUploadsStore.markUploaded', () => {
     _setDbClients(null, db as never);
     const store = new PostgresBulkUploadsStore();
 
-    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-1');
+    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-1', null);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.status).toBe('uploaded');
@@ -376,7 +380,7 @@ describe('PostgresBulkUploadsStore.markUploaded', () => {
     _setDbClients(null, db as never);
     const store = new PostgresBulkUploadsStore();
 
-    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-2');
+    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-2', null);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.contentFingerprint).toBe('etag-2');
@@ -391,7 +395,7 @@ describe('PostgresBulkUploadsStore.markUploaded', () => {
     _setDbClients(null, db as never);
     const store = new PostgresBulkUploadsStore();
 
-    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-1');
+    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-1', null);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error.code).toBe('INVALID_TRANSITION');
@@ -405,7 +409,7 @@ describe('PostgresBulkUploadsStore.markUploaded', () => {
     _setDbClients(null, db as never);
     const store = new PostgresBulkUploadsStore();
 
-    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-1');
+    const result = await store.markUploaded('upload-1', 'agg-1', 'etag-1', null);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error.code).toBe('DB_UNAVAILABLE');

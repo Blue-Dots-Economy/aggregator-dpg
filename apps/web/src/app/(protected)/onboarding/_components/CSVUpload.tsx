@@ -61,13 +61,22 @@ export interface CSVUploadProps {
    * upload; `attestation: true` is sent to `/start`.
    */
   attestation?: BulkAttestationContent | null;
+  /**
+   * Statement the uploader ticks to confirm the file's details are verified.
+   * Shown only when verification is on for the participant type; `null` shows a generic label.
+   */
+  verificationStatement?: BulkAttestationContent | null;
 }
 
-export function CSVUpload({ attestation = null }: CSVUploadProps = {}) {
+export function CSVUpload({
+  attestation = null,
+  verificationStatement = null,
+}: CSVUploadProps = {}) {
   const t = useTranslations('onboarding');
   const tAccess = useTranslations('access');
   const aggregatorConfig = useAggregatorConfig();
   const [attested, setAttested] = useState(false);
+  const [verificationConfirmed, setVerificationConfirmed] = useState(false);
   // Participant type: the active domain. Empty until the profile loads; the
   // API checks it against the domains the coordinator serves.
   const { domains: servedDomains, active } = useActiveDomain();
@@ -75,6 +84,11 @@ export function CSVUpload({ attestation = null }: CSVUploadProps = {}) {
   // Plural label for the active domain, sourced from network config.
   const participantTypeLabel =
     servedDomains.find((d) => d.id === participantType)?.plural_label ?? participantType;
+  const verification = aggregatorConfig.data?.domains.find(
+    (d) => d.id === participantType,
+  )?.verification;
+  const confirmation = verification?.enabled ? verification.bulk_upload_confirmation : null;
+  const verificationAnswer = confirmation ? verificationConfirmed : undefined;
   const [pickedFile, setPickedFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -93,11 +107,15 @@ export function CSVUpload({ attestation = null }: CSVUploadProps = {}) {
     empty: t('csv.error_empty'),
     too_large: t('csv.error_too_large'),
   };
-  const fe = useHandFieldErrors<'file' | 'attestation'>('csv-upload', {
+  const fe = useHandFieldErrors<'file' | 'attestation' | 'verification'>('csv-upload', {
     file: fileFieldError(fileError, pickedFile !== null, copy.required(t('csv.file_label'))),
     attestation: attested
       ? null
       : { kind: 'required', message: copy.required(t('csv.attestation_label')) },
+    verification:
+      confirmation !== 'mandatory' || verificationConfirmed
+        ? null
+        : { kind: 'required', message: copy.required(t('csv.verification_label')) },
   });
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -141,6 +159,7 @@ export function CSVUpload({ attestation = null }: CSVUploadProps = {}) {
         participantType,
         attestation: true,
         maxBytes: aggregatorConfig.data?.bulk_upload_max_bytes,
+        verificationConfirmed: verificationAnswer,
       });
       setPickedFile(null);
       fe.reset();
@@ -169,20 +188,11 @@ export function CSVUpload({ attestation = null }: CSVUploadProps = {}) {
         fe.validate();
         return;
       }
-      if (err instanceof BulkUploadEmptyError) {
-        setUploadError(t('csv.empty'));
-        return;
-      }
-      if (err instanceof BulkUploadTooLargeError) {
-        setUploadError(
-          t('csv.too_large', { maxMb: Math.round((err.maxBytes / 1048576) * 10) / 10 }),
-        );
-        return;
-      }
       setUploadError(
-        uploadFailureText(err, startReasonMessage, t('csv.reply_unreadable'), (e) =>
-          requestMessage(e, t('csv.upload_failed')),
-        ),
+        fileSizeErrorText(err, t) ??
+          uploadFailureText(err, startReasonMessage, t('csv.reply_unreadable'), (e) =>
+            requestMessage(e, t('csv.upload_failed')),
+          ),
       );
     }
   };
@@ -300,6 +310,27 @@ export function CSVUpload({ attestation = null }: CSVUploadProps = {}) {
       </label>
       <FieldMessage id={fe.errorId('attestation')} message={fe.message('attestation')} />
 
+      {confirmation && (
+        <>
+          <label className="mt-3 flex items-start gap-2.5 rounded-[10px] border border-(--bd-border) px-3.5 py-3 text-[13px] text-ink-800 cursor-pointer">
+            <input
+              type="checkbox"
+              {...fe.controlProps('verification')}
+              checked={verificationConfirmed}
+              onChange={(e) => setVerificationConfirmed(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded-sm border-(--bd-border) accent-(--bd-primary-600)"
+              aria-required={confirmation === 'mandatory'}
+            />
+            <span>
+              {verificationStatement
+                ? verificationStatement.content
+                : t('csv.verification_fallback')}
+            </span>
+          </label>
+          <FieldMessage id={fe.errorId('verification')} message={fe.message('verification')} />
+        </>
+      )}
+
       <div className="flex items-center justify-end mt-4">
         <Button
           onClick={() => {
@@ -340,6 +371,8 @@ export function RecentUploadsBody() {
   const { active } = useActiveDomain();
   const recent = useRecentBulkUploads(10, active);
   const items = recent.data?.items ?? [];
+  const showVerification = items.some((it) => it.verification_confirmed !== null);
+  const columns = showVerification ? 9 : 8;
   const error = recent.error;
   const loading = recent.isLoading;
 
@@ -371,13 +404,14 @@ export function RecentUploadsBody() {
               <th style={{ textAlign: 'center' }}>{t('csv.recent.col_passed')}</th>
               <th style={{ textAlign: 'center' }}>{t('csv.recent.col_failed')}</th>
               <th style={{ textAlign: 'center' }}>{t('csv.recent.col_skipped')}</th>
+              {showVerification && <th>{t('csv.recent.col_verification')}</th>}
               <th style={{ minWidth: 240 }}>{t('csv.recent.col_reason')}</th>
             </tr>
           </thead>
           <tbody>
             {error && (
               <tr>
-                <td colSpan={8} className="text-rose-600 text-[13px] py-6 text-center">
+                <td colSpan={columns} className="text-rose-600 text-[13px] py-6 text-center">
                   {uploadErrorText(
                     error,
                     t('csv.reply_unreadable'),
@@ -388,13 +422,13 @@ export function RecentUploadsBody() {
             )}
             {!error && items.length === 0 && !loading && (
               <tr>
-                <td colSpan={8} className="text-ink-400 text-[13px] py-8 text-center">
+                <td colSpan={columns} className="text-ink-400 text-[13px] py-8 text-center">
                   {t('csv.recent.no_uploads')}
                 </td>
               </tr>
             )}
             {items.map((it) => (
-              <UploadRow key={it.upload_id} upload={it} />
+              <UploadRow key={it.upload_id} upload={it} showVerification={showVerification} />
             ))}
           </tbody>
         </table>
@@ -403,7 +437,14 @@ export function RecentUploadsBody() {
   );
 }
 
-function UploadRow({ upload }: { upload: BulkUploadStatus }) {
+function UploadRow({
+  upload,
+  showVerification,
+}: Readonly<{
+  upload: BulkUploadStatus;
+  /** Whether the table has the Verification column. */
+  showVerification: boolean;
+}>) {
   const t = useTranslations('onboarding');
   const format = useFormatter();
   const can = useCan();
@@ -469,6 +510,11 @@ function UploadRow({ upload }: { upload: BulkUploadStatus }) {
       <td style={{ textAlign: 'center' }} className="tabular-nums text-amber-700 font-semibold">
         {upload.skipped}
       </td>
+      {showVerification && (
+        <td className="text-[12px] whitespace-nowrap">
+          <UploadVerificationCell upload={upload} />
+        </td>
+      )}
       <td className="text-[12px]">
         <UploadErrorsCell
           upload={upload}
@@ -497,6 +543,43 @@ function uploadErrorText(err: unknown, unreadable: string, otherwise: string): s
   return err instanceof ResponseShapeError ? unreadable : otherwise;
 }
 
+/** The Verification cell of an upload row: its three counts, or a dash when verification was off. */
+function UploadVerificationCell({ upload }: Readonly<{ upload: BulkUploadStatus }>) {
+  const t = useTranslations('onboarding.csv.recent');
+  if (upload.verification_confirmed === null) return <span className="text-ink-300">—</span>;
+  if (!upload.verification_confirmed)
+    return <span className="text-ink-500">{t('verification_not_confirmed')}</span>;
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span className="font-semibold text-emerald-700">
+        {t('verification_verified', { count: upload.verified })}
+      </span>
+      {upload.not_verified_missing_fields > 0 && (
+        <span className="text-amber-700">
+          {t('verification_missing', { count: upload.not_verified_missing_fields })}
+        </span>
+      )}
+      {upload.verification_not_recorded > 0 && (
+        <span className="text-rose-600">
+          {t('verification_not_recorded', { count: upload.verification_not_recorded })}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The message for a file refused before upload for its size, else `null`. */
+function fileSizeErrorText(
+  err: unknown,
+  t: (key: 'csv.empty' | 'csv.too_large', values?: { maxMb: number }) => string,
+): string | null {
+  if (err instanceof BulkUploadEmptyError) return t('csv.empty');
+  if (err instanceof BulkUploadTooLargeError) {
+    return t('csv.too_large', { maxMb: Math.round((err.maxBytes / 1048576) * 10) / 10 });
+  }
+  return null;
+}
+
 /** Props for {@link UploadErrorsCell}. */
 interface UploadErrorsCellProps {
   upload: BulkUploadStatus;
@@ -518,7 +601,7 @@ function UploadErrorsCell({
   const t = useTranslations('onboarding');
   const tRecent = useTranslations('onboarding.csv.recent');
   const none = <span className="text-ink-300">—</span>;
-  if (upload.status === 'completed' && upload.failed > 0 && upload.errors_csv_s3_key) {
+  if (upload.status === 'completed' && upload.errors_csv_s3_key) {
     if (!canDownload) return none;
     return (
       <>

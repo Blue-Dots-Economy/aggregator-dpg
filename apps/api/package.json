@@ -30,6 +30,7 @@
     "@aggregator-dpg/network-config": "workspace:*",
     "@aggregator-dpg/object-storage": "workspace:*",
     "@aggregator-dpg/profile-csv": "workspace:*",
+    "@aggregator-dpg/profile-verification": "workspace:*",
     "@aggregator-dpg/queue": "workspace:*",
     "@aggregator-dpg/rbac": "workspace:*",
     "@aggregator-dpg/schema-loader": "workspace:*",

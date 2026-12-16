@@ -150,6 +150,7 @@
       "id": "practitioner",
       "label": "Practitioners",
       "plural_label": "Practitioners",
+      "singular_label": "Practitioner",
       "item_type": "profile_1.0",
       "guardian_consent_required": false,
       "go_live_required": ["schema_required"],
@@ -200,7 +201,11 @@
           "description": "A live, published listing",
           "when": "default"
         }
-      ]
+      ],
+      "verification": {
+        "enabled": false,
+        "bulk_upload_confirmation": null
+      }
     }
   ],
   "dashboardBuckets": {

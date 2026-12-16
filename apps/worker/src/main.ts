@@ -32,6 +32,7 @@ import { processCampaignJob } from './jobs/campaign-process.js';
 import { getRedis, closeRedis } from './services/redis.js';
 import { closeQueues } from './services/bulk-queue.js';
 import { parseWorkerRoles, missingRoles } from './worker-roles.js';
+import { assertCredentialServiceConfig } from './services/credential-service.js';
 import { startHealthServer } from './health.js';
 import { errorType, toError } from '@aggregator-dpg/shared-primitives/errors';
 
@@ -41,6 +42,9 @@ async function main(): Promise<void> {
   const healthServer = startHealthServer(config.HEALTH_PORT, connection);
   // Consumers this process runs. Unset means all.
   const roles = parseWorkerRoles(config.WORKER_ROLES);
+  if (roles.has('row')) {
+    await assertCredentialServiceConfig();
+  }
 
   const workers: Array<readonly [string, Worker]> = [];
   const queues: Queue[] = [];

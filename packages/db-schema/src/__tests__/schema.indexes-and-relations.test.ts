@@ -62,7 +62,10 @@ describe('aggregators: indexes + foreign key', () => {
     ]);
 
     expect(byName['users_invite_idx'].config.columns.map(colName)).toEqual(['invite_id']); // 0029
-    expect(cfg.indexes).toHaveLength(4);
+    expect(byName['users_signalstack_org_id_idx'].config.columns.map(colName)).toEqual([
+      'signalstack_org_id',
+    ]);
+    expect(cfg.indexes).toHaveLength(5);
   });
 
   it('contact_id FK points at contact.id — RESTRICT on delete, CASCADE on update (re-key)', () => {

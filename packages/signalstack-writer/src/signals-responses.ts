@@ -108,6 +108,20 @@ const ContactValueSchema = z.object({
   source: z.enum(['item', 'user']).nullable(),
 });
 
+const AttributeHashSchema = z.object({ hash: z.string().min(1), required: z.boolean() });
+
+const ProfileVerificationSchema = z.object({
+  status: z.enum(['pending', 'verified', 'not_applicable']),
+  required: z.array(z.string()),
+  optional: z.array(z.string()),
+  missing_required: z.array(z.string()),
+  changed_fields: z.array(z.string()),
+  fields_to_check_again: z.array(z.string()),
+  verified_by: z.string().nullable(),
+  verified_at: z.string().nullable(),
+  to_sign: z.object({ attributes: z.record(z.string(), AttributeHashSchema) }).nullable(),
+});
+
 const DecryptedProfileRowSchema = z
   .object({
     item_id: z.string(),
@@ -122,6 +136,7 @@ const DecryptedProfileRowSchema = z
         phone: ContactValueSchema.optional(),
       })
       .optional(),
+    verification: ProfileVerificationSchema.optional(),
     created_at: z.string(),
     updated_at: z.string(),
   })
@@ -131,6 +146,22 @@ const DecryptedProfileRowSchema = z
 export const DecryptProfilesResponseSchema = z.object({
   profiles: z.array(DecryptedProfileRowSchema),
   skipped: z.array(z.string()),
+});
+
+/** Response from `POST /api/v1/aggregator/item/verification/attach`. */
+export const AttachVerificationResponseSchema = z.object({
+  record_id: z.string().min(1),
+  item_id: z.string().min(1),
+  status: z.literal('verified'),
+  verified_at: z.string(),
+  verified_by: z.string(),
+  superseded_record_id: z.string().nullable(),
+});
+
+/** Error body of the verification attach call; `changed_fields` comes with `DETAILS_CHANGED` only. */
+export const AttachVerificationErrorSchema = z.object({
+  error: z.string().regex(/^[A-Z][A-Z0-9_]*$/),
+  changed_fields: z.array(z.string()).optional(),
 });
 
 /** One mismatch between a response and its schema: where it is and what kind. */

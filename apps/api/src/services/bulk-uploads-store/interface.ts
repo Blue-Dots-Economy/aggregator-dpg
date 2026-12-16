@@ -32,6 +32,12 @@ export interface BulkUpload {
   createdAt: Date;
   updatedAt: Date;
   completedAt: Date | null;
+  /** The uploader's verification confirmation; `null` when verification is off for the participant type. */
+  verificationConfirmed: boolean | null;
+  /** Final verification counters, written when the upload completes. */
+  verified: number;
+  notVerifiedMissingFields: number;
+  verificationNotRecorded: number;
 }
 
 export interface CreateBulkUploadInput {
@@ -81,11 +87,14 @@ export abstract class BulkUploadsStoreBase {
    *
    * Idempotent: a row already `uploaded` with the same fingerprint is returned as is.
    * Any status other than `pending` or `uploaded` returns INVALID_TRANSITION.
+   *
+   * @param verificationConfirmed - The uploader's verification confirmation, `null` when verification is off.
    */
   abstract markUploaded(
     id: string,
     userId: string,
     contentFingerprint: string,
+    verificationConfirmed: boolean | null,
   ): Promise<StoreResult<BulkUpload>>;
   /** Delete a row that is still `pending`. */
   abstract deletePending(id: string, userId: string): Promise<StoreResult<void>>;

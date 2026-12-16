@@ -13,6 +13,7 @@ import type { Result } from '@aggregator-dpg/shared-primitives/result';
 import { InMemorySignalStackWriter } from './memory.js';
 import { SignalStackTokenProviderBase } from './interface.js';
 import type {
+  SignalStackProfileVerification,
   SignalStackContactCanonical,
   SignalStackContactValue,
   SignalStackDashboardPage,
@@ -134,6 +135,33 @@ export interface SignalStackDashboardExportSeed {
 
 const ISO_FIXED = '2026-01-01T00:00:00.000Z';
 
+/**
+ * Builds a Pending, verifiable profile's verification block with two hashed fields.
+ *
+ * @param overrides - Fields to replace.
+ */
+export function buildProfileVerification(
+  overrides: Partial<SignalStackProfileVerification> = {},
+): SignalStackProfileVerification {
+  return {
+    status: 'pending',
+    required: ['name', 'phone'],
+    optional: ['email'],
+    missing_required: [],
+    changed_fields: [],
+    fields_to_check_again: [],
+    verified_by: null,
+    verified_at: null,
+    to_sign: {
+      attributes: {
+        name: { hash: 'h-name', required: true },
+        phone: { hash: 'h-phone', required: true },
+      },
+    },
+    ...overrides,
+  };
+}
+
 export class SignalStackWriterFake extends InMemorySignalStackWriter {
   /**
    * Inserts users, profiles, aggregators, and dashboard payloads directly
@@ -147,7 +175,10 @@ export class SignalStackWriterFake extends InMemorySignalStackWriter {
     aggregators?: SignalStackAggregatorSeed[];
     dashboards?: SignalStackDashboardSeed[];
     dashboardExports?: SignalStackDashboardExportSeed[];
+    verifications?: Array<{ item_id: string; verification: SignalStackProfileVerification }>;
   }): void {
+    for (const v of seeds.verifications ?? []) this.seedVerification(v.item_id, v.verification);
+
     let userCounter = 1;
     for (const s of seeds.users ?? []) {
       const id = s.id ?? `seed-user-${userCounter++}`;

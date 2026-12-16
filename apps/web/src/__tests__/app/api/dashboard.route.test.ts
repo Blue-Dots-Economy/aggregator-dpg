@@ -71,6 +71,7 @@ describe('GET /api/dashboard query check', () => {
     ],
     ['?domain=seeker&refresh=false', '?domain=seeker&refresh=false'],
     ['?domain=seeker&lifecycle=live&other=1', '?domain=seeker&lifecycle=live'],
+    ['?domain=seeker&verification=needs_review', '?domain=seeker&verification=needs_review'],
   ])('forwards %j as %j', async (query, forwarded) => {
     mockCallApi.mockResolvedValue(
       new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }),
@@ -91,6 +92,7 @@ describe('GET /api/dashboard query check', () => {
     '?status=' + 'a'.repeat(33),
     '?status=%20',
     '?lifecycle=paused',
+    '?verification=pending',
   ])('rejects %j with 400 without calling upstream', async (query) => {
     const res = await GET(new NextRequest(`http://localhost/api/dashboard${query}`));
     expect(res.status).toBe(400);

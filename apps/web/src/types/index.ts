@@ -1,3 +1,5 @@
+import type { RowVerification } from '../lib/row-verification';
+
 export type ParticipantStatus = 'active' | 'satisfied' | 'at-risk' | 'inactive';
 
 export type ProfileStatus = 'complete' | 'incomplete';
@@ -56,6 +58,8 @@ export interface ParticipantBase {
    * `'live'`. Undefined when the row has no Signals item.
    */
   lifecycle_status?: LifecycleStatus;
+  /** Verification state; absent when verification is off for the row's domain. */
+  verification?: RowVerification;
 }
 
 export type Seeker = ParticipantBase;

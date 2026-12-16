@@ -17,6 +17,7 @@ export function useDashboard(query?: DashboardQuery) {
   const domain = query?.domain;
   const status = query?.status ?? null;
   const lifecycle = query?.lifecycle ?? null;
+  const verification = query?.verification ?? null;
   const page = query?.page ?? 1;
   const limit = query?.limit ?? 50;
   const refresh = query?.refresh ?? false;
@@ -28,6 +29,7 @@ export function useDashboard(query?: DashboardQuery) {
       domain ?? '(no-domain)',
       status,
       lifecycle,
+      verification,
       page,
       limit,
       refresh,

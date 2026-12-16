@@ -147,6 +147,10 @@ class BulkUploadsStoreFake extends BulkUploadsStoreBase {
       createdAt: now,
       updatedAt: now,
       completedAt: null,
+      verificationConfirmed: null,
+      verified: 0,
+      notVerifiedMissingFields: 0,
+      verificationNotRecorded: 0,
     };
     this.rows.set(row.id, row);
     return { ok: true, value: row };
@@ -185,6 +189,7 @@ class BulkUploadsStoreFake extends BulkUploadsStoreBase {
     id: string,
     userId: string,
     contentFingerprint: string,
+    verificationConfirmed: boolean | null,
   ): Promise<StoreResult<BulkUpload>> {
     const fail = this.takeFailure('markUploaded');
     if (fail) return { ok: false, error: { code: 'DB_UNAVAILABLE', message: 'db down' } };
@@ -199,6 +204,7 @@ class BulkUploadsStoreFake extends BulkUploadsStoreBase {
       ...row,
       status: 'uploaded',
       contentFingerprint,
+      verificationConfirmed,
       updatedAt: new Date(),
     };
     this.rows.set(id, updated);
@@ -243,6 +249,10 @@ function buildUpload(overrides: Partial<BulkUpload> = {}): BulkUpload {
     createdAt: now,
     updatedAt: now,
     completedAt: null,
+    verificationConfirmed: null,
+    verified: 0,
+    notVerifiedMissingFields: 0,
+    verificationNotRecorded: 0,
     ...overrides,
   };
 }
@@ -1116,6 +1126,90 @@ describe('bulk-uploads routes', () => {
       expect(ledgerRows).toHaveLength(1);
       expect(ledgerRows[0]?.source).toBe('bulk_upload:upload-1:v1');
     });
+
+    describe('verification confirmation', () => {
+      const withVerification = (bulk_upload_confirmation: 'mandatory' | 'optional') =>
+        _setNetworkConfig({
+          ...buildBlueDotConfig(),
+          features: {
+            domains: {
+              seeker: {
+                verification: { enabled: true, level: 'verification', bulk_upload_confirmation },
+              },
+            },
+          },
+        });
+
+      const start = (payload: Record<string, unknown>) =>
+        app.inject({
+          method: 'POST',
+          url: '/v1/bulk-uploads/upload-1/start',
+          headers: AUTH('seeker-approved'),
+          payload,
+        });
+
+      beforeEach(() => {
+        store.seed([buildUpload({ id: 'upload-1', userId: AGG_A })]);
+        storage.seed(UPLOAD_REF, Buffer.alloc(1000));
+        loadConsentConfigMock.mockResolvedValue({
+          audiences: {
+            aggregator: {
+              documents: {
+                ...VALID_CONSENT_CFG.audiences.aggregator.documents,
+                bulk_upload_verification: { current_version: 2 },
+              },
+            },
+          },
+        });
+      });
+
+      it('400 VERIFICATION_CONFIRMATION_REQUIRED when mandatory and not ticked', async () => {
+        withVerification('mandatory');
+        const res = await start({ attestation: true });
+        expect(res.statusCode).toBe(400);
+        expect((res.json() as { error: { code: string } }).error.code).toBe(
+          'VERIFICATION_CONFIRMATION_REQUIRED',
+        );
+        expect(enqueueBulkFileProcessMock).not.toHaveBeenCalled();
+      });
+
+      it('records the confirmation in the ledger and on the upload when ticked', async () => {
+        withVerification('mandatory');
+        const res = await start({ attestation: true, verification_confirmed: true });
+        expect(res.statusCode).toBe(200);
+        expect((res.json() as { verification_confirmed: boolean }).verification_confirmed).toBe(
+          true,
+        );
+        expect(store.get('upload-1')?.verificationConfirmed).toBe(true);
+        expect(consentLedger.list().map((r) => r.source)).toEqual([
+          'bulk_upload:upload-1:v1',
+          'bulk_upload_verification:upload-1:v2',
+        ]);
+      });
+
+      it('starts unconfirmed when optional and not ticked', async () => {
+        withVerification('optional');
+        const res = await start({ attestation: true, verification_confirmed: false });
+        expect(res.statusCode).toBe(200);
+        expect(store.get('upload-1')?.verificationConfirmed).toBe(false);
+        expect(consentLedger.list()).toHaveLength(1);
+      });
+
+      it('ignores the field when verification is off', async () => {
+        const res = await start({ attestation: true, verification_confirmed: true });
+        expect(res.statusCode).toBe(200);
+        expect(store.get('upload-1')?.verificationConfirmed).toBeNull();
+        expect(consentLedger.list()).toHaveLength(1);
+      });
+
+      it('500 CONSENT_WRITE_FAILED when the confirmation wording is not configured', async () => {
+        withVerification('mandatory');
+        loadConsentConfigMock.mockResolvedValue(VALID_CONSENT_CFG);
+        const res = await start({ attestation: true, verification_confirmed: true });
+        expect(res.statusCode).toBe(500);
+        expect(enqueueBulkFileProcessMock).not.toHaveBeenCalled();
+      });
+    });
   });
 
   // ── GET /v1/bulk-uploads ─────────────────────────────────────────────────
@@ -1313,6 +1407,48 @@ describe('bulk-uploads routes', () => {
       expect(body.total_rows).toBe(20);
       expect(body.passed).toBe(18);
       expect(body.failed).toBe(2);
+    });
+
+    it('returns the verification counters of a completed upload', async () => {
+      store.seed([
+        buildUpload({
+          id: 'upload-1',
+          userId: AGG_A,
+          status: 'completed',
+          verificationConfirmed: true,
+          verified: 15,
+          notVerifiedMissingFields: 2,
+          verificationNotRecorded: 1,
+        }),
+      ]);
+      onboardingRows = [{ batchId: 'upload-1', total: 20, passed: 18, failed: 2, skipped: 0 }];
+      const res = await app.inject({
+        method: 'GET',
+        url: '/v1/bulk-uploads/upload-1',
+        headers: AUTH('seeker-approved'),
+      });
+      expect(res.json()).toMatchObject({
+        verification_confirmed: true,
+        verified: 15,
+        not_verified_missing_fields: 2,
+        verification_not_recorded: 1,
+      });
+    });
+
+    it('returns live verification counters for an in-flight upload', async () => {
+      store.seed([buildUpload({ id: 'upload-1', userId: AGG_A, status: 'row_processing' })]);
+      redisHmget.mockResolvedValue(['5', '2', '1', '4', '1', null]);
+      const res = await app.inject({
+        method: 'GET',
+        url: '/v1/bulk-uploads/upload-1',
+        headers: AUTH('seeker-approved'),
+      });
+      expect(res.json()).toMatchObject({
+        passed: 5,
+        verified: 4,
+        not_verified_missing_fields: 1,
+        verification_not_recorded: 0,
+      });
     });
 
     it('falls back to ZERO_COUNTS when the onboarding rollup row is missing for a completed upload', async () => {

@@ -63,6 +63,10 @@
     "./bulk-columns": {
       "import": "./dist/bulk-columns/index.js",
       "types": "./dist/bulk-columns/index.d.ts"
+    },
+    "./profile-verification": {
+      "import": "./dist/profile-verification/index.js",
+      "types": "./dist/profile-verification/index.d.ts"
     }
   },
   "scripts": {

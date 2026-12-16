@@ -17,6 +17,10 @@ function uploadStatus(overrides: Record<string, unknown> = {}): Record<string, u
     schema_id: 's',
     schema_version: '1',
     created_at: '2026-01-01T00:00:00Z',
+    verification_confirmed: null,
+    verified: 0,
+    not_verified_missing_fields: 0,
+    verification_not_recorded: 0,
     completed_at: null,
     ...overrides,
   };
@@ -235,6 +239,22 @@ describe('onboardingService', () => {
     const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/api/bulk-uploads/u1/start');
     expect(JSON.parse(init.body as string)).toEqual({ attestation: true });
+  });
+
+  it('startBulkUpload adds the verification confirmation when given', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify(uploadStatus({ upload_id: 'u1', status: 'row_processing' })), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    await onboardingService.startBulkUpload('u1', true, false);
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/bulk-uploads/u1/start');
+    expect(JSON.parse(init.body as string)).toEqual({
+      attestation: true,
+      verification_confirmed: false,
+    });
   });
 
   it('readBulkUpload / listBulkUploads / errorsCsvUrl call the expected endpoints', async () => {

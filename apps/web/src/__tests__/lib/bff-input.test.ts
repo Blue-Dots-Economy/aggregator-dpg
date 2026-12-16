@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { z } from 'zod';
 import {
+  isItemId,
   invalidIdResponse,
   invalidQueryResponse,
   isPostgresUuid,
@@ -99,5 +100,17 @@ describe('invalidIdResponse', () => {
     const res = invalidIdResponse();
     expect(res.status).toBe(404);
     await expect(res.json()).resolves.toEqual({ error: { code: 'NOT_FOUND', title: 'Not found' } });
+  });
+});
+
+describe('isItemId', () => {
+  it('accepts an id of 1 to 128 characters', () => {
+    expect(isItemId('a')).toBe(true);
+    expect(isItemId('x'.repeat(128))).toBe(true);
+  });
+
+  it('rejects an empty or over-long id', () => {
+    expect(isItemId('')).toBe(false);
+    expect(isItemId('x'.repeat(129))).toBe(false);
   });
 });

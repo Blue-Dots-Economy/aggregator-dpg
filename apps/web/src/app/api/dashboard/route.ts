@@ -32,6 +32,7 @@ const DashboardQuerySchema = z.object({
     .regex(/^[a-z0-9_]+$/i)
     .optional(),
   lifecycle: z.enum(['draft', 'live']).optional(),
+  verification: z.enum(['all', 'needs_review', 'verified']).optional(),
   refresh: z.string().optional(),
 });
 

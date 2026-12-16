@@ -152,6 +152,7 @@
       "id": "seeker",
       "label": "Seekers",
       "plural_label": "Seekers",
+      "singular_label": "Seeker",
       "item_type": "profile_1.0",
       "guardian_consent_required": true,
       "go_live_required": ["schema_required", "consent_required"],
@@ -224,12 +225,17 @@
           "description": "No activity 90+ days",
           "when": "default"
         }
-      ]
+      ],
+      "verification": {
+        "enabled": false,
+        "bulk_upload_confirmation": null
+      }
     },
     {
       "id": "provider",
       "label": "Providers",
       "plural_label": "Providers",
+      "singular_label": "Provider",
       "item_type": "job_posting_1.0",
       "guardian_consent_required": false,
       "go_live_required": ["schema_required", "consent_required"],
@@ -322,7 +328,11 @@
           "description": "No activity for 90+ days",
           "when": "default"
         }
-      ]
+      ],
+      "verification": {
+        "enabled": false,
+        "bulk_upload_confirmation": null
+      }
     }
   ],
   "dashboardBuckets": {

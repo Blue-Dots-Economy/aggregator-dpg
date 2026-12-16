@@ -118,12 +118,21 @@ export function useBulkUpload() {
       participantType,
       attestation,
       maxBytes,
+      verificationConfirmed,
     }: {
       file: File;
       participantType: string;
       attestation: boolean;
       maxBytes?: number | undefined;
-    }) => onboardingService.uploadCsv(file, participantType, attestation, maxBytes),
+      verificationConfirmed?: boolean | undefined;
+    }) =>
+      onboardingService.uploadCsv(
+        file,
+        participantType,
+        attestation,
+        maxBytes,
+        verificationConfirmed,
+      ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['onboarding', 'summary'] });
     },
