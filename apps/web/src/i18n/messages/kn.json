@@ -1038,6 +1038,7 @@
         "role_hint": "ಆಹ್ವಾನಿತ [[user]]ರು ಏನು ಮಾಡಬಹುದು ಎಂಬುದರಿಂದ ನಿರ್ಧಾರವಾಗುತ್ತದೆ.",
         "role_default": "ತಂಡದ ಸದಸ್ಯ"
       },
+      "org_picker": "[[org]]",
       "inviting_to": "ಈ [[org]]ಗೆ ಆಹ್ವಾನ",
       "recipients": "ಇಮೇಲ್ ವಿಳಾಸಗಳು",
       "recipients_hint": "ಪಟ್ಟಿಯನ್ನು ಅಂಟಿಸಿ, ಅಥವಾ ಟೈಪ್ ಮಾಡಿ <kbd>Enter</kbd> ಅಥವಾ <kbd>,</kbd> ಒತ್ತಿರಿ",

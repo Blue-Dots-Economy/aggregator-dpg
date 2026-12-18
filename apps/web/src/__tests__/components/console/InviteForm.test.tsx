@@ -94,6 +94,7 @@ describe('<InviteForm />', () => {
 
   it('shows a select defaulting to the first organisation when there are several', async () => {
     renderForm();
+    expect(screen.getByText(term('Org'))).toBeInTheDocument();
     expect(screen.getByRole('combobox')).toHaveTextContent('First Org');
     fireEvent.click(screen.getByRole('combobox'));
     expect(await screen.findByRole('option', { name: 'Second Org' })).toBeInTheDocument();

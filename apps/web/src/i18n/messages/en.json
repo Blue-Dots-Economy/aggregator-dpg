@@ -1038,6 +1038,7 @@
         "role_hint": "Set from what invited [[users]] can do.",
         "role_default": "Team Member"
       },
+      "org_picker": "[[Org]]",
       "inviting_to": "Inviting to",
       "recipients": "Email addresses",
       "recipients_hint": "Paste a list, or type and press <kbd>Enter</kbd> or <kbd>,</kbd>",

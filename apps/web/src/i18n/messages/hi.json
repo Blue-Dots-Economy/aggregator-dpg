@@ -1038,6 +1038,7 @@
         "role_hint": "आमंत्रित [[user]] क्या कर सकते हैं, उसी से तय होती है।",
         "role_default": "टीम सदस्य"
       },
+      "org_picker": "[[org]]",
       "inviting_to": "आमंत्रण इस [[org]] के लिए",
       "recipients": "ईमेल पते",
       "recipients_hint": "सूची पेस्ट करें, या टाइप करके <kbd>Enter</kbd> या <kbd>,</kbd> दबाएँ",
