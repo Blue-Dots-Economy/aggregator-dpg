@@ -19,12 +19,12 @@ cp openapi.json "$work/head.json"
 lint() {
   # Exit 1 means findings (the comparison decides); any other failure, or
   # output that is not a JSON array, means the lint did not run.
-  local rc=0
-  pnpm dlx "@stoplight/spectral-cli@${SPECTRAL_VERSION}" lint "$1" \
-    --ruleset .spectral.yaml --format json --quiet > "$2" || rc=$?
-  [[ -s "$2" ]] || echo '[]' > "$2"
-  if [[ $rc -gt 1 ]] || ! node -e 'if (!Array.isArray(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")))) process.exit(1)' "$2" 2>/dev/null; then
-    echo "::error::Spectral did not run on $(basename "$1") (exit ${rc}). Check .spectral.yaml."
+  local spec=$1 out=$2 rc=0
+  pnpm dlx "@stoplight/spectral-cli@${SPECTRAL_VERSION}" lint "$spec" \
+    --ruleset .spectral.yaml --format json --quiet > "$out" || rc=$?
+  [[ -s "$out" ]] || echo '[]' > "$out"
+  if [[ $rc -gt 1 ]] || ! node -e 'if (!Array.isArray(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")))) process.exit(1)' "$out" 2>/dev/null; then
+    echo "::error::Spectral did not run on $(basename "$spec") (exit ${rc}). Check .spectral.yaml."
     exit 2
   fi
 }
@@ -32,7 +32,7 @@ lint "$work/base.json" "$work/base-findings.json"
 lint "$work/head.json" "$work/head-findings.json"
 
 status=0
-node .github/scripts/api-standard-check.mjs "$work/base-findings.json" "$work/head-findings.json" || status=1
+node .github/scripts/api-standard-check.mjs "$work" || status=1
 
 ignore=()
 if [[ -f .oasdiff-ignore.txt ]]; then
