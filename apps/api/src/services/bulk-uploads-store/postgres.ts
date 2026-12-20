@@ -5,7 +5,7 @@
  * `StoreError` codes.
  */
 
-import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { logger } from '../../logger.js';
 import { bulkUploads, type BulkUploadRow } from '../../db/schema.js';
 import { getDb } from '../../db/client.js';
@@ -82,6 +82,15 @@ export class PostgresBulkUploadsStore extends BulkUploadsStoreBase {
     userId: string,
     options: ListBulkUploadsOptions,
   ): Promise<StoreResult<ListBulkUploadsResult>> {
+    // Millisecond precision: a JS Date cursor cannot carry Postgres microseconds.
+    const createdMs = sql`date_trunc('milliseconds', ${bulkUploads.createdAt})`;
+    const { after } = options;
+    const afterCursor = after
+      ? or(
+          lt(createdMs, after.createdAt),
+          and(eq(createdMs, after.createdAt), lt(bulkUploads.id, after.id)),
+        )
+      : undefined;
     try {
       const where = and(
         eq(bulkUploads.userId, userId),
@@ -92,10 +101,10 @@ export class PostgresBulkUploadsStore extends BulkUploadsStoreBase {
         getDb()
           .select()
           .from(bulkUploads)
-          .where(where)
-          .orderBy(desc(bulkUploads.createdAt))
+          .where(and(where, afterCursor))
+          .orderBy(desc(createdMs), desc(bulkUploads.id))
           .limit(options.limit)
-          .offset(options.offset),
+          .offset(after ? 0 : options.offset),
         getDb()
           .select({ count: sql<number>`count(*)::int` })
           .from(bulkUploads)

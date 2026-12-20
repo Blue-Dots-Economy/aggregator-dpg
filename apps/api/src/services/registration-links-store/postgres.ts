@@ -4,7 +4,7 @@
  * Queries `registration_links` and maps driver errors to `StoreError` codes.
  */
 
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 import { logger } from '../../logger.js';
 import { users, registrationLinks, type RegistrationLinkRow } from '../../db/schema.js';
 import { getDb } from '../../db/client.js';
@@ -135,6 +135,15 @@ export class PostgresRegistrationLinksStore extends RegistrationLinksStoreBase {
     userId: string,
     options: ListRegistrationLinksOptions,
   ): Promise<StoreResult<ListRegistrationLinksResult>> {
+    // Millisecond precision: a JS Date cursor cannot carry Postgres microseconds.
+    const createdMs = sql`date_trunc('milliseconds', ${registrationLinks.createdAt})`;
+    const { after } = options;
+    const afterCursor = after
+      ? or(
+          lt(createdMs, after.createdAt),
+          and(eq(createdMs, after.createdAt), lt(registrationLinks.id, after.id)),
+        )
+      : undefined;
     try {
       const where = options.status
         ? and(eq(registrationLinks.userId, userId), eq(registrationLinks.status, options.status))
@@ -143,10 +152,10 @@ export class PostgresRegistrationLinksStore extends RegistrationLinksStoreBase {
         getDb()
           .select()
           .from(registrationLinks)
-          .where(where)
-          .orderBy(desc(registrationLinks.createdAt))
+          .where(and(where, afterCursor))
+          .orderBy(desc(createdMs), desc(registrationLinks.id))
           .limit(options.limit)
-          .offset(options.offset),
+          .offset(after ? 0 : options.offset),
         getDb()
           .select({ count: sql<number>`count(*)::int` })
           .from(registrationLinks)

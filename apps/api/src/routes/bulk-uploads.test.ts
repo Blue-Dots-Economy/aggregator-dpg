@@ -175,11 +175,20 @@ class BulkUploadsStoreFake extends BulkUploadsStoreBase {
         (r) =>
           r.userId === userId && r.status !== 'pending' && r.statusReason !== 'upload_abandoned',
       )
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
+    const afterIdx = options.after
+      ? all.findIndex(
+          (r) =>
+            r.createdAt.getTime() < options.after!.createdAt.getTime() ||
+            (r.createdAt.getTime() === options.after!.createdAt.getTime() &&
+              r.id < options.after!.id),
+        )
+      : -1;
+    const start = options.after ? (afterIdx === -1 ? all.length : afterIdx) : options.offset;
     return {
       ok: true,
       value: {
-        rows: all.slice(options.offset, options.offset + options.limit),
+        rows: all.slice(start, start + options.limit),
         total: all.length,
       },
     };
@@ -1277,6 +1286,65 @@ describe('bulk-uploads routes', () => {
       expect(byId.get('u-uploaded')).toMatchObject({ total_rows: null, passed: 0 });
       expect(byId.get('u-live')).toMatchObject({ total_rows: 4, passed: 3 });
       expect(byId.get('u-done')).toMatchObject({ total_rows: 10, passed: 8 });
+    });
+
+    it('pages with next_cursor until the last page', async () => {
+      store.seed([
+        buildUpload({
+          id: 'u-1',
+          userId: AGG_A,
+          status: 'completed',
+          createdAt: new Date('2026-01-01T00:00:01Z'),
+        }),
+        buildUpload({
+          id: 'u-2',
+          userId: AGG_A,
+          status: 'completed',
+          createdAt: new Date('2026-01-01T00:00:02Z'),
+        }),
+        buildUpload({
+          id: 'u-3',
+          userId: AGG_A,
+          status: 'completed',
+          createdAt: new Date('2026-01-01T00:00:03Z'),
+        }),
+      ]);
+      const first = await app.inject({
+        method: 'GET',
+        url: '/v1/bulk-uploads?limit=2',
+        headers: AUTH('seeker-approved'),
+      });
+      const p1 = first.json() as { items: Array<{ upload_id: string }>; next_cursor?: string };
+      expect(p1.items.map((i) => i.upload_id)).toEqual(['u-3', 'u-2']);
+      expect(p1.next_cursor).toEqual(expect.any(String));
+
+      const second = await app.inject({
+        method: 'GET',
+        url: `/v1/bulk-uploads?limit=2&cursor=${encodeURIComponent(p1.next_cursor ?? '')}`,
+        headers: AUTH('seeker-approved'),
+      });
+      const p2 = second.json() as { items: Array<{ upload_id: string }>; next_cursor?: string };
+      expect(p2.items.map((i) => i.upload_id)).toEqual(['u-1']);
+      expect(p2.next_cursor).toBeUndefined();
+    });
+
+    it('400s when cursor and offset are combined', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/v1/bulk-uploads?cursor=abc&offset=0',
+        headers: AUTH('seeker-approved'),
+      });
+      expect(res.statusCode).toBe(400);
+    });
+
+    it('400s on a malformed cursor', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/v1/bulk-uploads?cursor=not-a-cursor',
+        headers: AUTH('seeker-approved'),
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ code: 'schema_validation' });
     });
 
     it('only returns uploads scoped to the caller aggregator', async () => {

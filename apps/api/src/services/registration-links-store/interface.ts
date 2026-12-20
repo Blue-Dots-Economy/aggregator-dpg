@@ -72,6 +72,8 @@ export interface ListRegistrationLinksOptions {
   status?: RegistrationLinkStatus;
   limit: number;
   offset: number;
+  /** Keyset position: rows strictly after this one (newest first). `offset` is ignored when set. */
+  after?: { createdAt: Date; id: string } | undefined;
 }
 
 export interface ListRegistrationLinksResult {
