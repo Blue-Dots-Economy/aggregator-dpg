@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../app.js';
+import { z } from 'zod';
 import { httpError } from '../http-error.js';
 
 describe('global error handler envelope', () => {
@@ -14,6 +15,11 @@ describe('global error handler envelope', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       throw httpError(code as any);
     });
+    app.post(
+      '/__test/validated',
+      { config: { rbac: { access: 'public' } }, schema: { body: z.object({ phone: z.string() }) } },
+      async () => ({ ok: true }),
+    );
     app.post('/__test/native-throw', { config: { rbac: { access: 'public' } } }, async () => {
       throw new Error('boom from inside');
     });
@@ -30,6 +36,12 @@ describe('global error handler envelope', () => {
       payload: { code: 'PHONE_EXISTS' },
     });
     expect(res.statusCode).toBe(409);
+    expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+    expect(res.json()).toMatchObject({
+      status: 409,
+      code: 'phone_exists',
+      title: 'Phone already in use',
+    });
     const body = res.json() as {
       error: {
         code: string;
@@ -95,5 +107,18 @@ describe('global error handler envelope', () => {
     const body = res.json() as { error: { code: string; requestId: string } };
     expect(body.error.code).toBe('NOT_FOUND');
     expect(body.error.requestId).toMatch(/^req-/);
+  });
+
+  it('lists request validation failures as RFC 9457 field errors', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/__test/validated',
+      payload: { phone: 7 },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+    const body = res.json() as { code: string; errors?: { pointer: string }[] };
+    expect(body.code).toBe('schema_validation');
+    expect(body.errors?.[0]?.pointer).toBe('/phone');
   });
 });
