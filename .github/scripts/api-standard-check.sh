@@ -32,7 +32,8 @@ lint "$work/base.json" "$work/base-findings.json"
 lint "$work/head.json" "$work/head-findings.json"
 
 status=0
-node .github/scripts/api-standard-check.mjs "$work" || status=1
+{ printf '{"base":'; cat "$work/base-findings.json"; printf ',"head":'; cat "$work/head-findings.json"; printf '}'; } |
+  node .github/scripts/api-standard-check.mjs || status=1
 
 ignore=()
 if [[ -f .oasdiff-ignore.txt ]]; then
