@@ -31,6 +31,7 @@ import {
 /** API error codes the popup explains; anything else reads as "try again". */
 const ERROR_KEYS: Record<string, string> = {
   DETAILS_CHANGED: 'error_details_changed',
+  PRECONDITION_FAILED: 'error_details_changed',
   ISSUER_NOT_REGISTERED: 'error_issuer_not_registered',
   MISSING_REQUIRED: 'error_missing_required',
   NOTHING_TO_CHECK: 'error_nothing_to_check',
@@ -113,7 +114,8 @@ export function VerifyDialog({
   if (!open) return null;
   const data = screen.data;
   const errorCode = verify.error instanceof HttpError ? verify.error.code : undefined;
-  const detailsChanged = verify.isError && errorCode === 'DETAILS_CHANGED';
+  const detailsChanged =
+    verify.isError && (errorCode === 'DETAILS_CHANGED' || errorCode === 'PRECONDITION_FAILED');
   const status = data && data.status !== 'not_applicable' ? data.status : rowStatus;
   const missing = data?.missing_required ?? [];
   const verifiedLine =

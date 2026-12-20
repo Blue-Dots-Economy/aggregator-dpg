@@ -57,13 +57,24 @@ describe('POST /api/participants/[itemId]/verify', () => {
   const post = (body: string, itemId = 'item-1') =>
     POST(new Request('http://localhost/x', { method: 'POST', body }) as never, params(itemId));
 
-  it('forwards the review_version to the API', async () => {
+  it('sends the review_version to the API as If-Match', async () => {
     mockCallApi.mockResolvedValue(jsonResponse(200, { status: 'verified' }));
     const res = await post(JSON.stringify({ review_version: 'v1' }));
     expect(res.status).toBe(200);
     expect(mockCallApi).toHaveBeenCalledWith('/v1/participants/item-1/verify', {
       method: 'POST',
-      body: { review_version: 'v1' },
+      headers: { 'If-Match': '"v1"' },
+      body: {},
+    });
+  });
+
+  it('forwards the body unchanged when it has no review_version', async () => {
+    mockCallApi.mockResolvedValue(jsonResponse(428, { code: 'precondition_required' }));
+    const res = await post(JSON.stringify({}));
+    expect(res.status).toBe(428);
+    expect(mockCallApi).toHaveBeenCalledWith('/v1/participants/item-1/verify', {
+      method: 'POST',
+      body: {},
     });
   });
 
