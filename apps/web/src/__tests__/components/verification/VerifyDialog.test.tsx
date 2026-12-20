@@ -173,6 +173,7 @@ describe('<VerifyDialog />', () => {
 
   it.each([
     ['DETAILS_CHANGED', 'error_details_changed'],
+    ['PRECONDITION_FAILED', 'error_details_changed'],
     ['ISSUER_NOT_REGISTERED', 'error_issuer_not_registered'],
     ['MISSING_REQUIRED', 'error_missing_required'],
     ['NOTHING_TO_CHECK', 'error_nothing_to_check'],
