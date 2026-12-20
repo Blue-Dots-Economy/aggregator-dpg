@@ -19,6 +19,6 @@ export const VerificationScreenSchema = z.object({
   verified_by: z.string().nullable(),
   verified_by_name: z.string().nullable(),
   verified_at: z.string().nullable(),
-  review_version: z.string().nullable(),
+  review_version: z.string().nullable().meta({ deprecated: true }),
 });
 export type VerificationScreen = z.infer<typeof VerificationScreenSchema>;

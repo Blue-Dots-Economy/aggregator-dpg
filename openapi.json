@@ -37969,7 +37969,7 @@
         "tags": [
           "participants"
         ],
-        "description": "Returns the verification fields' values, the required and optional lists, what is missing or changed, who verified and when, and a review_version to send back with the Verify click. Only the coordinator who onboarded the profile can read it.",
+        "description": "Returns the verification fields' values, the required and optional lists, what is missing or changed, and who verified and when. The ETag header (also in the deprecated review_version field) is the version to send back as If-Match with the Verify click. Only the coordinator who onboarded the profile can read it.",
         "parameters": [
           {
             "schema": {
@@ -38596,7 +38596,7 @@
         "tags": [
           "participants"
         ],
-        "description": "Signs the profile as checked by the coordinator's organisation and records it in Signals. Stops with DETAILS_CHANGED when the profile no longer matches review_version, so a coordinator never verifies values they did not see.",
+        "description": "Signs the profile as checked by the coordinator's organisation and records it in Signals. Needs If-Match with the screen's ETag (428 without one); stops with 412 PRECONDITION_FAILED (409 DETAILS_CHANGED for the deprecated review_version field) when the profile no longer matches it, so a coordinator never verifies values they did not see.",
         "requestBody": {
           "required": true,
           "content": {
@@ -38605,14 +38605,13 @@
                 "type": "object",
                 "properties": {
                   "review_version": {
+                    "deprecated": true,
+                    "description": "Deprecated: send the ETag of the verification screen as If-Match instead.",
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128
                   }
-                },
-                "required": [
-                  "review_version"
-                ]
+                }
               }
             }
           }
@@ -38628,6 +38627,15 @@
             "name": "itemId",
             "required": true,
             "description": "Signals profile item id."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "description": "Strong ETag from GET …/verification; the profile must still match it."
           }
         ],
         "security": [
@@ -39172,7 +39180,211 @@
               }
             }
           },
+          "412": {
+            "description": "Default Response",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {},
+                      "deprecated": true,
+                      "description": "Legacy error envelope; use the RFC 9457 fields instead."
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pointer": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "pointer",
+                          "code",
+                          "detail"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code",
+                    "request_id"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
           "422": {
+            "description": "Default Response",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {},
+                      "deprecated": true,
+                      "description": "Legacy error envelope; use the RFC 9457 fields instead."
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pointer": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "pointer",
+                          "code",
+                          "detail"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code",
+                    "request_id"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "428": {
             "description": "Default Response",
             "content": {
               "application/problem+json": {

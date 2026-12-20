@@ -699,6 +699,20 @@ export const ERR = {
     detail: 'This profile changed after you opened it. Review it again before verifying.',
     hint: 'review_version no longer matches, or Signals refused the record; fields.changed_fields names the fields when Signals knows them.',
   },
+  PRECONDITION_REQUIRED: {
+    code: 'PRECONDITION_REQUIRED',
+    status: 428,
+    title: 'Version required',
+    detail: 'Send the version you reviewed in an If-Match header.',
+    hint: 'The write needs If-Match with the strong ETag from the read (or the deprecated body field). A wildcard or weak tag does not name a version.',
+  },
+  PRECONDITION_FAILED: {
+    code: 'PRECONDITION_FAILED',
+    status: 412,
+    title: 'Details changed',
+    detail: 'This profile changed after you opened it. Review it again before verifying.',
+    hint: 'If-Match no longer matches the current ETag, or Signals refused the record; fields.changed_fields names the fields when Signals knows them.',
+  },
   NOTHING_TO_CHECK: {
     code: 'NOTHING_TO_CHECK',
     status: 409,
