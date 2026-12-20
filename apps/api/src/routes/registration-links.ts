@@ -26,6 +26,7 @@ import type {
 import type { AuthContext } from '../services/auth/access-token.js';
 import { httpError } from '../errors/http-error.js';
 import { errorResponses } from '../errors/openapi.js';
+import { keysetPage, pageStart } from './keyset-cursor.js';
 import { config, enabledRegistrationModes } from '../config.js';
 import { getDb } from '../db/client.js';
 import { onboarding } from '../db/schema.js';
@@ -147,10 +148,22 @@ const UpdateLinkBodySchema = z
 
 const SLUG_RETRIES = 5;
 
+/** Query for the links list. Pages follow `next_cursor`; `offset` is kept for older clients. */
 const ListQuerySchema = z.object({
   status: z.enum(['draft', 'live', 'retired']).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
-  offset: z.coerce.number().int().min(0).default(0),
+  cursor: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Opaque cursor from `next_cursor` of the previous page.'),
+  offset: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .meta({ deprecated: true })
+    .describe('Deprecated: use `cursor`. Rows to skip (default 0); not allowed with `cursor`.'),
 });
 
 /** Path params for routes addressing a single registration link. */
@@ -213,6 +226,10 @@ const ListLinksResponseSchema = z
     total: z.number(),
     limit: z.number(),
     offset: z.number(),
+    next_cursor: z
+      .string()
+      .optional()
+      .describe('Cursor for the next page; absent on the last page.'),
   })
   .loose();
 
@@ -433,25 +450,30 @@ export function registerRegistrationLinksRoutes(base: FastifyInstance): void {
       const start = Date.now();
 
       // Validated and defaulted by the route schema.
-      const { status, limit, offset } = req.query;
+      const { status, limit, cursor } = req.query;
+      const offset = req.query.offset ?? 0;
+      const after = pageStart(cursor, req.query.offset);
 
       const orgSlug = await resolveOrgSlug(auth.userId);
+      // One extra row tells whether another page follows.
       const result = await getRegistrationLinksStore().list(auth.userId, {
         ...(status ? { status } : {}),
-        limit,
+        limit: limit + 1,
         offset,
+        after,
       });
       if (!result.ok) {
         throw httpError('DB_UNAVAILABLE', { cause: new Error(result.error.message) });
       }
+      const page = keysetPage(result.value.rows, limit);
 
       // One grouped query for all link metrics, avoiding N+1.
       const metricsById = await fetchLinkMetrics(
         auth.userId,
-        result.value.rows.map((r) => r.id),
+        page.rows.map((r) => r.id),
       );
       const items = await Promise.all(
-        result.value.rows.map((row) =>
+        page.rows.map((row) =>
           buildResponse(row, orgSlug, { metrics: metricsById.get(row.id) ?? ZERO_METRICS }),
         ),
       );
@@ -468,6 +490,7 @@ export function registerRegistrationLinksRoutes(base: FastifyInstance): void {
         total: result.value.total,
         limit,
         offset,
+        ...(page.nextCursor ? { next_cursor: page.nextCursor } : {}),
       });
     },
   );

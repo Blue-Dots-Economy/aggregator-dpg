@@ -26,6 +26,7 @@ import { enqueueBulkFileProcess } from '../services/bulk-queue/index.js';
 import { buildKey, getObjectStorage, type ObjectRef } from '@aggregator-dpg/object-storage';
 import { httpError } from '../errors/http-error.js';
 import { errorResponses } from '../errors/openapi.js';
+import { keysetPage, pageStart } from './keyset-cursor.js';
 import { checkBulkTemplateRate, checkBulkUploadRate } from '../services/bulk-upload-rate.js';
 import { getSchemaLoader } from '../services/schema-loader/index.js';
 import { buildCsvTemplate } from '../services/csv-template/index.js';
@@ -131,8 +132,9 @@ const StartBulkUploadBodySchema = z
 /**
  * Pagination query for the bulk-uploads list.
  *
- * `limit` is 1-100 (default 20) and `offset` is ≥ 0 (default 0). Out-of-range
- * values answer 400 SCHEMA_VALIDATION.
+ * `limit` is 1-100 (default 20). Pages follow `next_cursor`; `offset` is kept
+ * for older clients and cannot be combined with `cursor`. Out-of-range values
+ * answer 400 SCHEMA_VALIDATION.
  */
 const ListBulkUploadsQuerySchema = z.object({
   limit: z.coerce
@@ -142,7 +144,20 @@ const ListBulkUploadsQuerySchema = z.object({
     .max(100)
     .default(20)
     .describe('Page size (1-100, default 20).'),
-  offset: z.coerce.number().int().min(0).default(0).describe('Rows to skip (≥ 0, default 0).'),
+  cursor: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Opaque cursor from `next_cursor` of the previous page.'),
+  offset: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .meta({ deprecated: true })
+    .describe(
+      'Deprecated: use `cursor`. Rows to skip (≥ 0, default 0); not allowed with `cursor`.',
+    ),
 });
 
 /** Wire shape of a bulk-upload job row (see {@link toResponse}). */
@@ -207,6 +222,10 @@ const ListBulkUploadsResponseSchema = z
     total: z.number(),
     limit: z.number(),
     offset: z.number(),
+    next_cursor: z
+      .string()
+      .optional()
+      .describe('Cursor for the next page; absent on the last page.'),
   })
   .loose();
 
@@ -559,21 +578,24 @@ export function registerBulkUploadsRoutes(base: FastifyInstance): void {
     },
     async (req, reply) => {
       const auth = await requireCoordinatorAuth(req);
-      const { limit, offset } = req.query;
+      const { limit, cursor } = req.query;
+      const offset = req.query.offset ?? 0;
+      const after = pageStart(cursor, req.query.offset);
 
       const store = getBulkUploadsStore();
-      const result = await store.list(auth.userId, { limit, offset });
+      // One extra row tells whether another page follows.
+      const result = await store.list(auth.userId, { limit: limit + 1, offset, after });
       if (!result.ok) {
         throw httpError('DB_UNAVAILABLE', { cause: new Error(result.error.message) });
       }
-      const countsBatch = await loadCountsBatch(result.value.rows);
+      const page = keysetPage(result.value.rows, limit);
+      const countsBatch = await loadCountsBatch(page.rows);
       return reply.send({
-        items: result.value.rows.map((row) =>
-          toResponse(row, countsBatch.get(row.id) ?? ZERO_COUNTS),
-        ),
+        items: page.rows.map((row) => toResponse(row, countsBatch.get(row.id) ?? ZERO_COUNTS)),
         total: result.value.total,
         limit,
         offset,
+        ...(page.nextCursor ? { next_cursor: page.nextCursor } : {}),
       });
     },
   );

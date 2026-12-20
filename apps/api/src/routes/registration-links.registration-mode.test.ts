@@ -523,11 +523,20 @@ class FullRegistrationLinksStore extends RegistrationLinksStoreBase {
     if (fail) return { ok: false, error: fail };
     let rows = [...this.rows.values()].filter((r) => r.userId === userId);
     if (options.status) rows = rows.filter((r) => r.status === options.status);
-    rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
+    const afterIdx = options.after
+      ? rows.findIndex(
+          (r) =>
+            r.createdAt.getTime() < options.after!.createdAt.getTime() ||
+            (r.createdAt.getTime() === options.after!.createdAt.getTime() &&
+              r.id < options.after!.id),
+        )
+      : -1;
+    const start = options.after ? (afterIdx === -1 ? rows.length : afterIdx) : options.offset;
     return {
       ok: true,
       value: {
-        rows: rows.slice(options.offset, options.offset + options.limit),
+        rows: rows.slice(start, start + options.limit),
         total: rows.length,
       },
     };
@@ -866,6 +875,36 @@ describe('GET /v1/links — list', () => {
       headers: { authorization: `Bearer ${TOKEN_SEEKER_APPROVED}` },
     });
     expect(r.statusCode).toBe(503);
+  });
+
+  it('pages with next_cursor until the last page', async () => {
+    store.seed([
+      buildLink({
+        id: 'link-1',
+        slug: 's1',
+        status: 'live',
+        createdAt: new Date('2026-01-01T00:00:01Z'),
+      }),
+      buildLink({
+        id: 'link-2',
+        slug: 's2',
+        status: 'live',
+        createdAt: new Date('2026-01-01T00:00:02Z'),
+      }),
+    ]);
+    app = await bootFullApp({ store });
+    const headers = { authorization: `Bearer ${TOKEN_SEEKER_APPROVED}` };
+    const first = await app.inject({ method: 'GET', url: '/v1/links?limit=1', headers });
+    const p1 = first.json() as { items: Array<{ link_id: string }>; next_cursor?: string };
+    expect(p1.items.map((i) => i.link_id)).toEqual(['link-2']);
+    const second = await app.inject({
+      method: 'GET',
+      url: `/v1/links?limit=1&cursor=${encodeURIComponent(p1.next_cursor ?? '')}`,
+      headers,
+    });
+    const p2 = second.json() as { items: Array<{ link_id: string }>; next_cursor?: string };
+    expect(p2.items.map((i) => i.link_id)).toEqual(['link-1']);
+    expect(p2.next_cursor).toBeUndefined();
   });
 
   it('200s with metrics attached from the grouped rollup query', async () => {

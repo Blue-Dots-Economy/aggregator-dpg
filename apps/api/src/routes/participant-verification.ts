@@ -38,8 +38,44 @@ const ParamsSchema = z.object({
 });
 
 const VerifyBodySchema = z.object({
-  review_version: z.string().min(1).max(128),
+  review_version: z
+    .string()
+    .min(1)
+    .max(128)
+    .optional()
+    .meta({ deprecated: true })
+    .describe('Deprecated: send the ETag of the verification screen as If-Match instead.'),
 });
+
+/** Optional If-Match header of the verify request: the screen's strong ETag. */
+const VerifyHeadersSchema = z.looseObject({
+  'if-match': z
+    .string()
+    .optional()
+    .describe('Strong ETag from GET …/verification; the profile must still match it.'),
+});
+
+/** A strong entity tag: a quoted opaque string (RFC 9110 section 8.8.3). */
+const STRONG_ETAG = /^"([^"]*)"$/;
+
+/**
+ * Reads the version the coordinator reviewed from If-Match, else the deprecated body field.
+ *
+ * @returns The version and whether it came from If-Match.
+ * @throws {HttpError} PRECONDITION_REQUIRED when neither names one version.
+ */
+function reviewedVersion(
+  ifMatch: string | undefined,
+  bodyVersion: string | undefined,
+): { version: string; fromHeader: boolean } {
+  if (ifMatch !== undefined) {
+    const tag = STRONG_ETAG.exec(ifMatch.trim())?.[1];
+    if (tag) return { version: tag, fromHeader: true };
+    throw httpError('PRECONDITION_REQUIRED');
+  }
+  if (bodyVersion !== undefined) return { version: bodyVersion, fromHeader: false };
+  throw httpError('PRECONDITION_REQUIRED');
+}
 
 const VerifyResponseSchema = z.object({
   status: z.literal('verified'),
@@ -57,7 +93,7 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
         tags: ['participants'],
         summary: 'Verification screen of one participant profile',
         description:
-          "Returns the verification fields' values, the required and optional lists, what is missing or changed, who verified and when, and a review_version to send back with the Verify click. Only the coordinator who onboarded the profile can read it.",
+          "Returns the verification fields' values, the required and optional lists, what is missing or changed, and who verified and when. The ETag header (also in the deprecated review_version field) is the version to send back as If-Match with the Verify click. Only the coordinator who onboarded the profile can read it.",
         security: [{ bearerAuth: [] }],
         params: ParamsSchema,
         response: {
@@ -95,6 +131,8 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
       }
 
       const verifiedByName = state.verified_by ? await verifierName(state.verified_by, log) : null;
+      const version = state.to_sign ? reviewVersion(itemId, state) : null;
+      if (version) reply.header('etag', `"${version}"`);
       log.info({ status: 'success', latency_ms: Date.now() - start, verification: state.status });
       return reply.send({
         item_id: itemId,
@@ -108,7 +146,7 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
         verified_by: state.verified_by,
         verified_by_name: verifiedByName,
         verified_at: state.verified_at,
-        review_version: state.to_sign ? reviewVersion(itemId, state) : null,
+        review_version: version,
       });
     },
   );
@@ -121,19 +159,21 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
         tags: ['participants'],
         summary: 'Verify one participant profile',
         description:
-          "Signs the profile as checked by the coordinator's organisation and records it in Signals. Stops with DETAILS_CHANGED when the profile no longer matches review_version, so a coordinator never verifies values they did not see.",
+          "Signs the profile as checked by the coordinator's organisation and records it in Signals. Needs If-Match with the screen's ETag (428 without one); stops with 412 PRECONDITION_FAILED (409 DETAILS_CHANGED for the deprecated review_version field) when the profile no longer matches it, so a coordinator never verifies values they did not see.",
         security: [{ bearerAuth: [] }],
         params: ParamsSchema,
+        headers: VerifyHeadersSchema,
         body: VerifyBodySchema,
         response: {
           200: VerifyResponseSchema,
-          ...errorResponses(400, 401, 403, 404, 409, 422, 500, 503),
+          ...errorResponses(400, 401, 403, 404, 409, 412, 422, 428, 500, 503),
         },
       },
     },
     async (req, reply) => {
       const auth = await requireCoordinatorAuth(req);
       const { itemId } = req.params;
+      const reviewed = reviewedVersion(req.headers['if-match'], req.body.review_version);
       const log = req.log.child({ operation: 'participantVerification.verify', item_id: itemId });
       const start = Date.now();
       const signals = requireSignals(log);
@@ -153,7 +193,7 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
           coordinator,
           source: 'individual',
           uploadId: null,
-          reviewVersion: req.body.review_version,
+          reviewVersion: reviewed.version,
           requestId: req.id,
         },
       );
@@ -187,7 +227,7 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
           throw httpError('MISSING_REQUIRED', { fields: { missing_required: outcome.fields } });
         case 'details_changed':
           log.warn({ status: 'skipped', latency_ms, reason: outcome.kind });
-          throw httpError('DETAILS_CHANGED', {
+          throw httpError(reviewed.fromHeader ? 'PRECONDITION_FAILED' : 'DETAILS_CHANGED', {
             fields: { changed_fields: outcome.changedFields },
           });
         case 'forbidden':

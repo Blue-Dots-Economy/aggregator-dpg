@@ -51,7 +51,8 @@ import { registerCampaignJobRoutes } from './routes/campaign-jobs.js';
 import { registerCampaignDumpRoutes } from './routes/campaign-dump.js';
 import { ERR } from './errors/codes.js';
 import { HttpError } from './errors/http-error.js';
-import { coerceToHttpError, toEnvelope, toLogPayload } from './errors/serialize.js';
+import { PROBLEM_CONTENT_TYPE } from './errors/openapi.js';
+import { coerceToHttpError, toLogPayload, toProblem } from './errors/serialize.js';
 import { assertRouteDeclared } from './services/authz/index.js';
 
 const REQUEST_ID_HEADER = 'x-request-id';
@@ -255,7 +256,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       req.log.warn(logPayload, err.title);
     }
 
-    return reply.status(err.status).send(toEnvelope(err, req.id));
+    return reply.status(err.status).type(PROBLEM_CONTENT_TYPE).send(toProblem(err, req.id));
   });
 
   app.setNotFoundHandler((req, reply) => {
@@ -263,7 +264,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       detail: `No route for ${req.method} ${req.url}`,
     });
     req.log.warn(toLogPayload(err, false), err.title);
-    return reply.status(err.status).send(toEnvelope(err, req.id));
+    return reply.status(err.status).type(PROBLEM_CONTENT_TYPE).send(toProblem(err, req.id));
   });
 
   return app;

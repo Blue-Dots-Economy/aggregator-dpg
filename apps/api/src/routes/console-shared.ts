@@ -19,6 +19,7 @@ import type { Coordinator } from '../services/user-store/index.js';
 import type { Organisation, OrgStoreError } from '../services/organisation-store/index.js';
 import type { CoordinatorCursor } from '../services/user-store/interface.js';
 import type { OrgCursor } from '../services/organisation-store/interface.js';
+import { decodeCreatedCursor, encodeCreatedCursor } from './keyset-cursor.js';
 import { isNetworkAdmin, type Actor } from '../services/auth/actor/index.js';
 import { checkConsoleWriteRate } from '../services/console-rate.js';
 import { renderOrgAdminAction, renderOrgKnownAs } from '../services/email-templates/index.js';
@@ -149,7 +150,7 @@ const badCursor = () =>
 
 /** Encodes a coordinator page cursor. */
 export function encodeUserCursor(c: CoordinatorCursor): string {
-  return encode({ c: c.createdAt.toISOString(), i: c.id });
+  return encodeCreatedCursor(c);
 }
 
 /**
@@ -158,11 +159,7 @@ export function encodeUserCursor(c: CoordinatorCursor): string {
  * @throws {HttpError} SCHEMA_VALIDATION when malformed.
  */
 export function decodeUserCursor(cursor: string): CoordinatorCursor {
-  const v = decode(cursor) as { c?: unknown; i?: unknown } | null;
-  if (!v || typeof v.c !== 'string' || typeof v.i !== 'string') throw badCursor();
-  const createdAt = new Date(v.c);
-  if (Number.isNaN(createdAt.getTime())) throw badCursor();
-  return { createdAt, id: v.i };
+  return decodeCreatedCursor(cursor);
 }
 
 /** Encodes an org page cursor. */

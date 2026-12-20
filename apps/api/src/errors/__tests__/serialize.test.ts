@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { ERR } from '../codes.js';
 import { HttpError, httpError } from '../http-error.js';
-import { coerceToHttpError, toEnvelope, toLogPayload } from '../serialize.js';
+import { coerceToHttpError, toEnvelope, toLogPayload, toProblem } from '../serialize.js';
 
 describe('errors/serialize', () => {
   describe('toEnvelope', () => {
@@ -95,5 +95,54 @@ describe('errors/serialize', () => {
       expect(err instanceof HttpError).toBe(true);
       expect(err instanceof Error).toBe(true);
     });
+  });
+});
+
+describe('toProblem', () => {
+  it('adds the RFC 9457 fields next to the legacy envelope', () => {
+    const p = toProblem(httpError('PHONE_EXISTS'), 'req-abc');
+    expect(p).toMatchObject({
+      type: 'https://docs.bluedotseconomy.org/errors/phone_exists',
+      title: 'Phone already in use',
+      status: 409,
+      code: 'phone_exists',
+      request_id: 'req-abc',
+    });
+    expect(p.detail).toContain('mobile number');
+    expect(p.error.code).toBe('PHONE_EXISTS');
+    expect(p.error.requestId).toBe('req-abc');
+    expect(p.errors).toBeUndefined();
+  });
+
+  it('lists request validation issues as errors with JSON pointers', () => {
+    const err = httpError('SCHEMA_VALIDATION', {
+      fields: {
+        issues: [
+          { instancePath: '/contact/phone', keyword: 'pattern', message: 'must match pattern' },
+        ],
+      },
+    });
+    expect(toProblem(err, 'r').errors).toEqual([
+      { pointer: '/contact/phone', code: 'pattern', detail: 'must match pattern' },
+    ]);
+  });
+
+  it('lists per-field messages as errors', () => {
+    const err = httpError('SCHEMA_VALIDATION', {
+      fields: { field_errors: { website: 'Please enter a valid web address.' } },
+    });
+    expect(toProblem(err, 'r').errors).toEqual([
+      { pointer: '/website', code: 'invalid', detail: 'Please enter a valid web address.' },
+    ]);
+  });
+
+  it('escapes JSON pointer characters in field names', () => {
+    const err = httpError('SCHEMA_VALIDATION', { fields: { field_errors: { 'a/b~c': 'bad' } } });
+    expect(toProblem(err, 'r').errors?.[0]?.pointer).toBe('/a~1b~0c');
+  });
+
+  it('ignores fields of any other shape', () => {
+    const err = httpError('PHONE_EXISTS', { fields: { phone: '+919876543210' } });
+    expect(toProblem(err, 'r').errors).toBeUndefined();
   });
 });

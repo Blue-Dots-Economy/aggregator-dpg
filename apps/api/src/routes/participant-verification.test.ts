@@ -172,6 +172,7 @@ describe('participant verification routes', () => {
         review_version: reviewVersion(ITEM, state),
       });
       expect(body).not.toHaveProperty('to_sign');
+      expect(res.headers.etag).toBe(`"${reviewVersion(ITEM, state)}"`);
     });
 
     it('returns only the required and optional verification fields', async () => {
@@ -378,14 +379,55 @@ describe('participant verification routes', () => {
       expect(res.statusCode).toBe(200);
     });
 
-    it('400 for a missing review_version', async () => {
+    it('428 PRECONDITION_REQUIRED with neither If-Match nor review_version', async () => {
       const res = await app.inject({
         method: 'POST',
         url: `/v1/participants/${ITEM}/verify`,
         headers: AUTH,
         payload: {},
       });
-      expect(res.statusCode).toBe(400);
+      expect(res.statusCode).toBe(428);
+      expect(errorOf(res)).toMatchObject({ code: 'PRECONDITION_REQUIRED' });
+    });
+
+    it('verifies with the ETag sent back as If-Match', async () => {
+      const state = buildProfileVerification();
+      seedProfile(state);
+      const res = await app.inject({
+        method: 'POST',
+        url: `/v1/participants/${ITEM}/verify`,
+        headers: { ...AUTH, 'if-match': `"${reviewVersion(ITEM, state)}"` },
+        payload: {},
+      });
+      expect(res.statusCode).toBe(200);
+      expect(credentials.signed).toHaveLength(1);
+    });
+
+    it('412 PRECONDITION_FAILED when If-Match no longer matches', async () => {
+      seedProfile(buildProfileVerification());
+      const res = await app.inject({
+        method: 'POST',
+        url: `/v1/participants/${ITEM}/verify`,
+        headers: { ...AUTH, 'if-match': '"stale-version"' },
+        payload: {},
+      });
+      expect(res.statusCode).toBe(412);
+      expect(errorOf(res)).toMatchObject({ code: 'PRECONDITION_FAILED' });
+      expect(credentials.signed).toHaveLength(0);
+    });
+
+    it('428 for a weak or wildcard If-Match, which does not name the version reviewed', async () => {
+      seedProfile(buildProfileVerification());
+      for (const value of ['*', 'W/"abc"']) {
+        const res = await app.inject({
+          method: 'POST',
+          url: `/v1/participants/${ITEM}/verify`,
+          headers: { ...AUTH, 'if-match': value },
+          payload: {},
+        });
+        expect(res.statusCode).toBe(428);
+      }
+      expect(credentials.signed).toHaveLength(0);
     });
   });
 

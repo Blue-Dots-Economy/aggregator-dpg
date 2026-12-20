@@ -59,6 +59,8 @@ export type StoreResult<T> = { ok: true; value: T } | { ok: false; error: StoreE
 export interface ListBulkUploadsOptions {
   limit: number;
   offset: number;
+  /** Keyset position: rows strictly after this one (newest first). `offset` is ignored when set. */
+  after?: { createdAt: Date; id: string } | undefined;
 }
 
 export interface ListBulkUploadsResult {
