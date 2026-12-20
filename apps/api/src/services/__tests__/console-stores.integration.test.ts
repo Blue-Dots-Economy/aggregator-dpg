@@ -23,6 +23,7 @@ import { PostgresUserStore, buildCreateCoordinatorInput } from '../user-store/in
 import { PostgresOrganisationStore } from '../organisation-store/index.js';
 import { permissiveTreeRules } from '../organisation-store/testing.js';
 import { NO_CONSENT_WRITE } from '../consent-ledger/hook.js';
+import { PostgresBulkUploadsStore } from '../bulk-uploads-store/postgres.js';
 
 const adminUrl = process.env.INTEGRATION_DATABASE_URL;
 const suite = adminUrl ? describe : describe.skip;
@@ -427,6 +428,37 @@ suite('console store methods (Postgres)', () => {
       const na1Coordinator = await coordinators.findByContactEmail('na1@x.test');
       expect(na1Coordinator.ok && na1Coordinator.value?.status).toBe('inactive');
       expect(na1Coordinator.ok && na1Coordinator.value?.parentOrgId).toBe(homeId);
+    });
+  });
+
+  describe('bulk-upload list keyset paging', () => {
+    it('loses no row that shares an instant with a page boundary', async () => {
+      const owner = await coordinator(9, ids.orgA, 'seeker');
+      const uploadIds: string[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        const r = await pool.query<{ id: string }>(
+          `INSERT INTO bulk_uploads (user_id, org_id, participant_type, s3_key, status, schema_id, schema_version, uploaded_by, created_at)
+           VALUES ($1, $3, 'seeker', $2, 'completed', 's', '1', $1, '2026-04-01 00:00:00.123456+00') RETURNING id`,
+          [owner, `k-${i}`, ids.orgA],
+        );
+        const id = r.rows[0]?.id;
+        if (!id) throw new Error('bulk upload seed failed');
+        uploadIds.push(id);
+      }
+      const store = new PostgresBulkUploadsStore();
+      const seen: string[] = [];
+      let after: { createdAt: Date; id: string } | undefined;
+      for (let i = 0; i < 5; i += 1) {
+        const page = await store.list(owner, { limit: 1, offset: 0, after });
+        if (!page.ok) throw new Error('list failed');
+        const row = page.value.rows[0];
+        if (!row) break;
+        seen.push(row.id);
+        after = { createdAt: row.createdAt, id: row.id };
+      }
+      expect(seen.sort((a, b) => a.localeCompare(b))).toEqual(
+        uploadIds.sort((a, b) => a.localeCompare(b)),
+      );
     });
   });
 });
