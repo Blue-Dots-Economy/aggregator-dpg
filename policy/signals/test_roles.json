@@ -1,0 +1,51 @@
+{
+  "signals_test_roles": {
+    "coordinator": {
+      "permissions": [
+        "campaigns.run",
+        "profiles.export",
+        "profiles.onboard",
+        "profiles.verify",
+        "profiles.view",
+        "profiles.view_pii"
+      ]
+    },
+    "data_export": {
+      "permissions": ["profiles.export"]
+    },
+    "network_admin": {
+      "permissions": [
+        "agreement.manage",
+        "campaigns.run",
+        "contact.unmask",
+        "network.administer",
+        "orgs.block",
+        "orgs.onboard",
+        "profiles.export",
+        "profiles.move",
+        "profiles.onboard",
+        "profiles.retire",
+        "profiles.verify",
+        "profiles.view"
+      ]
+    },
+    "org_admin": {
+      "permissions": [
+        "campaigns.run",
+        "contact.unmask",
+        "org.manage",
+        "orgs.onboard",
+        "profiles.export",
+        "profiles.onboard",
+        "profiles.retire",
+        "profiles.view"
+      ]
+    },
+    "org_onboarder": {
+      "permissions": ["orgs.onboard", "profiles.move"]
+    },
+    "pii_access": {
+      "permissions": ["profiles.view_pii"]
+    }
+  }
+}
