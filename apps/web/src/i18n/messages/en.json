@@ -645,7 +645,7 @@
       },
       "error_phone_invalid": "Please enter a valid phone number.",
       "error_link_not_live": "This registration link is no longer accepting registrations.",
-      "error_u18": "As you are under 18, please finish registering in the Signalstack app.",
+      "error_u18": "A child's profile is created by a parent or guardian from their own account in the Signals app.",
       "error_consent_required": "Please accept the terms and privacy policy to continue.",
       "error_profile_limit": "This phone or email already has the maximum number of profiles.",
       "voice_done_new_title": "You're all set",
@@ -675,8 +675,8 @@
       },
       "minor": {
         "title": "You're under 18",
-        "body": "A parent or guardian needs to confirm your account, so please register on the BlueDots app with them. We will take you there now.",
-        "body_no_link": "A parent or guardian needs to confirm your account, so please register on the BlueDots app with them.",
+        "body": "A parent or guardian creates and manages a child's profile from their own account in the Signals app. Please ask them to do it there. We will take you to the app now.",
+        "body_no_link": "A parent or guardian creates and manages a child's profile from their own account in the Signals app. Please ask them to do it there.",
         "countdown": "Opening in {seconds} s",
         "go_now": "Go now"
       }

@@ -381,6 +381,9 @@ describe('<VoiceOrFormView /> under 18', () => {
     await chooseOption(screen.getByLabelText(new RegExp(call.year_of_birth_label)), MINOR_YEAR);
 
     expect(screen.getByTestId('minor-redirect-notice')).toHaveTextContent("You're under 18");
+    expect(screen.getByTestId('minor-redirect-notice')).toHaveTextContent(
+      "A parent or guardian creates and manages a child's profile from their own account in the Signals app",
+    );
     expect(submitButton()).toBeNull();
     expect(screen.queryByTestId('bot-number')).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();

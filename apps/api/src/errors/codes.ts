@@ -160,10 +160,10 @@ export const ERR = {
   U18_REGISTRATION_REDIRECT: {
     code: 'U18_REGISTRATION_REDIRECT',
     status: 400,
-    title: 'Finish in the Signalstack app',
+    title: 'A parent or guardian creates this profile',
     detail:
-      'Under-18 registration cannot be completed here. Please finish in the Signalstack app, where a parent or guardian can confirm.',
-    hint: "Signals rejected the push with U18_NOT_ALLOWED. The form gates minors client-side (§4.4); this is the belt-and-braces mapping for a bypassed client. Signals' draft-create + u18_redirect_required path is not implemented upstream.",
+      "A child's profile cannot be created here. A parent or guardian creates and manages it from their own account in the Signals app.",
+    hint: "Signals rejected the push with U18_NOT_ALLOWED. The form gates minors client-side; this is the belt-and-braces mapping for a bypassed client. Signals makes a minor's profile owned by the guardian's account and refuses admin upsert of one.",
   },
   BAD_JSON: {
     code: 'BAD_JSON',
