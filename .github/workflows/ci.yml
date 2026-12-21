@@ -107,14 +107,15 @@ jobs:
           git diff --exit-code policy/rbac/edge/routes.json || {
             echo "::error::policy/rbac/edge/routes.json is stale — run 'pnpm --filter @aggregator-dpg/api routes:dump' and commit"; exit 1; }
 
-      # RBAC policy (policy/rbac): compile in strict mode, then run the Rego
-      # tests, including the shared vectors that packages/rbac also runs
-      # against its TypeScript mirror. Same image as the compose `opa` service.
+      # RBAC policy (policy/rbac) and the Signals entry policy (policy/signals):
+      # compile in strict mode, then run the Rego tests, including the shared
+      # vectors that packages/rbac also runs against its TypeScript mirror.
+      # Same image as the compose `opa` service.
       - name: RBAC policy — opa check + opa test
         run: |
           OPA=openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
-          docker run --rm -v "$PWD/policy:/policy:ro" "$OPA" check --strict /policy/rbac
-          docker run --rm -v "$PWD/policy:/policy:ro" "$OPA" test -v /policy/rbac
+          docker run --rm -v "$PWD/policy:/policy:ro" "$OPA" check --strict /policy/rbac /policy/signals
+          docker run --rm -v "$PWD/policy:/policy:ro" "$OPA" test -v /policy/rbac /policy/signals
 
   # Unit tests with coverage, in three groups that run at the same time: the
   # API, the web app (in two shards, below) and every other workspace. Each
