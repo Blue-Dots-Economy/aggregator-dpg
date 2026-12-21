@@ -29,7 +29,8 @@ export type PhoneNormaliseResult = PhoneNormaliseOk | PhoneNormaliseError;
 
 const MIN_DIGITS = 10;
 const MAX_DIGITS = 15;
-const DEFAULT_COUNTRY_CODE = '91';
+/** Country calling code assumed for a bare 10-digit number (India). */
+export const DEFAULT_COUNTRY_CODE = '91';
 
 /**
  * Normalises a phone number to a canonical E.164-ish form that other code can

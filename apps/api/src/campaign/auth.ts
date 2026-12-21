@@ -92,9 +92,10 @@ export function requireOrgId(auth: AuthContext): string {
  * Who is calling a campaign route.
  *
  * `aggregator`: a coordinator, scoped to their own organisation's participants.
- * `network`: the network admin, acting as the network's Signals org so the
+ * `network`: a network admin, acting as the network's Signals org so the
  * campaign reaches every participant; jobs are filed under the configured
- * network aggregator record.
+ * network aggregator record. Every network admin shares that org, so they
+ * see each other's jobs.
  */
 export interface CampaignCaller {
   scope: 'aggregator' | 'network';

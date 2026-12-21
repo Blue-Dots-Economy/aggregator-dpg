@@ -347,8 +347,9 @@ export interface AuditCounts {
  * provider IS the release, so it must be counted, or a fully successful
  * voice campaign would audit as `outcome: 'succeeded'` with every count at
  * zero, which reads as "measured and nothing happened" rather than "not
- * measured". `sentCount` stays strictly confirmed-delivered (the export and
- * email channels' own success write). This mirrors `deriveJobStatus`'s own
+ * measured". `sentCount` counts items handed over for delivery: export and
+ * email items, and voice items from #1269 on (handed to the provider, not a
+ * confirmed call). This mirrors `deriveJobStatus`'s own
  * `succeeded = resolved + submitted + sent` grouping, so the counts and the
  * derived status agree about what counts as a release.
  *

@@ -893,7 +893,7 @@ describe('voice contacts and Raya refusals (#1269, ported from #1226)', () => {
     ['+919876543210', '9876543210', '91'],
     ['9876543210', '9876543210', '91'],
     ['+91 98765-43210', '9876543210', '91'],
-    ['+12025550123', '2025550123', '1'],
+    ['919876543210', '9876543210', '91'],
   ])('sends %s as %s with country code %s', async (raw, phone, countryCode) => {
     const h = harness(
       job({
@@ -920,32 +920,39 @@ describe('voice contacts and Raya refusals (#1269, ported from #1226)', () => {
     expect(contact).toMatchObject({ phone, countryCode });
   });
 
-  it.each([['12345'], ['+9198765432101234'], ['09876543210']])(
-    'skips %s as invalid_phone instead of sending it wrong',
-    async (raw) => {
-      const h = harness(
-        job({
-          items: [{ itemId: 'item-1', action: 'voice', status: 'pending', providerBatchRef: null }],
-        }),
-        {
-          fetchDecryptedProfiles: async () =>
-            ok({
-              profiles: [row({ contact: { phone: { value: raw, source: 'item' } } })],
-              skipped: [],
-            }),
-        },
-      );
-      await runCampaignJob('job-1', h.deps);
+  it.each([
+    ['12345'],
+    ['+9198765432101234'],
+    ['09876543210'],
+    // Never guess where another country's code ends: it could call a stranger.
+    ['+12025550123'],
+    ['+971501234567'],
+    ['98765432101'],
+    ['+9198765432101'],
+    ['+91987654321'],
+  ])('skips %s as invalid_phone instead of sending it wrong', async (raw) => {
+    const h = harness(
+      job({
+        items: [{ itemId: 'item-1', action: 'voice', status: 'pending', providerBatchRef: null }],
+      }),
+      {
+        fetchDecryptedProfiles: async () =>
+          ok({
+            profiles: [row({ contact: { phone: { value: raw, source: 'item' } } })],
+            skipped: [],
+          }),
+      },
+    );
+    await runCampaignJob('job-1', h.deps);
 
-      expect(h.provider.dispatches).toHaveLength(0);
-      expect(h.itemMarks).toContainEqual({
-        itemId: 'item-1',
-        status: 'skipped_no_contact',
-        err: 'invalid_phone',
-      });
-      expect(JSON.stringify(h.logs.warn)).not.toContain(raw);
-    },
-  );
+    expect(h.provider.dispatches).toHaveLength(0);
+    expect(h.itemMarks).toContainEqual({
+      itemId: 'item-1',
+      status: 'skipped_no_contact',
+      err: 'invalid_phone',
+    });
+    expect(JSON.stringify(h.logs.warn)).not.toContain(raw);
+  });
 
   it.each([
     ['Asha K. Rao', 'Asha K. Rao'],

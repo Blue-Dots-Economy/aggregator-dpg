@@ -54,5 +54,19 @@ boot step assigns it.
   `aggregator_id`) is never given the role; the log says
   `ADMIN_IS_COORDINATOR_LOGIN`.
 - An existing user that is disabled stays disabled; enable it in Keycloak.
+- **Removing an admin:** taking an address out of
+  `CAMPAIGN_NETWORK_ADMIN_EMAILS` does **not** take the role away. Remove the
+  `network_admin` role from that user in Keycloak (or disable the user).
+- **Do not** create a coordinator login whose `signalstack_org_id` is the
+  network org (`SIGNALSTACK_ACTING_ORG_ID`). Such a login takes the
+  coordinator path, so it could export personal data for the whole network
+  and would share the network admins' job list. Delete it if one exists.
+- All network admins act as the same org, so each sees every network
+  admin's jobs in Campaign Manager.
+- Network admins can run **voice and email** campaigns; export is refused
+  (`403 NOT_THROUGH_ROOT`).
+- Before deploying, check that no voice job is `processing`: the Raya batch
+  name now carries the job id, so a job mid-retry would not find its old
+  batch and could create a second one.
 - Voice items now end at `sent` (was `submitted`), so a person can be called
   again in a later campaign.

@@ -66,6 +66,12 @@ const NETWORK_ADMIN = {
 
 const TOKENS: Record<string, Record<string, unknown>> = {
   admin: NETWORK_ADMIN,
+  'second-admin': {
+    ...NETWORK_ADMIN,
+    sub: 'second-admin-uuid',
+    preferred_username: 'second@team.example',
+    email: 'second@team.example',
+  },
   'admin-no-email': { ...NETWORK_ADMIN, email: undefined },
   'no-role': { ...NETWORK_ADMIN, realm_access: { roles: ['default-roles-bluedots'] } },
   'no-realm-access': { sub: 'x', azp: 'campaign-manager', email: 'x@example.org' },
@@ -235,7 +241,7 @@ describe('network-admin campaigns', () => {
     expect(store.created).toHaveLength(0);
   });
 
-  it('lets the network admin read and list their own job, but not a coordinator', async () => {
+  it('lets a network admin read and list network jobs, but not a coordinator', async () => {
     const jobId = (await voice('admin')).json().job_id as string;
     const get = (token: string, url: string) =>
       app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${token}` } });
@@ -251,5 +257,31 @@ describe('network-admin campaigns', () => {
     const other = await get('coordinator', `/v1/campaign/voice/${jobId}`);
     expect(other.statusCode).toBe(403);
     expect(other.json().error.code).toBe('CAMPAIGN_JOB_FORBIDDEN');
+  });
+
+  it('lets every configured network admin run campaigns, each filed under their own email', async () => {
+    const first = await voice('admin');
+    const second = await voice('second-admin');
+
+    expect(first.statusCode).toBe(202);
+    expect(second.statusCode).toBe(202);
+    expect(store.created.map((j) => [j.requestedBy, j.signalstackOrgId])).toEqual([
+      ['admin@network.example', 'org_network'],
+      ['second@team.example', 'org_network'],
+    ]);
+
+    // Both act as the network org, so each sees the other's job.
+    const list = await app.inject({
+      method: 'GET',
+      url: '/v1/campaign/voice',
+      headers: { authorization: 'Bearer second-admin' },
+    });
+    expect(list.statusCode).toBe(200);
+    expect(
+      list
+        .json()
+        .jobs.map((j: { job_id: string }) => j.job_id)
+        .sort(),
+    ).toEqual([first.json().job_id, second.json().job_id].sort());
   });
 });

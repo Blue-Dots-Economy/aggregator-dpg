@@ -101,16 +101,18 @@ limit)` once the count cap is reached — three distinct markers, never
   from `rollUpStatus`/`countItems`'s item-status tally
   (`services/campaign-job-client.ts`), never re-queried separately.
   `toAuditCounts()` (same file) does the mapping:
-  - **`resolved_count` ← `resolved + submitted`.** Voice items terminate at
-    `submitted`, never `resolved` or `sent` — handing a contact to Raya IS
-    the release, so it must be counted. Without this, a fully successful
+  - **`resolved_count` ← `resolved + submitted`.** Voice items created before
+    #1269 terminate at `submitted`; newer ones end at `sent` and are counted
+    in `sent_count` — handing a contact to Raya IS the release, so it must be
+    counted either way. Without this, a fully successful
     voice campaign would audit as `outcome: 'succeeded'` with every count at
     zero, which reads as "measured, and nothing happened" rather than "not
     measured" — worse than leaving the columns null. This mirrors
     `deriveJobStatus`'s own `succeeded = resolved + submitted + sent`
     grouping, so the counts and the derived status agree about what counts
-    as a release. `sent_count` stays strictly confirmed-delivered (export/
-    email's own success write).
+    as a release. `sent_count` counts items handed over for delivery
+    (export/email's own success write, and voice items from #1269 on —
+    handed to Raya, not a confirmed call).
   - **`skipped_count` aggregates three item statuses that are deliberate
     no-ops rather than a release** — `skipped_not_owned`,
     `skipped_no_contact`, and `duplicate_active` — never split across the

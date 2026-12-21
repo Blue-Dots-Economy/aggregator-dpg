@@ -72,7 +72,7 @@ import {
   ValidationError,
   type BaseError,
 } from '@aggregator-dpg/shared-primitives/errors';
-import { normalisePhone } from '@aggregator-dpg/shared-primitives/phone';
+import { DEFAULT_COUNTRY_CODE, normalisePhone } from '@aggregator-dpg/shared-primitives/phone';
 import type {
   SignalStackDecryptedProfileRow,
   SignalStackDecryptedProfiles,
@@ -185,9 +185,6 @@ const DEFAULT_CONTACT_NAME = 'User';
 /** Raya takes a 10-digit number plus its country code. */
 const RAYA_PHONE_DIGITS = 10;
 
-/** A country calling code: 1-3 digits, never starting with 0 (ITU E.164). */
-const COUNTRY_CODE_REGEX = /^[1-9]\d{0,2}$/;
-
 /** Job-id characters added to a caller's batch name. */
 const BATCH_NAME_JOB_ID_CHARS = 8;
 
@@ -220,12 +217,11 @@ function toRayaName(raw: string | null | undefined): string | undefined {
 /**
  * Splits a stored phone into Raya's 10-digit number and country code.
  *
- * This release has no per-country phone metadata, so the last 10 digits are
- * the number and the 1-3 digits before them the country code (never starting
- * with 0, so a trunk-prefixed `0XXXXXXXXXX` is refused). That is right
- * for India (`+91` + 10 digits), where a bare 10-digit number is also read,
- * and for any country whose numbers have 10 digits. A number that does not
- * split that way is skipped as `invalid_phone` rather than sent wrong.
+ * This release has no per-country phone metadata, and phone handling already
+ * assumes India (`DEFAULT_COUNTRY_CODE`). So only `+91` followed by exactly 10
+ * digits is sent. Anything else (another country, a typo with 11 digits) is
+ * skipped as `invalid_phone`: guessing where the country code ends could call
+ * a stranger.
  *
  * @param raw - The decrypted phone.
  * @returns The two parts, or `null` when the number does not fit.
@@ -234,9 +230,9 @@ function toRayaPhone(raw: string): { phone: string; countryCode: string } | null
   const normalised = normalisePhone(raw);
   if (!normalised.ok) return null;
   const digits = normalised.value.slice(1);
-  const countryCode = digits.slice(0, -RAYA_PHONE_DIGITS);
-  if (!COUNTRY_CODE_REGEX.test(countryCode)) return null;
-  return { phone: digits.slice(-RAYA_PHONE_DIGITS), countryCode };
+  const phone = digits.slice(DEFAULT_COUNTRY_CODE.length);
+  if (!digits.startsWith(DEFAULT_COUNTRY_CODE) || phone.length !== RAYA_PHONE_DIGITS) return null;
+  return { phone, countryCode: DEFAULT_COUNTRY_CODE };
 }
 
 /**
