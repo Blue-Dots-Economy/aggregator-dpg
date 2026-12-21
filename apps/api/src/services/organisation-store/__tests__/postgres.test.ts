@@ -1283,3 +1283,47 @@ describe('PostgresOrganisationStore — move statements', () => {
     ]);
   });
 });
+
+describe('PostgresOrganisationStore.treeNodes', () => {
+  it('reads id, parent and type of every org, ordered by id', async () => {
+    let seen: ChainCall[] = [];
+    const db = makeFakeDb((chain) => {
+      seen = chain;
+      return [
+        { id: 'a', parentId: 'root', orgType: 'aggregator' },
+        { id: 'root', parentId: null, orgType: 'network_facilitator' },
+      ];
+    });
+    _setDbClients(null, db as never);
+
+    const result = await new PostgresOrganisationStore().treeNodes();
+
+    expect(result).toEqual({
+      ok: true,
+      value: [
+        { id: 'a', parentId: 'root', orgType: 'aggregator' },
+        { id: 'root', parentId: null, orgType: 'network_facilitator' },
+      ],
+    });
+    expect(Object.keys(callArgs(seen, 'select')?.[0] as object).sort()).toEqual([
+      'id',
+      'orgType',
+      'parentId',
+    ]);
+    expect(seen.some((c) => c.method === 'where')).toBe(false);
+    expect(seen.some((c) => c.method === 'orderBy')).toBe(true);
+  });
+
+  it('returns DB_UNAVAILABLE when the driver throws', async () => {
+    const db = makeFakeDb(() => {
+      throw new Error('boom');
+    });
+    _setDbClients(null, db as never);
+
+    const result = await new PostgresOrganisationStore().treeNodes();
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe('DB_UNAVAILABLE');
+  });
+});

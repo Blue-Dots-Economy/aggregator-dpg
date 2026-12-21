@@ -49,6 +49,7 @@ import { registerCampaignVoiceRoutes } from './routes/campaign-voice.js';
 import { registerCampaignEmailRoutes } from './routes/campaign-email.js';
 import { registerCampaignJobRoutes } from './routes/campaign-jobs.js';
 import { registerCampaignDumpRoutes } from './routes/campaign-dump.js';
+import { registerOpaBundleRoutes } from './routes/opa-bundles.js';
 import { ERR } from './errors/codes.js';
 import { HttpError } from './errors/http-error.js';
 import { PROBLEM_CONTENT_TYPE } from './errors/openapi.js';
@@ -230,6 +231,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerCampaignEmailRoutes(app);
   await registerCampaignJobRoutes(app, 'email');
   await registerCampaignDumpRoutes(app);
+  registerOpaBundleRoutes(app);
 
   app.setErrorHandler((rawErr, req, reply) => {
     // Turn Fastify validation errors into the standard error envelope.

@@ -145,6 +145,16 @@ The API pushes the catalogue, with the RBAC mode, to its own OPA sidecar (`PUT /
 
 ---
 
+### 3.4 The bundle for Signals
+
+Signals checks a forwarded coordinator's roles with its own OPA sidecar, which polls an OPA bundle from this API: `GET /v1/opa/bundles/signals.tar.gz` (`apps/api/src/routes/opa-bundles.ts`, `apps/api/src/services/signals-bundle/`).
+
+- **Contents.** `.manifest` (roots `catalogue`, `org_tree`, `rbac`, `signals`; `revision` = sha256 of the content), `rbac/rbac.rego` and `signals/decision.rego` read from `policy/` on disk (the same files, so they cannot drift; the image copies both), and `data.json` with `catalogue` (the document in 3.3) and `org_tree` (`{ <org id>: { parent, type, ancestors } }`, ancestors nearest first). No names or contact data.
+- **Entry rule.** `data.signals.decision` takes `{ roles, capability }`, turns the roles into permissions through the catalogue (an unknown role adds nothing), asks `rbac` for an active actor in an aggregator org and returns `{ allow, reasons, mode }`. `mode` is the catalogue's `log` or `enforce`, else `enforce`. Tests: `policy/signals/decision_test.rego`.
+- **Caller.** A client-credentials (service-account) token whose `azp` is in `SIGNALS_BUNDLE_ALLOWED_AZP` (default `signals-api`): no or bad token 401, any other caller 403.
+- **Caching.** The bundle is deterministic (sorted entries, fixed owner and mtime), so its `ETag` (sha256 of the bytes) changes only when the content does; a matching `If-None-Match` is `304`. It is rebuilt at most every `SIGNALS_BUNDLE_CACHE_MS` (default 60 s), so a role or org change reaches Signals within that plus `RBAC_CATALOGUE_REFRESH_MS` and Signals' poll interval.
+- **RBAC off.** With `RBAC_MODE=off` there is no catalogue, and the route answers `503 SIGNALS_BUNDLE_UNAVAILABLE`.
+
 ## 4. What stays in the API
 
 The edge answers "does the caller hold this permission at all". Everything that needs the target record, the request body or the response stays in the API (decision E2, which keeps design decision D3 in [rbac-design-aggregator.md](rbac-design-aggregator.md)).

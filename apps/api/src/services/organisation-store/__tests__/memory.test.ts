@@ -1235,3 +1235,30 @@ describe('InMemoryOrganisationStore — tree rules', () => {
     expect(r.ok && r.value.length).toBe(32);
   });
 });
+
+describe('InMemoryOrganisationStore.treeNodes', () => {
+  it('lists the root and every aggregator org, any status, sorted by id', async () => {
+    const store = new OrganisationStoreFake();
+    store.seedRoot(buildOrganisation({ id: 'root', parentId: null, depth: 0, status: 'active' }));
+    store.seed([
+      buildOrganisation({ id: 'b', parentId: 'a', depth: 2, status: 'pending' }),
+      buildOrganisation({ id: 'a', parentId: 'root', depth: 1, status: 'active' }),
+    ]);
+
+    const res = await store.treeNodes();
+
+    expect(res).toEqual({
+      ok: true,
+      value: [
+        { id: 'a', parentId: 'root', orgType: 'aggregator' },
+        { id: 'b', parentId: 'a', orgType: 'aggregator' },
+        { id: 'root', parentId: null, orgType: 'network_facilitator' },
+      ],
+    });
+  });
+
+  it('returns an empty list for an empty store', async () => {
+    const res = await new InMemoryOrganisationStore().treeNodes();
+    expect(res).toEqual({ ok: true, value: [] });
+  });
+});

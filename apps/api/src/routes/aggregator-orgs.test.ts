@@ -11,6 +11,7 @@ import {
   type Organisation,
   type CreateOrgInput,
   type OrgStoreResult,
+  type OrgTreeNode,
 } from '../services/organisation-store/index.js';
 import { IdpAdminFake, _setIdpAdmin } from '../services/idp-admin/index.js';
 import { UserStoreFake, buildCoordinator, _setUserStore } from '../services/user-store/index.js';
@@ -826,6 +827,9 @@ describe('aggregator-orgs routes', () => {
         return { ok: true, value: [] };
       }
       async descendantIds(): Promise<OrgStoreResult<string[]>> {
+        return { ok: true, value: [] };
+      }
+      async treeNodes(): Promise<OrgStoreResult<OrgTreeNode[]>> {
         return { ok: true, value: [] };
       }
       async childIds(): Promise<OrgStoreResult<string[]>> {

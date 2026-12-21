@@ -53,6 +53,7 @@ COPY --from=builder --chown=node:node /app/scripts/sql ./sql
 # route table (edge/routes.json) serve the edge (docs/rbac/rbac-edge-enforcement.md);
 # envoy.yaml is the edge's template, filled in by the init container.
 COPY --from=builder --chown=node:node /app/policy/rbac/rbac.rego ./policy/rbac/rbac.rego
+COPY --from=builder --chown=node:node /app/policy/signals/decision.rego ./policy/signals/decision.rego
 COPY --from=builder --chown=node:node /app/policy/rbac/edge.rego ./policy/rbac/edge.rego
 COPY --from=builder --chown=node:node /app/policy/rbac/edge/routes.json ./policy/rbac/edge/routes.json
 COPY --from=builder --chown=node:node /app/infra/envoy/envoy.yaml ./policy/envoy/envoy.yaml

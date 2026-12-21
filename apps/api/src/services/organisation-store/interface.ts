@@ -214,6 +214,14 @@ export type OrgStoreError =
   | { code: 'CONTACT_SHARED'; message: string }
   | { code: 'DB_UNAVAILABLE'; message: string };
 
+/** One org's place in the tree: no names, no contact data. */
+export interface OrgTreeNode {
+  id: string;
+  /** The parent org's id; `null` for the root. */
+  parentId: string | null;
+  orgType: 'network_facilitator' | 'aggregator';
+}
+
 export type OrgStoreResult<T> = { ok: true; value: T } | { ok: false; error: OrgStoreError };
 
 /**
@@ -461,6 +469,12 @@ export abstract class OrganisationStoreBase {
    * @returns The child ids.
    */
   abstract childIds(ids: readonly string[]): Promise<OrgStoreResult<string[]>>;
+  /**
+   * Every org, the root included, any status, as tree nodes sorted by id.
+   *
+   * @returns The nodes; empty when there are no orgs.
+   */
+  abstract treeNodes(): Promise<OrgStoreResult<OrgTreeNode[]>>;
   /**
    * Deletes an org only while it is still `pending` and older than `cutoff`.
    *

@@ -26,6 +26,7 @@ exports[`declared route table > declares every route of the app 1`] = `
   "GET /v1/links/voice-bots": "profiles.onboard",
   "GET /v1/onboarding/by-source": "profiles.view",
   "GET /v1/onboarding/summary": "profiles.view",
+  "GET /v1/opa/bundles/:bundle": "service",
   "GET /v1/org/hierarchy": "network.administer",
   "GET /v1/org/invite/read": "service",
   "GET /v1/org/parent/options/:id": "network.administer",

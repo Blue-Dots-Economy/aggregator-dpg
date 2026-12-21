@@ -136,6 +136,13 @@ export const ERR = {
     detail: 'The non-PII dump download is not configured on this deployment.',
     hint: 'CAMPAIGN_DUMP_INSTANCE_ID is unset, so the key root cannot be resolved. Set it to the Signals instance this deployment serves (e.g. blue_dot_up).',
   },
+  SIGNALS_BUNDLE_UNAVAILABLE: {
+    code: 'SIGNALS_BUNDLE_UNAVAILABLE',
+    status: 503,
+    title: 'Permissions bundle unavailable',
+    detail: 'The permissions bundle cannot be built right now. Please retry shortly.',
+    hint: 'RBAC_MODE=off (no role catalogue to ship), the role snapshot is not loaded yet, or the organisations read failed. The log line `signalsBundle.build` names which.',
+  },
   DUMP_STORAGE_UNAVAILABLE: {
     code: 'DUMP_STORAGE_UNAVAILABLE',
     status: 503,
