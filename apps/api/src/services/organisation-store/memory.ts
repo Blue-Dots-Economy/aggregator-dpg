@@ -41,6 +41,7 @@ import {
   subtree,
   type Tree,
 } from './tree.js';
+import { compareCodeUnits } from '@aggregator-dpg/rbac';
 
 const NON_TERMINAL = new Set(['pending', 'active']);
 
@@ -538,7 +539,7 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
       orgType: 'aggregator',
     }));
     if (this.root) nodes.push({ id: this.root.id, parentId: null, orgType: 'network_facilitator' });
-    nodes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    nodes.sort((a, b) => compareCodeUnits(a.id, b.id));
     return Promise.resolve({ ok: true, value: nodes });
   }
 

@@ -8,6 +8,7 @@
  */
 import { gzipSync } from 'node:zlib';
 import { ValidationError } from '@aggregator-dpg/shared-primitives/errors';
+import { compareCodeUnits } from '@aggregator-dpg/rbac';
 
 /** One file to archive. */
 export interface TarFile {
@@ -74,7 +75,7 @@ function header(file: TarFile): Buffer {
  * @throws {ValidationError} If a path does not fit the ustar fields.
  */
 export function tarGz(files: readonly TarFile[]): Buffer {
-  const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const sorted = [...files].sort((a, b) => compareCodeUnits(a.path, b.path));
   const parts: Buffer[] = [];
   for (const f of sorted) {
     parts.push(header(f), f.content);

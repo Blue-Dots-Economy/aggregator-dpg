@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import type { EdgeCatalogue } from '../authz/edge-catalogue.js';
 import type { OrgTree } from './org-tree.js';
 import { tarGz, type TarFile } from './tar.js';
+import { compareCodeUnits } from '@aggregator-dpg/rbac';
 
 /** The data and package roots this bundle owns; OPA refuses writes under them from elsewhere. */
 export const SIGNALS_BUNDLE_ROOTS: readonly string[] = ['catalogue', 'org_tree', 'rbac', 'signals'];
@@ -49,7 +50,7 @@ export function buildSignalsBundle(input: SignalsBundleInput): SignalsBundle {
       content: Buffer.from(JSON.stringify({ catalogue: input.catalogue, org_tree: input.orgTree })),
     },
     ...input.policies.map((p) => ({ path: p.path, content: Buffer.from(p.content) })),
-  ].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  ].sort((a, b) => compareCodeUnits(a.path, b.path));
 
   const hash = createHash('sha256');
   for (const f of content) hash.update(f.path).update('\0').update(f.content).update('\0');

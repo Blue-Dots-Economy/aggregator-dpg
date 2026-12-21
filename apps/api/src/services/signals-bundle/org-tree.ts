@@ -7,6 +7,7 @@
  * no names or contact data.
  */
 import type { OrgTreeNode } from '../organisation-store/index.js';
+import { compareCodeUnits } from '@aggregator-dpg/rbac';
 
 /** One org in `data.org_tree`. */
 export interface OrgTreeEntry {
@@ -31,7 +32,7 @@ export type OrgTree = Record<string, OrgTreeEntry>;
 export function buildOrgTree(nodes: readonly OrgTreeNode[]): OrgTree {
   const parentOf = new Map<string, string | null>();
   for (const n of nodes) parentOf.set(n.id, n.parentId);
-  const sorted = [...nodes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const sorted = [...nodes].sort((a, b) => compareCodeUnits(a.id, b.id));
   const tree: OrgTree = {};
   for (const n of sorted) {
     const ancestors: string[] = [];
