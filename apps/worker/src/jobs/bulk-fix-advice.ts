@@ -152,7 +152,7 @@ const SIGNALS_CODE_ADVICE: ReadonlyMap<string, string> = new Map([
   ['CONSENT_DECLINED', 'This person did not give consent. Remove the row.'],
   [
     'U18_NOT_ALLOWED',
-    'This person is under 18 and cannot be added in bulk. Remove the row; they can register in the app with a guardian.',
+    'This person is 18 or under and cannot be added in bulk. Remove the row; a parent or guardian creates their profile from their own account in the Signals app.',
   ],
   [
     'LOCATION_OUTSIDE_COUNTRY',
