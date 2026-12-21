@@ -300,7 +300,7 @@ export class RayaVoiceProvider extends VoiceProviderBase {
           ...c.variables,
         })),
       });
-      if (!createResult.success) return err(createResult.error);
+      if (!createResult.success) return err(attachRejectedContacts(createResult.error, input));
       const createPayload = createResult.value;
 
       if (typeof createPayload.batchId !== 'number') {
@@ -608,7 +608,9 @@ async function classifyResponse<T>(res: Response, path: string): Promise<Respons
       result: err(
         new ValidationError(`raya ${path} returned ${res.status}`, {
           code: 'RAYA_BAD_REQUEST',
-          details: { status: res.status, body: bodyText },
+          // Never the raw body: a 400 echoes the rejected rows' phone/name in
+          // `errors[].value` and every submitted row in `data[]`.
+          details: { status: res.status, ...parseRayaErrorBody(bodyText) },
         }),
       ),
     };
@@ -655,18 +657,114 @@ async function exhaustedRetryError(path: string, res: Response): Promise<Upstrea
   });
 }
 
+/** Phone-like digit runs, masked in any Raya message kept on an item or in error details. */
+const PHONE_DIGITS_REGEX = /\d{7,}/g;
+
+const PHONE_MASK = '***';
+
+/**
+ * Masks phone-like digit runs in a Raya message.
+ *
+ * @param text - A Raya-authored message.
+ * @returns The message with every run of 7+ digits replaced.
+ */
+function maskPhoneNumbers(text: string): string {
+  return text.replace(PHONE_DIGITS_REGEX, PHONE_MASK);
+}
+
+/** One contact row Raya refused (1-based `row`), without the PII `value`. */
+interface RayaRowIssue {
+  row: number;
+  field?: string;
+  message: string;
+}
+
+/**
+ * Reads the parts of a Raya `4xx` body worth keeping in error details: the
+ * human message (`message`, or `error` as `/start` sends it) and the refused
+ * rows. Phone-like digits are masked and each row's `value` is dropped.
+ *
+ * @param bodyText - The raw response body.
+ * @returns `message` and `rowErrors` when present; empty for a non-JSON body.
+ */
+function parseRayaErrorBody(bodyText: string): { message?: string; rowErrors?: RayaRowIssue[] } {
+  let body: unknown;
+  try {
+    body = JSON.parse(bodyText);
+  } catch {
+    // Not JSON: nothing to read beyond the status, which the caller keeps.
+    return {};
+  }
+  if (typeof body !== 'object' || body === null) return {};
+  const { message, error, errors } = body as Record<string, unknown>;
+  const text = [message, error].find((v): v is string => typeof v === 'string' && v.length > 0);
+  const rowErrors = (Array.isArray(errors) ? errors : [])
+    .map(parseRowIssue)
+    .filter((issue): issue is RayaRowIssue => issue !== undefined);
+  return {
+    ...(text ? { message: maskPhoneNumbers(text) } : {}),
+    ...(rowErrors.length > 0 ? { rowErrors } : {}),
+  };
+}
+
+/**
+ * Reads one `errors[]` entry as a {@link RayaRowIssue}, dropping `value`.
+ *
+ * @param entry - One entry of a Raya `errors` array.
+ * @returns The row issue, or `undefined` when it has no numeric `row`.
+ */
+function parseRowIssue(entry: unknown): RayaRowIssue | undefined {
+  if (typeof entry !== 'object' || entry === null) return undefined;
+  const { row, field, message } = entry as Record<string, unknown>;
+  if (typeof row !== 'number') return undefined;
+  return {
+    row,
+    ...(typeof field === 'string' ? { field } : {}),
+    message: typeof message === 'string' ? maskPhoneNumbers(message) : 'rejected',
+  };
+}
+
+/**
+ * Adds `details.rejected: [{ ref, error }]` to a refused batch create by
+ * mapping Raya's row errors to the dispatched contacts, so the worker can
+ * fail just those contacts and resend the rest (Raya creates no batch when
+ * any row is invalid).
+ *
+ * @param error - The create call's error.
+ * @param input - The dispatch input whose `contacts` order the rows index into.
+ * @returns The error with `rejected` added, or the original error when no row maps.
+ */
+function attachRejectedContacts(error: BaseError, input: VoiceDispatchInput): BaseError {
+  const rowErrors = error.details?.['rowErrors'];
+  if (!(error instanceof ValidationError) || !Array.isArray(rowErrors)) return error;
+  const byRef = new Map<string, string[]>();
+  for (const issue of rowErrors as RayaRowIssue[]) {
+    const contact = input.contacts[issue.row - 1];
+    if (!contact) continue;
+    byRef.set(contact.ref, [...(byRef.get(contact.ref) ?? []), resolveRejectionReason(issue)]);
+  }
+  if (byRef.size === 0) return error;
+  const rejected = [...byRef].map(([ref, reasons]) => ({ ref, error: reasons.join('; ') }));
+  return new ValidationError(error.message, {
+    code: error.code,
+    cause: error.cause,
+    details: { ...error.details, rejected },
+  });
+}
+
 /**
  * Resolves the rejection reason text for one Raya `POST /batch` `errors[]`
- * entry — extracted from a nested ternary so each branch is independently
- * named. Prefers `message`, falls back to `field`, then a generic default.
+ * entry: `field: message`, then `message`, then `field`, then `'rejected'`.
+ * Phone-like digits in the message are masked.
  *
  * @param e - One entry from Raya's create-response `errors` array.
  * @returns The reason string to store for the rejected contact.
  */
 function resolveRejectionReason(e: { field?: unknown; message?: unknown }): string {
-  if (typeof e.message === 'string') return e.message;
-  if (typeof e.field === 'string') return e.field;
-  return 'rejected';
+  const field = typeof e.field === 'string' ? e.field : undefined;
+  if (typeof e.message !== 'string') return field ?? 'rejected';
+  const message = maskPhoneNumbers(e.message);
+  return field ? `${field}: ${message}` : message;
 }
 
 /**

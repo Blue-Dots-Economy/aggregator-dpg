@@ -69,7 +69,7 @@ export interface ProcessingJobItem {
   status: CampaignJobItemStatus;
   /**
    * Provider-generic field name (voice: the Raya batch id) this item was
-   * submitted under, if any. Written atomically with `status: 'submitted'`
+   * submitted under, if any. Written atomically with `status: 'sent'`
    * by {@link markSubmitted} — its presence is the retry-safety signal the
    * voice handler checks before dispatching, so a resumed job never creates
    * a second batch at the provider. Persisted in the `raya_batch_id` column
@@ -227,11 +227,15 @@ export async function markItem(
 }
 
 /**
- * Records that an item was submitted to the voice provider. Sets `status` to
- * `submitted`, stamps `providerBatchRef` (persisted in the `raya_batch_id`
+ * Records that the voice provider has an item in a batch. Sets `status` to
+ * `sent`, stamps `providerBatchRef` (persisted in the `raya_batch_id`
  * column), and optionally `provider_ref`. Forward-only: a no-op when the
  * item is already in a terminal status (the same retry guard as
  * {@link markItem}).
+ *
+ * `sent` is terminal and outside the duplicate-active guard (which covers
+ * `pending`/`resolved`/`submitted`), so the person can be called again in a
+ * later campaign (#1269, ported from #1226).
  *
  * @param jobId - The job the item belongs to.
  * @param itemId - The item that was submitted.
@@ -247,7 +251,7 @@ export async function markSubmitted(
   await getDb()
     .update(campaignJobItem)
     .set({
-      status: 'submitted',
+      status: 'sent',
       // `rayaBatchId` here is the Drizzle column-mapped field name (see
       // `db-schema/schema.ts` — the `raya_batch_id` column keeps its
       // original name); `args.providerBatchRef` is the provider-generic
@@ -255,7 +259,7 @@ export async function markSubmitted(
       rayaBatchId: args.providerBatchRef,
       ...(args.providerRef !== undefined ? { providerRef: args.providerRef } : {}),
       updatedAt: now,
-      completedAt: now, // 'submitted' is always a terminal status
+      completedAt: now, // 'sent' is always a terminal status
     })
     .where(
       and(
@@ -338,8 +342,8 @@ export interface AuditCounts {
  * counts (#617).
  *
  * `resolvedCount` aggregates `resolved` (export: decrypted, ready to ship)
- * AND `submitted` (voice: handed to Raya). Voice items terminate at
- * `submitted`, never `resolved` or `sent` — handing a contact to the
+ * AND `submitted` (voice items created before #1269 end at `submitted`; newer
+ * ones end at `sent` and are counted in `sentCount`) — handing a contact to the
  * provider IS the release, so it must be counted, or a fully successful
  * voice campaign would audit as `outcome: 'succeeded'` with every count at
  * zero, which reads as "measured and nothing happened" rather than "not

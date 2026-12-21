@@ -499,6 +499,49 @@ export function campaignDumpInstanceId(): string | undefined {
 }
 
 /**
+ * The aggregator record that owns network-admin campaign jobs (#1269).
+ *
+ * `campaign_job.aggregator_id` is required, and the network admin is not an
+ * aggregator, so their jobs are filed under this one existing record. Unset
+ * means network-admin campaigns are off on this deployment: the admin's
+ * requests get `503 CAMPAIGN_NOT_CONFIGURED` and no Keycloak user is set up.
+ * Read at call time, like the other campaign settings above.
+ *
+ * @returns The aggregator id, or `undefined` when unset or blank.
+ */
+export function campaignNetworkAggregatorId(): string | undefined {
+  const raw = process.env.CAMPAIGN_NETWORK_AGGREGATOR_ID?.trim();
+  return raw && raw.length > 0 ? raw : undefined;
+}
+
+/**
+ * The Signals org network-admin campaigns act as (#1269): this aggregator's
+ * own `SIGNALSTACK_ACTING_ORG_ID`, a `network_service` org that Signals lets
+ * decrypt every participant in its networks. Read at call time.
+ *
+ * @returns The org id, or `undefined` when unset or blank.
+ */
+export function campaignNetworkActingOrgId(): string | undefined {
+  const raw = process.env.SIGNALSTACK_ACTING_ORG_ID?.trim();
+  return raw && raw.length > 0 ? raw : undefined;
+}
+
+/**
+ * The addresses that sign in to Campaign Manager as the network admin (#1269),
+ * from the comma-separated `CAMPAIGN_NETWORK_ADMIN_EMAILS`. Each gets a
+ * Keycloak user with the `network_admin` realm role at boot. Separate from
+ * `ADMIN_EMAILS`, which receives registration-approval mail.
+ *
+ * @returns The lower-cased, de-duplicated addresses; empty when unset.
+ */
+export function campaignNetworkAdminEmails(): string[] {
+  const emails = parseEnvEmailList(process.env.CAMPAIGN_NETWORK_ADMIN_EMAILS).map((e) =>
+    e.toLowerCase(),
+  );
+  return [...new Set(emails)];
+}
+
+/**
  * CC recipient(s) for contact-support submissions.
  *
  * Read from the live environment at **call time** — mirrors

@@ -10,13 +10,13 @@
  * start) — there is deliberately no polling or reconciliation here; once
  * contacts are submitted, Raya owns the downstream call outcome.
  *
- * Retry safety: `markSubmitted` writes `status: 'submitted'` and
+ * Retry safety: `markSubmitted` writes `status: 'sent'` and
  * `providerBatchRef` (persisted in the `raya_batch_id` column) in the same
  * statement, so the presence of a `providerBatchRef` on any item is proof a
  * prior attempt already created a batch at the provider. This handler never
  * re-dispatches once that's true — but it does not simply no-op: any item
  * still `resolved` (decrypted before the crash, never persisted after) is
- * resumed by marking it `submitted` under the already-known batch id,
+ * resumed by marking it `sent` under the already-known batch id,
  * best-effort. Without this, a `resolved` item counts as "succeeded" in
  * `deriveJobStatus`, so `runCampaignJob` would roll the job straight to
  * `completed`/`partial` in the SAME attempt — and since the watchdog only
@@ -26,7 +26,7 @@
  * contact — the accepted/rejected split from the crashed attempt's dispatch
  * call was never persisted); the campaign manager polls Raya directly for
  * the real per-contact outcome. Items already in a terminal status
- * (submitted/failed/skipped/duplicate_active) are never re-decrypted or
+ * (sent/failed/skipped/duplicate_active) are never re-decrypted or
  * re-included in a new batch.
  *
  * That guard only closes the window AFTER a `providerBatchRef` is durably
@@ -65,12 +65,14 @@
  * Never logs contact PII (name/phone/variables) — only counts and item ids.
  * Belongs to `@aggregator-dpg/worker`.
  */
+import { z } from 'zod';
 import type { Result } from '@aggregator-dpg/shared-primitives/result';
 import {
   AuthError,
   ValidationError,
   type BaseError,
 } from '@aggregator-dpg/shared-primitives/errors';
+import { normalisePhone } from '@aggregator-dpg/shared-primitives/phone';
 import type {
   SignalStackDecryptedProfileRow,
   SignalStackDecryptedProfiles,
@@ -171,6 +173,96 @@ function flattenVariables(itemState: Record<string, unknown>): Record<string, st
   return out;
 }
 
+const RejectedContactsSchema = z.array(z.object({ ref: z.string(), error: z.string() }));
+
+const RowErrorsSchema = z
+  .array(z.object({ row: z.number(), field: z.string().optional(), message: z.string() }))
+  .min(1);
+
+/** Name sent when the profile's name has nothing Raya accepts. */
+const DEFAULT_CONTACT_NAME = 'User';
+
+/** Raya takes a 10-digit number plus its country code. */
+const RAYA_PHONE_DIGITS = 10;
+
+/** A country calling code: 1-3 digits, never starting with 0 (ITU E.164). */
+const COUNTRY_CODE_REGEX = /^[1-9]\d{0,2}$/;
+
+/** Job-id characters added to a caller's batch name. */
+const BATCH_NAME_JOB_ID_CHARS = 8;
+
+const INVALID_NAME_CHARS_REGEX = /[^A-Za-z. ]+/g;
+
+/**
+ * The Raya batch name. A caller's name gets a job-id suffix so a retry's
+ * batch lookup never matches another job's batch.
+ *
+ * @param job - The job being processed.
+ * @param callerName - `content.batch_name`, if the caller sent one.
+ * @returns The batch name; always carries the job id.
+ */
+function batchNameFor(job: ProcessingJob, callerName: string | undefined): string {
+  if (!callerName) return `campaign-${job.id}`;
+  return `${callerName}-${job.id.slice(0, BATCH_NAME_JOB_ID_CHARS)}`;
+}
+
+/**
+ * The name Raya accepts: letters, spaces and dots only.
+ *
+ * @param raw - The profile's name.
+ * @returns The cleaned name, or `undefined` when no letter is left.
+ */
+function toRayaName(raw: string | null | undefined): string | undefined {
+  const cleaned = (raw ?? '').replace(INVALID_NAME_CHARS_REGEX, ' ').replace(/\s+/g, ' ').trim();
+  return /[A-Za-z]/.test(cleaned) ? cleaned : undefined;
+}
+
+/**
+ * Splits a stored phone into Raya's 10-digit number and country code.
+ *
+ * This release has no per-country phone metadata, so the last 10 digits are
+ * the number and the 1-3 digits before them the country code (never starting
+ * with 0, so a trunk-prefixed `0XXXXXXXXXX` is refused). That is right
+ * for India (`+91` + 10 digits), where a bare 10-digit number is also read,
+ * and for any country whose numbers have 10 digits. A number that does not
+ * split that way is skipped as `invalid_phone` rather than sent wrong.
+ *
+ * @param raw - The decrypted phone.
+ * @returns The two parts, or `null` when the number does not fit.
+ */
+function toRayaPhone(raw: string): { phone: string; countryCode: string } | null {
+  const normalised = normalisePhone(raw);
+  if (!normalised.ok) return null;
+  const digits = normalised.value.slice(1);
+  const countryCode = digits.slice(0, -RAYA_PHONE_DIGITS);
+  if (!COUNTRY_CODE_REGEX.test(countryCode)) return null;
+  return { phone: digits.slice(-RAYA_PHONE_DIGITS), countryCode };
+}
+
+/**
+ * Reads the per-contact reasons the provider attached to a refused batch.
+ *
+ * @param error - The typed error from `VoiceProviderBase.dispatch`.
+ * @returns Reason by contact ref; empty when none were attached.
+ */
+function getRejectedReasons(error: BaseError): Map<string, string> {
+  const parsed = RejectedContactsSchema.safeParse(error.details?.['rejected']);
+  return new Map(
+    parsed.success ? parsed.data.map((rejection) => [rejection.ref, rejection.error]) : [],
+  );
+}
+
+/**
+ * Reads the provider's row errors (no contact values) for logging.
+ *
+ * @param error - The typed error from `VoiceProviderBase.dispatch`.
+ * @returns The row errors, or `undefined` when there are none.
+ */
+function getRowErrors(error: BaseError): z.infer<typeof RowErrorsSchema> | undefined {
+  const parsed = RowErrorsSchema.safeParse(error.details?.['rowErrors']);
+  return parsed.success ? parsed.data : undefined;
+}
+
 /**
  * Builds a human-readable failure reason from a deterministic dispatch error
  * (`AuthError`/`ValidationError`), preferring the specific message Raya's
@@ -196,6 +288,11 @@ function flattenVariables(itemState: Record<string, unknown>): Record<string, st
  * @returns A reason string for `campaign_job_item.error_reason`, bounded by {@link truncateReason}.
  */
 function describeDispatchFailure(error: BaseError): string {
+  // A 4xx carries Raya's message already parsed and phone-masked (#1269).
+  const message = error.details?.['message'];
+  if (typeof message === 'string' && message.length > 0) {
+    return truncateReason(`${error.message}: ${message}`);
+  }
   const body = error.details?.['body'];
   if (typeof body === 'string' && body.length > 0) {
     try {
@@ -252,24 +349,143 @@ async function handleDispatchFailure(
   // providerResponse is available on this path — dispatch() failed before
   // returning one — so there's nothing to persist there beyond the per-item
   // reason.
+  // A contact Raya refused gets its own reason; the others say they were held
+  // back by someone else's row.
   const reason = describeDispatchFailure(error);
+  const reasonsByRef = getRejectedReasons(error);
+  const heldBackReason =
+    reasonsByRef.size > 0
+      ? truncateReason(
+          `not sent: the provider refused the batch because of other participants (${reason})`,
+        )
+      : reason;
   for (const contact of contacts) {
-    await deps.client.markItem(job.id, contact.ref, 'failed', reason);
+    const ownReason = reasonsByRef.get(contact.ref);
+    await deps.client.markItem(
+      job.id,
+      contact.ref,
+      'failed',
+      ownReason ? truncateReason(ownReason) : heldBackReason,
+    );
   }
+  const providerMessage = error.details?.['message'];
+  const rowErrors = getRowErrors(error);
   deps.log.warn({
     ...base,
     status: 'failed',
     reason: 'dispatch_rejected',
     error_code: error.code,
     error_type: error.constructor.name,
+    error: error.message,
+    ...(typeof providerMessage === 'string' ? { provider_message: providerMessage } : {}),
+    ...(rowErrors ? { provider_row_errors: rowErrors } : {}),
     dispatched: contacts.length,
+    rejected: reasonsByRef.size,
   });
+}
+
+/**
+ * Marks the rows Raya refused as `failed` so the rest can be sent again.
+ *
+ * Raya creates no batch when any row is invalid, so without this the valid
+ * contacts would never be called.
+ *
+ * @param job - The job being processed.
+ * @param deps - Injected job-client + logger.
+ * @param contacts - The contacts in the refused dispatch.
+ * @param error - The typed error from `VoiceProviderBase.dispatch`.
+ * @param base - Shared log fields for this job.
+ * @returns The contacts to send again, or `undefined` when there is nothing to resend.
+ */
+async function dropRejectedContacts(
+  job: ProcessingJob,
+  deps: CampaignJobDeps,
+  contacts: VoiceContact[],
+  error: BaseError,
+  base: VoiceLogBase,
+): Promise<VoiceContact[] | undefined> {
+  if (!(error instanceof ValidationError)) return undefined;
+  const reasonsByRef = getRejectedReasons(error);
+  const remaining = contacts.filter((contact) => !reasonsByRef.has(contact.ref));
+  if (reasonsByRef.size === 0 || remaining.length === 0) return undefined;
+
+  const sentRefs = new Set(contacts.map((contact) => contact.ref));
+  for (const [ref, reason] of reasonsByRef) {
+    if (sentRefs.has(ref))
+      await deps.client.markItem(job.id, ref, 'failed', truncateReason(reason));
+  }
+  const rowErrors = getRowErrors(error);
+  deps.log.warn({
+    ...base,
+    status: 'failed',
+    reason: 'rows_rejected_resending',
+    rejected: contacts.length - remaining.length,
+    resending: remaining.length,
+    ...(rowErrors ? { provider_row_errors: rowErrors } : {}),
+  });
+  return remaining;
+}
+
+/**
+ * Builds Raya contacts from the decrypted rows, marking rows without a usable
+ * phone `skipped_no_contact` (`no_phone` or `invalid_phone`).
+ *
+ * @param job - The job being processed.
+ * @param deps - Injected job-client + logger.
+ * @param rows - The decrypted rows of owned items.
+ * @param base - Shared log fields for this job.
+ * @returns The contacts to dispatch and how many were sent with the default name.
+ */
+async function buildContacts(
+  job: ProcessingJob,
+  deps: CampaignJobDeps,
+  rows: SignalStackDecryptedProfileRow[],
+  base: VoiceLogBase,
+): Promise<{ contacts: VoiceContact[]; namesDefaulted: number }> {
+  const contacts: VoiceContact[] = [];
+  let namesDefaulted = 0;
+  let invalidPhones = 0;
+  for (const row of rows) {
+    const rawPhone = row.contact?.phone?.value;
+    if (!rawPhone || rawPhone.trim().length === 0) {
+      await deps.client.markItem(job.id, row.item_id, 'skipped_no_contact', 'no_phone');
+      continue;
+    }
+    const phone = toRayaPhone(rawPhone);
+    if (!phone) {
+      invalidPhones += 1;
+      await deps.client.markItem(job.id, row.item_id, 'skipped_no_contact', 'invalid_phone');
+      continue;
+    }
+    const name = toRayaName(row.contact?.name?.value);
+    if (!name) namesDefaulted += 1;
+    contacts.push({
+      ref: row.item_id,
+      name: name ?? DEFAULT_CONTACT_NAME,
+      phone: phone.phone,
+      countryCode: phone.countryCode,
+      variables: flattenVariables(row.item_state),
+    });
+  }
+  if (invalidPhones > 0) {
+    deps.log.warn({ ...base, status: 'skipped', reason: 'invalid_phone', count: invalidPhones });
+  }
+  if (namesDefaulted > 0) {
+    deps.log.warn({
+      ...base,
+      status: 'success',
+      reason: 'name_defaulted',
+      default_name: DEFAULT_CONTACT_NAME,
+      count: namesDefaulted,
+    });
+  }
+  return { contacts, namesDefaulted };
 }
 
 /**
  * Decrypts every still-open item on the job (chunked), marking each
  * `resolved`/`skipped_not_owned` as it goes and beating the heartbeat per
- * chunk. Items already in a terminal status (submitted, failed, skipped,
+ * chunk. Items already in a terminal status (sent, failed, skipped,
  * duplicate_active) are excluded from the request entirely — a retry never
  * re-decrypts or re-dispatches them. Re-throws on a transient decrypt
  * failure so BullMQ retries.
@@ -344,7 +560,7 @@ export async function runVoiceForJob(job: ProcessingJob, deps: CampaignJobDeps):
   // Retry-safety guard: a raya_batch_id proves a batch was already created on
   // a prior attempt (see module note) — never dispatch a second one. Resume
   // the persist instead of a bare no-op: mark every item still `resolved`
-  // (decrypted but never persisted before the crash) submitted under the
+  // (decrypted but never persisted before the crash) sent under the
   // known batch, so it stops silently reading as "succeeded" with no
   // raya_batch_id.
   const existingBatchId = job.items.find((i) => i.providerBatchRef)?.providerBatchRef;
@@ -365,20 +581,7 @@ export async function runVoiceForJob(job: ProcessingJob, deps: CampaignJobDeps):
   const content = parseVoiceContent(job.content);
   const resolvedRows = await decryptVoiceItems(job, deps, voice, content.variables);
 
-  const contacts: VoiceContact[] = [];
-  for (const row of resolvedRows) {
-    const phone = row.contact?.phone?.value;
-    if (!phone || phone.trim().length === 0) {
-      await deps.client.markItem(job.id, row.item_id, 'skipped_no_contact', 'no_phone');
-      continue;
-    }
-    contacts.push({
-      ref: row.item_id,
-      name: row.contact?.name?.value ?? '',
-      phone,
-      variables: flattenVariables(row.item_state),
-    });
-  }
+  const { contacts, namesDefaulted } = await buildContacts(job, deps, resolvedRows, base);
 
   if (contacts.length === 0) {
     // Every resolved item lacked a phone (or nothing was owned) — the marks
@@ -387,54 +590,60 @@ export async function runVoiceForJob(job: ProcessingJob, deps: CampaignJobDeps):
     return;
   }
 
-  const result = await voice.provider.dispatch({
-    agentRef: content.agent_id,
-    batchName: content.batch_name ?? `campaign-${job.id}`,
-    contacts,
-    startOptions: voiceStartOptions(content),
-    // I4 batch-reuse hint: only ask the provider to look up an existing
-    // batch on a BullMQ retry (attempt > 1) — on a first attempt no batch
-    // under this deterministic name can exist yet (job.id is unique), so
-    // paying that lookup's latency/egress cost there would only slow down
-    // the overwhelming-majority happy path to guard a retry-only crash
-    // window. Unknown attempt (no `deps.attempt` injected) is NOT treated
-    // as a retry, matching this module's other "unknown = not final"
-    // defaults.
-    reuseExisting: (deps.attempt?.attempt ?? 1) > 1,
-  });
+  const dispatch = (batch: VoiceContact[]) =>
+    voice.provider.dispatch({
+      agentRef: content.agent_id,
+      batchName: batchNameFor(job, content.batch_name),
+      contacts: batch,
+      startOptions: voiceStartOptions(content),
+      // I4 batch-reuse hint: only ask the provider to look up an existing
+      // batch on a BullMQ retry (attempt > 1) — on a first attempt no batch
+      // under this deterministic name can exist yet (it carries the job id).
+      // Unknown attempt (no `deps.attempt` injected) is NOT treated as a retry,
+      // matching this module's other "unknown = not final" defaults.
+      reuseExisting: (deps.attempt?.attempt ?? 1) > 1,
+    });
+  // Raya refuses the whole batch when any row is invalid: fail those rows and
+  // send the rest once more.
+  let sentContacts = contacts;
+  let result = await dispatch(sentContacts);
   if (!result.success) {
-    await handleDispatchFailure(job, deps, contacts, result.error, base);
+    const remaining = await dropRejectedContacts(job, deps, sentContacts, result.error, base);
+    if (remaining) {
+      sentContacts = remaining;
+      result = await dispatch(sentContacts);
+    }
+  }
+  if (!result.success) {
+    if (namesDefaulted > 0) {
+      await deps.client.setProviderResponse(job.id, { names_defaulted: namesDefaulted });
+    }
+    await handleDispatchFailure(job, deps, sentContacts, result.error, base);
     return;
   }
 
-  // I3: stamp `markSubmitted` (which persists the retry-safety
-  // `providerBatchRef`) BEFORE `setProviderResponse`, the reverse of the
-  // previous ordering. `setProviderResponse` never writes a batch ref onto
-  // any item — only `markSubmitted` does, and that write is what the retry
-  // guard at the top of this function checks. With the old ordering, a
-  // crash after `setProviderResponse` committed but before the FIRST
-  // `markSubmitted` call left every item still without a batch ref, so a
-  // retry's guard wouldn't engage and `dispatch()` would run a second time,
-  // double-dialling every already-accepted contact. Doing the item writes
-  // first closes that window as early as possible; if the process then
-  // dies before `setProviderResponse` commits, the items are already
-  // correctly `submitted` and only the (non-PII, best-effort) audit payload
-  // is missing — a retry's guard now engages and resumes rather than
-  // re-dispatching.
+  // Mark rejected items first: a retry marks every item still `resolved` as
+  // sent. Then accepted items, BEFORE `setProviderResponse` (I3): only
+  // `markSubmitted` stores the `providerBatchRef` the retry guard at the top
+  // of this function checks, so a crash after the provider accepted the batch
+  // resumes instead of dialling everyone again.
+  for (const rejection of result.value.rejected) {
+    await deps.client.markItem(job.id, rejection.ref, 'failed', rejection.error);
+  }
   for (const ref of result.value.accepted) {
     await deps.client.markSubmitted(job.id, ref, {
       providerBatchRef: result.value.providerBatchRef,
     });
   }
-  for (const rejection of result.value.rejected) {
-    await deps.client.markItem(job.id, rejection.ref, 'failed', rejection.error);
-  }
-  await deps.client.setProviderResponse(job.id, result.value.providerResponse);
+  await deps.client.setProviderResponse(job.id, {
+    ...result.value.providerResponse,
+    ...(namesDefaulted > 0 ? { names_defaulted: namesDefaulted } : {}),
+  });
 
   deps.log.info({
     ...base,
     status: 'success',
-    dispatched: contacts.length,
+    dispatched: sentContacts.length,
     accepted: result.value.accepted.length,
     rejected: result.value.rejected.length,
   });

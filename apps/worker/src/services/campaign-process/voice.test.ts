@@ -299,7 +299,9 @@ describe('runVoiceForJob (via runCampaignJob)', () => {
     expect(contact).toEqual({
       ref: 'item-1',
       name: 'Asha',
-      phone: '+910000000001',
+      // Raya takes the 10-digit number and its country code separately.
+      phone: '0000000001',
+      countryCode: '91',
       variables: { role: 'Electrician', langs: '["hi","en"]' },
     });
     expect(h.itemMarks).toContainEqual({ itemId: 'item-1', status: 'resolved' });
@@ -695,7 +697,7 @@ describe('runVoiceForJob (via runCampaignJob)', () => {
     expect(contact!.variables['address']).not.toBe('[object Object]');
   });
 
-  it('falls back to an empty name when the decrypted contact carries no name value', async () => {
+  it('sends the default name when the decrypted contact carries no name value', async () => {
     const h = harness(
       job({
         items: [{ itemId: 'item-1', action: 'voice', status: 'pending', providerBatchRef: null }],
@@ -716,8 +718,8 @@ describe('runVoiceForJob (via runCampaignJob)', () => {
     await runCampaignJob('job-1', h.deps);
 
     const [contact] = h.provider.dispatches[0]!.contacts;
-    expect(contact!.name).toBe('');
-    expect(contact!.phone).toBe('+910000000001');
+    expect(contact!.name).toBe('User');
+    expect(contact!.phone).toBe('0000000001');
   });
 
   it('forwards every Raya start-option key present on the content to dispatch', async () => {
@@ -839,5 +841,272 @@ describe('runVoiceForJob (via runCampaignJob)', () => {
     expect(reason).not.toContain('Asha');
     expect(reason).not.toContain('errors');
     expect(reason).not.toContain('data');
+  });
+});
+
+/**
+ * Fails the first dispatches with the given errors, then behaves like the
+ * in-memory provider, so a resend after Raya refuses some rows can be seen.
+ */
+class ScriptedVoiceProvider extends InMemoryVoiceProvider {
+  constructor(private readonly firstErrors: BaseError[]) {
+    super();
+  }
+  override async dispatch(
+    input: VoiceDispatchInput,
+  ): Promise<Result<VoiceDispatchResult, BaseError>> {
+    const next = this.firstErrors.shift();
+    if (!next) return super.dispatch(input);
+    this.dispatches.push(input);
+    return err(next);
+  }
+}
+
+/** A refused batch create naming which contacts Raya refused, as `raya.ts` builds it. */
+function refusedCreate(rejected: { ref: string; error: string }[]): ValidationError {
+  return new ValidationError('raya /batch returned 400', {
+    code: 'RAYA_BAD_REQUEST',
+    details: {
+      status: 400,
+      message: 'Validation failed.',
+      rowErrors: [{ row: 1, field: 'contact_phone', message: '10-digit number' }],
+      rejected,
+    },
+  });
+}
+
+/** Three pending items for one job. */
+function threeItemJob(over: Partial<ProcessingJob> = {}): ProcessingJob {
+  return job({
+    items: ['item-1', 'item-2', 'item-3'].map((itemId) => ({
+      itemId,
+      action: 'voice',
+      status: 'pending' as const,
+      providerBatchRef: null,
+    })),
+    ...over,
+  });
+}
+
+describe('voice contacts and Raya refusals (#1269, ported from #1226)', () => {
+  it.each([
+    ['+919876543210', '9876543210', '91'],
+    ['9876543210', '9876543210', '91'],
+    ['+91 98765-43210', '9876543210', '91'],
+    ['+12025550123', '2025550123', '1'],
+  ])('sends %s as %s with country code %s', async (raw, phone, countryCode) => {
+    const h = harness(
+      job({
+        items: [{ itemId: 'item-1', action: 'voice', status: 'pending', providerBatchRef: null }],
+      }),
+      {
+        fetchDecryptedProfiles: async () =>
+          ok({
+            profiles: [
+              row({
+                contact: {
+                  name: { value: 'Asha', source: 'item' },
+                  phone: { value: raw, source: 'item' },
+                },
+              }),
+            ],
+            skipped: [],
+          }),
+      },
+    );
+    await runCampaignJob('job-1', h.deps);
+
+    const [contact] = h.provider.dispatches[0]!.contacts;
+    expect(contact).toMatchObject({ phone, countryCode });
+  });
+
+  it.each([['12345'], ['+9198765432101234'], ['09876543210']])(
+    'skips %s as invalid_phone instead of sending it wrong',
+    async (raw) => {
+      const h = harness(
+        job({
+          items: [{ itemId: 'item-1', action: 'voice', status: 'pending', providerBatchRef: null }],
+        }),
+        {
+          fetchDecryptedProfiles: async () =>
+            ok({
+              profiles: [row({ contact: { phone: { value: raw, source: 'item' } } })],
+              skipped: [],
+            }),
+        },
+      );
+      await runCampaignJob('job-1', h.deps);
+
+      expect(h.provider.dispatches).toHaveLength(0);
+      expect(h.itemMarks).toContainEqual({
+        itemId: 'item-1',
+        status: 'skipped_no_contact',
+        err: 'invalid_phone',
+      });
+      expect(JSON.stringify(h.logs.warn)).not.toContain(raw);
+    },
+  );
+
+  it.each([
+    ['Asha K. Rao', 'Asha K. Rao'],
+    ['T1 Kumar_99', 'T Kumar'],
+    ['  ', 'User'],
+    ['123', 'User'],
+  ])('sends the name %j as %j', async (raw, expected) => {
+    const h = harness(
+      job({
+        items: [{ itemId: 'item-1', action: 'voice', status: 'pending', providerBatchRef: null }],
+      }),
+      {
+        fetchDecryptedProfiles: async () =>
+          ok({
+            profiles: [
+              row({
+                contact: {
+                  name: { value: raw, source: 'item' },
+                  phone: { value: '+919876543210', source: 'item' },
+                },
+              }),
+            ],
+            skipped: [],
+          }),
+      },
+    );
+    await runCampaignJob('job-1', h.deps);
+
+    expect(h.provider.dispatches[0]!.contacts[0]!.name).toBe(expected);
+  });
+
+  it('records how many names were defaulted with the provider response', async () => {
+    const h = harness(
+      job({
+        items: [{ itemId: 'item-1', action: 'voice', status: 'pending', providerBatchRef: null }],
+      }),
+      {
+        fetchDecryptedProfiles: async () =>
+          ok({
+            profiles: [row({ contact: { phone: { value: '+919876543210', source: 'item' } } })],
+            skipped: [],
+          }),
+      },
+    );
+    await runCampaignJob('job-1', h.deps);
+
+    expect(h.providerResponses.at(-1)).toMatchObject({ names_defaulted: 1 });
+  });
+
+  it('fails the rows Raya refused and resends the rest once', async () => {
+    const provider = new ScriptedVoiceProvider([
+      refusedCreate([{ ref: 'item-2', error: 'contact_phone: 10-digit number' }]),
+    ]);
+    const h = harness(threeItemJob(), { provider });
+    await runCampaignJob('job-1', h.deps);
+
+    expect(provider.dispatches).toHaveLength(2);
+    expect(provider.dispatches[1]!.contacts.map((c) => c.ref)).toEqual(['item-1', 'item-3']);
+    expect(h.itemMarks).toContainEqual({
+      itemId: 'item-2',
+      status: 'failed',
+      err: 'contact_phone: 10-digit number',
+    });
+    expect(h.submitted.map((s) => s.itemId)).toEqual(['item-1', 'item-3']);
+  });
+
+  it('gives refused contacts their own reason and the others a held-back reason when the resend fails too', async () => {
+    const provider = new ScriptedVoiceProvider([
+      refusedCreate([{ ref: 'item-2', error: 'contact_phone: 10-digit number' }]),
+      refusedCreate([{ ref: 'item-3', error: 'contact_name: only alphabets' }]),
+    ]);
+    const h = harness(threeItemJob(), { provider });
+    await runCampaignJob('job-1', h.deps);
+
+    expect(provider.dispatches).toHaveLength(2);
+    const failed = h.itemMarks.filter((m) => m.status === 'failed');
+    expect(failed).toContainEqual({
+      itemId: 'item-2',
+      status: 'failed',
+      err: 'contact_phone: 10-digit number',
+    });
+    expect(failed).toContainEqual({
+      itemId: 'item-3',
+      status: 'failed',
+      err: 'contact_name: only alphabets',
+    });
+    expect(failed.find((m) => m.itemId === 'item-1')?.err).toMatch(
+      /^not sent: the provider refused the batch because of other participants/,
+    );
+  });
+
+  it('does not resend when every row was refused', async () => {
+    const provider = new ScriptedVoiceProvider([
+      refusedCreate([{ ref: 'item-1', error: 'contact_phone: 10-digit number' }]),
+    ]);
+    const h = harness(
+      job({
+        items: [{ itemId: 'item-1', action: 'voice', status: 'pending', providerBatchRef: null }],
+      }),
+      { provider },
+    );
+    await runCampaignJob('job-1', h.deps);
+
+    expect(provider.dispatches).toHaveLength(1);
+    expect(h.itemMarks).toContainEqual({
+      itemId: 'item-1',
+      status: 'failed',
+      err: 'contact_phone: 10-digit number',
+    });
+  });
+
+  it("uses Raya's parsed message as the failure reason", async () => {
+    const provider = new ScriptedVoiceProvider([
+      new ValidationError('raya /batch/42/start returned 400', {
+        code: 'RAYA_BAD_REQUEST',
+        details: { status: 400, message: 'No schedule is set.' },
+      }),
+    ]);
+    const h = harness(
+      job({
+        items: [{ itemId: 'item-1', action: 'voice', status: 'pending', providerBatchRef: null }],
+      }),
+      { provider },
+    );
+    await runCampaignJob('job-1', h.deps);
+
+    expect(h.itemMarks).toContainEqual({
+      itemId: 'item-1',
+      status: 'failed',
+      err: 'raya /batch/42/start returned 400: No schedule is set.',
+    });
+  });
+
+  it('marks the rows Raya rejected before the accepted ones', async () => {
+    const provider = new InMemoryVoiceProvider();
+    provider.setReject('item-2', 'contact_phone: 10-digit number');
+    const h = harness(job(), { provider });
+    const order: string[] = [];
+    const { markItem, markSubmitted } = h.deps.client;
+    h.deps.client.markItem = async (...args) => {
+      if (args[2] === 'failed') order.push(`failed:${args[1]}`);
+      return markItem(...args);
+    };
+    h.deps.client.markSubmitted = async (...args) => {
+      order.push(`sent:${args[1]}`);
+      return markSubmitted(...args);
+    };
+    await runCampaignJob('job-1', h.deps);
+
+    expect(order).toEqual(['failed:item-2', 'sent:item-1']);
+  });
+
+  it.each([
+    [undefined, 'campaign-job-1'],
+    ['job-fair', 'job-fair-job-1'],
+  ])('names the batch from %j as %j, always carrying the job id', async (batchName, expected) => {
+    const h = harness(
+      job({ content: { agent_id: 'agent-1', ...(batchName ? { batch_name: batchName } : {}) } }),
+    );
+    await runCampaignJob('job-1', h.deps);
+
+    expect(h.provider.dispatches[0]!.batchName).toBe(expected);
   });
 });

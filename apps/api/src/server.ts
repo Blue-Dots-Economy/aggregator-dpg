@@ -4,7 +4,7 @@
 
 import './env.js';
 import { buildApp } from './app.js';
-import { config } from './config.js';
+import { campaignNetworkAdminEmails, config } from './config.js';
 import { logger } from './logger.js';
 import { runMigrations } from './db/migrate.js';
 import { closeDb } from './db/client.js';
@@ -13,6 +13,8 @@ import { closeRedis } from './services/redis/index.js';
 import { closeBulkQueue } from './services/bulk-queue/index.js';
 import { closeCampaignProcessQueue } from './services/campaign-process-queue/index.js';
 import { getNetworkConfig } from './services/network-config.js';
+import { getIdpAdmin } from './services/idp-admin/index.js';
+import { ensureNetworkAdminUsers } from './services/network-admin.js';
 import { setApprovalBrand } from './views/approval-pages.js';
 import { setEmailBrand } from './services/email-templates/shared.js';
 import {
@@ -51,6 +53,18 @@ async function main(): Promise<void> {
     });
   } catch (err) {
     logger.warn({ err }, 'approval brand seed failed — falling back to default');
+  }
+
+  // Network-admin logins for network-wide campaigns (#1269). Best effort: a
+  // failure is logged and retried on the next boot, never blocks startup.
+  try {
+    await ensureNetworkAdminUsers(getIdpAdmin, campaignNetworkAdminEmails());
+  } catch (err) {
+    logger.error({
+      operation: 'networkAdmin.ensureUser',
+      status: 'failure',
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 
   // Externalised email copy: merge the network/brand/instance override layers

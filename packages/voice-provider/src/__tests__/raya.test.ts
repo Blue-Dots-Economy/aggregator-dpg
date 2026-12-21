@@ -275,7 +275,7 @@ describe('RayaVoiceProvider', () => {
       value: {
         providerBatchRef: '42',
         accepted: [],
-        rejected: [{ ref: 'i1', error: 'bad' }],
+        rejected: [{ ref: 'i1', error: 'contact_phone: bad' }],
         providerResponse: {
           create: { ...CREATE_OK_CURATED, validRows: 0, invalidRows: 1 },
           start: null,
@@ -924,5 +924,121 @@ describe('RayaVoiceProvider', () => {
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.value.providerBatchRef).toBe('42');
+  });
+});
+
+describe('RayaVoiceProvider 4xx error details (#1269, ported from #1226)', () => {
+  /** Builds a provider whose every call answers with the given responses, in order. */
+  function providerFor(...responses: Response[]): RayaVoiceProvider {
+    const fetchImpl = vi.fn();
+    for (const r of responses) fetchImpl.mockResolvedValueOnce(r);
+    return new RayaVoiceProvider({
+      baseUrl: 'https://raya.example.com/api',
+      apiKey: 'key-abc',
+      acquireSlot: vi.fn().mockResolvedValue(undefined),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+  }
+
+  it('keeps the message and row errors, never the raw body or the echoed values', async () => {
+    const body = {
+      status: 'error',
+      message: 'max_concurrent_calls is required',
+      errors: [{ row: 1, field: 'contact_phone', value: '+910000000001', message: 'invalid' }],
+      data: [{ contact_name: 'Asha', contact_phone: '+910000000001' }],
+    };
+
+    const result = await providerFor(jsonResponse(400, body)).dispatch(baseInput());
+
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.code).toBe('RAYA_BAD_REQUEST');
+    expect(result.error.details).toMatchObject({
+      status: 400,
+      message: 'max_concurrent_calls is required',
+      rowErrors: [{ row: 1, field: 'contact_phone', message: 'invalid' }],
+    });
+    expect(result.error.details).not.toHaveProperty('body');
+    expect(JSON.stringify(result.error.details)).not.toContain('+910000000001');
+    expect(JSON.stringify(result.error.details)).not.toContain('Asha');
+  });
+
+  it('maps each refused row of a failed POST /batch to its contact in details.rejected', async () => {
+    const input = baseInput();
+    const body = {
+      status: 'error',
+      message: 'Validation failed. 2 error(s) found.',
+      errors: [
+        { row: 1, field: 'contact_name', value: 'T1', message: 'only alphabets' },
+        { row: 1, field: 'contact_phone', value: '+910000000001', message: '10-digit number' },
+      ],
+    };
+
+    const result = await providerFor(jsonResponse(400, body)).dispatch(input);
+
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.details?.['rejected']).toEqual([
+      {
+        ref: input.contacts[0]!.ref,
+        error: 'contact_name: only alphabets; contact_phone: 10-digit number',
+      },
+    ]);
+  });
+
+  it('masks a phone Raya puts in its message text, in details and per-contact reasons', async () => {
+    const input = baseInput();
+    const body = {
+      status: 'error',
+      message: 'Number 9876543210 is not allowed (batch 14011)',
+      errors: [{ row: 1, field: 'contact_phone', message: 'invalid phone +919876543210' }],
+    };
+
+    const result = await providerFor(jsonResponse(400, body)).dispatch(input);
+
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.details).toMatchObject({
+      message: 'Number *** is not allowed (batch 14011)',
+      rowErrors: [{ row: 1, field: 'contact_phone', message: 'invalid phone +***' }],
+      rejected: [{ ref: input.contacts[0]!.ref, error: 'contact_phone: invalid phone +***' }],
+    });
+    expect(JSON.stringify(result.error.details)).not.toMatch(/\d{7,}/);
+  });
+
+  it('reads the message from `error` when Raya sends that instead, as /start does', async () => {
+    const result = await providerFor(
+      jsonResponse(200, CREATE_OK_BODY),
+      jsonResponse(400, { error: 'No schedule is set.' }),
+    ).dispatch(baseInput());
+
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.details).toEqual({ status: 400, message: 'No schedule is set.' });
+  });
+
+  it('keeps only the status when the body is not JSON or has no message', async () => {
+    const notJson = await providerFor(new Response('Bad Request', { status: 400 })).dispatch(
+      baseInput(),
+    );
+    const noMessage = await providerFor(jsonResponse(400, { status: 'error' })).dispatch(
+      baseInput(),
+    );
+
+    for (const result of [notJson, noMessage]) {
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.error.details).toEqual({ status: 400 });
+    }
+  });
+
+  it('leaves the error unchanged when no row error maps to a contact', async () => {
+    const body = { status: 'error', errors: [{ row: 99, field: 'contact_phone', message: 'x' }] };
+
+    const result = await providerFor(jsonResponse(400, body)).dispatch(baseInput());
+
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.details).not.toHaveProperty('rejected');
   });
 });

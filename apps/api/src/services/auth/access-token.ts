@@ -90,6 +90,8 @@ export interface AnyAuthContext {
   isUser: boolean;
   aggregatorId?: string;
   email?: string;
+  /** `realm_access.roles` claim; empty when the token carries none. */
+  realmRoles: string[];
 }
 
 export type AnyAuthResult =
@@ -393,6 +395,7 @@ export async function authenticateAny(
   const ctx: AnyAuthContext = {
     subject: payload.sub,
     isUser: Boolean(aggregatorId),
+    realmRoles: readRealmRoles(payload),
   };
   if (typeof claims.azp === 'string') ctx.authorizedParty = claims.azp;
   if (typeof claims.client_id === 'string') ctx.clientId = claims.client_id;
@@ -408,6 +411,13 @@ function readStringOrFirst(v: unknown): string | undefined {
   if (typeof v === 'string' && v.length > 0) return v;
   if (Array.isArray(v) && typeof v[0] === 'string') return v[0];
   return undefined;
+}
+
+function readRealmRoles(payload: JWTPayload): string[] {
+  const realmAccess = (payload as Record<string, unknown>).realm_access;
+  if (typeof realmAccess !== 'object' || realmAccess === null) return [];
+  const roles = (realmAccess as Record<string, unknown>).roles;
+  return Array.isArray(roles) ? roles.filter((r): r is string => typeof r === 'string') : [];
 }
 
 function readAggregatorId(payload: JWTPayload): string | undefined {
