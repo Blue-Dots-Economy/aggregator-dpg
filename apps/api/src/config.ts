@@ -287,6 +287,27 @@ const ConfigSchema = z.object({
    * database to repair drift (`0` disables). It also runs once at boot.
    */
   RBAC_TOKEN_ROLES_RECONCILE_MS: z.coerce.number().int().min(0).default(86_400_000),
+  /**
+   * Keycloak clients (`azp`, comma-separated) whose client-credentials token
+   * may fetch the Signals OPA bundle (`GET /v1/opa/bundles/signals.tar.gz`).
+   */
+  SIGNALS_BUNDLE_ALLOWED_AZP: z
+    .string()
+    .default('signals-api')
+    .transform((v) =>
+      v
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    )
+    .refine((list) => list.length > 0, 'SIGNALS_BUNDLE_ALLOWED_AZP must name at least one client'),
+  /**
+   * How long a built Signals OPA bundle is served before it is rebuilt. A role,
+   * permission or org change reaches the bundle's ETag within this time (plus
+   * `RBAC_CATALOGUE_REFRESH_MS` for a role change made on another replica).
+   * Keep it well under Signals' OPA polling interval (5 to 10 minutes).
+   */
+  SIGNALS_BUNDLE_CACHE_MS: z.coerce.number().int().min(0).default(60_000),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

@@ -28,6 +28,7 @@ export type {
   UpdateOrgPatch,
   OrgStoreError,
   OrgStoreResult,
+  OrgTreeNode,
   TreeRules,
 } from './interface.js';
 export { InMemoryOrganisationStore } from './memory.js';

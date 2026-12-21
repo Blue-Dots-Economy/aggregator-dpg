@@ -65,6 +65,7 @@ import {
   type CreateOrgInput,
   type OrgStoreError,
   type OrgStoreResult,
+  type OrgTreeNode,
   type UpdateOrgPatch,
   type OrgDeleteIfPendingOutcome,
   type SearchOrgsFilter,
@@ -718,6 +719,22 @@ export class PostgresOrganisationStore extends OrganisationStoreBase {
       return { ok: true, value: rows.rows.map((r) => r.id).filter((id) => !given.has(id)) };
     } catch (e) {
       return mapDbError('orgStore.descendantIds', e);
+    }
+  }
+
+  async treeNodes(): Promise<OrgStoreResult<OrgTreeNode[]>> {
+    try {
+      const rows = await getDb()
+        .select({
+          id: organisations.id,
+          parentId: organisations.parentId,
+          orgType: organisations.orgType,
+        })
+        .from(organisations)
+        .orderBy(asc(organisations.id));
+      return { ok: true, value: rows };
+    } catch (e) {
+      return mapDbError('orgStore.treeNodes', e);
     }
   }
 

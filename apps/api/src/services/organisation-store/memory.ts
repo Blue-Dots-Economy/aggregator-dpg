@@ -25,6 +25,7 @@ import {
   type CreateOrgInput,
   type OrgStoreError,
   type OrgStoreResult,
+  type OrgTreeNode,
   type UpdateOrgPatch,
   type OrgDeleteIfPendingOutcome,
   type SearchOrgsFilter,
@@ -528,6 +529,17 @@ export class InMemoryOrganisationStore extends OrganisationStoreBase {
       .filter((o) => o.parentId !== null && parents.has(o.parentId))
       .map((o) => o.id);
     return Promise.resolve({ ok: true, value: found });
+  }
+
+  treeNodes(): Promise<OrgStoreResult<OrgTreeNode[]>> {
+    const nodes: OrgTreeNode[] = [...this.byId.values()].map((o) => ({
+      id: o.id,
+      parentId: o.parentId,
+      orgType: 'aggregator',
+    }));
+    if (this.root) nodes.push({ id: this.root.id, parentId: null, orgType: 'network_facilitator' });
+    nodes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return Promise.resolve({ ok: true, value: nodes });
   }
 
   /**
