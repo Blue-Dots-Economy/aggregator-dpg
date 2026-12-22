@@ -11,7 +11,7 @@
  *
  * @module @aggregator-dpg/worker
  */
-import { and, count, eq, lt, sql } from 'drizzle-orm';
+import { and, count, eq, lt, or, sql } from 'drizzle-orm';
 import {
   campaignJob,
   campaignJobItem,
@@ -386,7 +386,11 @@ export async function setNotifiedAt(jobId: string): Promise<void> {
 /**
  * Fails every item still `pending` on a job that has exhausted its retries, so
  * the derived counts account for all requested items instead of leaving rows
- * in a non-terminal status no later run will touch.
+ * in a non-terminal status no later run will touch. Voice items still
+ * `resolved` are failed too: Raya never took them, and a `resolved` row stays
+ * in the active-dedup index, so that person would come back as
+ * `duplicate_active` in every later campaign. Other channels keep `resolved`
+ * (data was decrypted, which the audit counts).
  *
  * @param jobId - The job that ran out of attempts.
  * @param errorReason - Reason recorded on each item.
@@ -395,7 +399,15 @@ export async function failPendingItems(jobId: string, errorReason: string): Prom
   await getDb()
     .update(campaignJobItem)
     .set({ status: 'failed', errorReason, updatedAt: new Date() })
-    .where(and(eq(campaignJobItem.jobId, jobId), eq(campaignJobItem.status, 'pending')));
+    .where(
+      and(
+        eq(campaignJobItem.jobId, jobId),
+        or(
+          eq(campaignJobItem.status, 'pending'),
+          and(eq(campaignJobItem.channel, 'voice'), eq(campaignJobItem.status, 'resolved')),
+        ),
+      ),
+    );
 }
 
 /** Ids of `processing` jobs whose `last_progress_at` is older than the cutoff. */

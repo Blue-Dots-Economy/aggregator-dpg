@@ -216,7 +216,7 @@ function harness(
       failPendingItems: async (_jobId, reason) => {
         pendingFails.push(reason);
         for (const v of itemStatus.values()) {
-          if (v.status === 'pending') {
+          if (v.status === 'pending' || v.status === 'resolved') {
             v.status = 'failed';
             v.err = reason;
           }

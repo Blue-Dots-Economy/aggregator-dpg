@@ -7,11 +7,14 @@
  *
  * @module @aggregator-dpg/worker
  */
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 let results: unknown[] = [];
 let idx = 0;
 const sets: Array<Record<string, unknown>> = [];
+const wheres: SQL[] = [];
 
 function stub(): unknown {
   return new Proxy(function () {}, {
@@ -19,6 +22,12 @@ function stub(): unknown {
       if (prop === 'then') {
         return (onOk: (v: unknown) => unknown, onErr?: (e: unknown) => unknown) =>
           Promise.resolve(results[idx++]).then(onOk, onErr);
+      }
+      if (prop === 'where') {
+        return (w: SQL) => {
+          wheres.push(w);
+          return stub();
+        };
       }
       if (prop === 'set') {
         return (v: Record<string, unknown>) => {
@@ -127,6 +136,7 @@ describe('deriveJobStatus', () => {
 describe('campaign job client', () => {
   beforeEach(() => {
     sets.length = 0;
+    wheres.length = 0;
   });
   afterEach(() => vi.clearAllMocks());
 
@@ -158,6 +168,18 @@ describe('campaign job client', () => {
       duplicate_active: 0,
       failed: 1,
     });
+  });
+
+  it('failPendingItems fails pending items, and resolved items on the voice channel only', async () => {
+    queue(undefined);
+    await client.failPendingItems('job-1', 'job_failed');
+
+    expect(sets).toEqual([
+      expect.objectContaining({ status: 'failed', errorReason: 'job_failed' }),
+    ]);
+    const { sql: text, params } = new PgDialect().sqlToQuery(wheres[0]!);
+    expect(text).toMatch(/"status" = \$2 or \(.*"channel" = \$3 and .*"status" = \$4\)/i);
+    expect(params).toEqual(['job-1', 'pending', 'voice', 'resolved']);
   });
 
   it('markItem / heartbeat / setJobStatus issue updates', async () => {
