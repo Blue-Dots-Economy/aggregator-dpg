@@ -74,25 +74,30 @@ describe('parseJobTokenKey', () => {
 });
 
 describe('sealJobToken / openJobToken', () => {
+  it('refuses a value moved under another job key', () => {
+    const r = openJobToken(sealJobToken(token, key, 'bu:a:token'), key, 'bu:b:token');
+    expect(r.success).toBe(false);
+  });
+
   it('round-trips and never stores the token in clear', () => {
-    const sealed = sealJobToken(token, key);
+    const sealed = sealJobToken(token, key, 'bu:a:token');
     expect(sealed).not.toContain('offline-refresh-token');
     expect(sealed.startsWith('v1.')).toBe(true);
-    expect(openJobToken(sealed, key)).toEqual({ success: true, value: token });
+    expect(openJobToken(sealed, key, 'bu:a:token')).toEqual({ success: true, value: token });
   });
 
   it('refuses a value sealed with another key', () => {
-    const r = openJobToken(sealJobToken(token, key), randomBytes(32));
+    const r = openJobToken(sealJobToken(token, key, 'bu:a:token'), randomBytes(32), 'bu:a:token');
     expect(r.success).toBe(false);
     if (!r.success) expect(r.error.code).toBe('JOB_TOKEN_UNREADABLE');
   });
 
   it('refuses a tampered or malformed value', () => {
-    const sealed = sealJobToken(token, key);
+    const sealed = sealJobToken(token, key, 'bu:a:token');
     const parts = sealed.split('.');
     const tampered = [...parts.slice(0, 3), Buffer.from('x').toString('base64url')].join('.');
     for (const bad of [tampered, 'v2.a.b.c', 'garbage']) {
-      const r = openJobToken(bad, key);
+      const r = openJobToken(bad, key, 'bu:a:token');
       expect(r.success).toBe(false);
     }
   });
