@@ -22,6 +22,8 @@ import type { JsonSchema } from '@aggregator-dpg/schema-loader/interface';
 import { z } from 'zod';
 import { and, eq, inArray } from 'drizzle-orm';
 import { getBulkUploadsStore, type BulkUpload } from '../services/bulk-uploads-store/index.js';
+import { bulkTokenKey } from '@aggregator-dpg/queue/job-token';
+import { storeJobToken } from '../services/job-tokens/index.js';
 import { enqueueBulkFileProcess } from '../services/bulk-queue/index.js';
 import { buildKey, getObjectStorage, type ObjectRef } from '@aggregator-dpg/object-storage';
 import { httpError } from '../errors/http-error.js';
@@ -516,6 +518,11 @@ export function registerBulkUploadsRoutes(base: FastifyInstance): void {
       // Record the consents before the state change. Fails closed: no upload
       // is processed without them.
       await recordStartConsents(auth.userId, uploadId, verificationConfirmed, log);
+      // The worker calls Signals as this coordinator when the token is stored.
+      await storeJobToken(req, bulkTokenKey(uploadId), {
+        subject: auth.subject,
+        acting: auth.acting === true,
+      });
 
       // Re-uploading the same file is allowed, so a failure here is never a duplicate.
       const marked = await store.markUploaded(

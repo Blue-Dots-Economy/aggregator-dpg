@@ -16,6 +16,8 @@ import type {
   CreateJobItemInput,
   JobRecord,
 } from '../services/campaign-job-store/index.js';
+import { campaignTokenKey } from '@aggregator-dpg/queue/job-token';
+import { storeJobToken } from '../services/job-tokens/index.js';
 import { enqueueCampaignProcess } from '../services/campaign-process-queue/index.js';
 import { dedupeItemIds, metadataValue } from './envelope.js';
 import type { CampaignEnvelope } from './envelope.js';
@@ -127,6 +129,16 @@ export async function submitCampaignJob<C extends Record<string, unknown>>(
     items: itemIds.map(opts.buildItem),
   });
   if (!created.ok) throw httpError('INTERNAL', { detail: 'could not create campaign job' });
+
+  // A coordinator's job calls Signals as the coordinator when the token is
+  // stored. The network admin's login has no Signals org, so its jobs keep the
+  // service token (aggregator-dpg#1280).
+  if (caller.scope === 'aggregator') {
+    await storeJobToken(req, campaignTokenKey(created.value.job.id), {
+      subject: caller.subject,
+      acting: false,
+    });
+  }
 
   await enqueueWithCompensation(created.value.job, created.value.created, opts, req, store);
 

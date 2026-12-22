@@ -38,6 +38,8 @@ import type { CreateUploadInput } from '@aggregator-dpg/object-storage/interface
 import { err } from '@aggregator-dpg/shared-primitives/result';
 import { FakeObjectStorage } from '@aggregator-dpg/object-storage/testing';
 import { _setRedis } from '../services/redis/index.js';
+import { InMemoryJobTokenStore } from '@aggregator-dpg/queue/job-token/testing';
+import { _setJobTokenStore } from '../services/job-tokens/index.js';
 import { UserStoreFake, _setUserStore, buildCoordinator } from '../services/user-store/index.js';
 import { ACTING_ACCOUNT_HEADER } from '@aggregator-dpg/shared-primitives/user-org';
 import { getIdentityStore } from '../services/identity-store/index.js';
@@ -1134,6 +1136,27 @@ describe('bulk-uploads routes', () => {
       const ledgerRows = consentLedger.list();
       expect(ledgerRows).toHaveLength(1);
       expect(ledgerRows[0]?.source).toBe('bulk_upload:upload-1:v1');
+    });
+
+    it("stores the coordinator's offline token with the upload", async () => {
+      const tokens = new InMemoryJobTokenStore();
+      _setJobTokenStore(tokens);
+      try {
+        store.seed([buildUpload({ id: 'upload-1', userId: AGG_A })]);
+        storage.seed(UPLOAD_REF, Buffer.alloc(1000));
+        const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+        const offline = `${b64({})}.${b64({ sub: 'kc-1', azp: 'aggregator-portal', typ: 'Offline' })}.s`;
+        const res = await app.inject({
+          method: 'POST',
+          url: '/v1/bulk-uploads/upload-1/start',
+          headers: { ...AUTH('seeker-approved'), 'x-job-refresh-token': offline },
+          payload: { attestation: true },
+        });
+        expect(res.statusCode).toBe(200);
+        expect(tokens.tokens.get('bu:upload-1:token')?.refreshToken).toBe(offline);
+      } finally {
+        _setJobTokenStore(undefined);
+      }
     });
 
     describe('verification confirmation', () => {

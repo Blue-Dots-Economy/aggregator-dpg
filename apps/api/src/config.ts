@@ -5,6 +5,7 @@
  * stack; deployments override them through the environment.
  */
 
+import { parseJobTokenKey } from '@aggregator-dpg/queue/job-token';
 import { z } from 'zod';
 import { storageConfigFields } from '@aggregator-dpg/object-storage/config';
 import { credentialServiceConfigFields } from '@aggregator-dpg/profile-verification/config';
@@ -110,6 +111,32 @@ const ConfigSchema = z.object({
   ...storageConfigFields,
   /** Redis connection URL used by BullMQ queues. */
   REDIS_URL: z.string().default('redis://localhost:6379'),
+  // ─── Job tokens (aggregator-dpg#1278) ───────────────────────────────────
+  /**
+   * 32 random bytes, base64. When set, a coordinator's offline refresh token
+   * sent with a bulk upload or campaign (`x-job-refresh-token`) is stored
+   * encrypted with the job, and the worker calls Signals as that coordinator.
+   * Unset: no token is stored and jobs keep the service token. The worker
+   * needs the same key.
+   */
+  JOB_TOKEN_KEY: z
+    .string()
+    .optional()
+    .refine((v) => v === undefined || parseJobTokenKey(v).success, {
+      message: 'JOB_TOKEN_KEY must be 32 bytes in base64',
+    }),
+  /** Clients whose offline tokens may be stored with a job (the token's `azp`). */
+  JOB_TOKEN_CLIENTS: z.string().default('aggregator-portal,campaign-manager'),
+  /**
+   * How long a stored job token lives if the job never removes it. Matches
+   * the realm's offline session maximum (30 days), after which the token is
+   * refused anyway.
+   */
+  JOB_TOKEN_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(30 * 24 * 60 * 60),
   /** Signed upload URL TTL for bulk uploads (seconds). */
   BULK_UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   /** Maximum CSV file size for the signed upload (bytes). */
