@@ -74,10 +74,17 @@ export function parseJobTokenKey(base64: string): Result<Buffer, BaseError> {
   return ok(key);
 }
 
-/** Encrypts a job token as `v1.<iv>.<tag>.<ciphertext>` (base64url parts). */
-export function sealJobToken(token: JobToken, key: Buffer): string {
+/**
+ * Encrypts a job token as `v1.<iv>.<tag>.<ciphertext>` (base64url parts).
+ *
+ * @param slot - Where the value is stored (its Redis key), bound in as
+ *   additional authenticated data: a value copied under another job's key
+ *   does not open there.
+ */
+export function sealJobToken(token: JobToken, key: Buffer, slot: string): string {
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from(slot, 'utf8'));
   const body = Buffer.concat([cipher.update(JSON.stringify(token), 'utf8'), cipher.final()]);
   return [SEAL_VERSION, iv, cipher.getAuthTag(), body]
     .map((p) => (typeof p === 'string' ? p : p.toString('base64url')))
@@ -87,10 +94,15 @@ export function sealJobToken(token: JobToken, key: Buffer): string {
 /**
  * Decrypts a value from {@link sealJobToken}.
  *
+ * @param slot - The key the value was read from; must match the sealing slot.
  * @returns The token, or `JOB_TOKEN_UNREADABLE` for a value that is malformed,
- *   tampered with, or sealed under another key.
+ *   tampered with, sealed under another key, or moved from another slot.
  */
-export function openJobToken(sealed: string, key: Buffer): Result<JobToken, BaseError> {
+export function openJobToken(
+  sealed: string,
+  key: Buffer,
+  slot: string,
+): Result<JobToken, BaseError> {
   const unreadable = (cause?: unknown) =>
     err(
       new UpstreamError('stored job token cannot be read', { code: 'JOB_TOKEN_UNREADABLE', cause }),
@@ -100,6 +112,7 @@ export function openJobToken(sealed: string, key: Buffer): Result<JobToken, Base
   try {
     const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
     decipher.setAuthTag(Buffer.from(tag, 'base64url'));
+    decipher.setAAD(Buffer.from(slot, 'utf8'));
     const plain = Buffer.concat([
       decipher.update(Buffer.from(body, 'base64url')),
       decipher.final(),

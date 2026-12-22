@@ -1,25 +1,32 @@
 /**
- * Stores a coordinator's offline refresh token with a background job, so the
+ * Stores a coordinator's offline refresh token with a bulk upload, so the
  * worker can call Signals as that coordinator (aggregator-dpg#1278).
  *
  * The portal BFF sends the session's offline refresh token in
- * `x-job-refresh-token` on a job-submit call. The token is stored only when it
- * belongs to the caller: an offline token (`typ: Offline`) of `JOB_TOKEN_CLIENT_ID`
- * whose `sub` is the verified access token's subject. An owner acting as its
- * coordinator account sends no usable token (its login has no org), so its
- * jobs keep the service token (aggregator-dpg#1280).
+ * `x-job-refresh-token` when a bulk upload starts. The route checks it
+ * ({@link checkJobToken}) before the upload changes state, and stores it
+ * ({@link saveJobToken}) only after the state change succeeded, so a refused
+ * start never leaves a token behind. A usable token is an offline token
+ * (`typ: Offline`) of `JOB_TOKEN_CLIENT_ID` whose `sub` is the verified access
+ * token's subject. An owner acting as its coordinator account sends no usable
+ * token, so its uploads keep the service token.
  *
- * Anything else is logged and skipped: the job then runs on the service token,
- * as every job did before. Off entirely while `JOB_TOKEN_KEY` is unset.
+ * `JOB_TOKEN_REQUIRED` decides what happens without a usable token: refused
+ * (true) or run on the service token with a warning naming the upload (false,
+ * the rollout default). Off entirely while `JOB_TOKEN_KEY` is unset.
+ *
+ * Campaign jobs always use the service token: campaign routes accept only
+ * campaign-manager tokens, which cannot carry a portal offline token.
  *
  * @module @aggregator-dpg/api
  */
 
-import type { FastifyRequest } from 'fastify';
+import type { FastifyBaseLogger, FastifyRequest } from 'fastify';
 import {
   JOB_TOKEN_HEADER,
   OFFLINE_TOKEN_TYPE,
   readRefreshTokenClaims,
+  type JobToken,
   type JobTokenStoreBase,
 } from '@aggregator-dpg/queue/job-token';
 import { RedisJobTokenStore } from '@aggregator-dpg/queue/job-token/redis';
@@ -51,68 +58,41 @@ export interface JobSubmitter {
   acting: boolean;
 }
 
-/** Why a job token was not stored. */
-export type JobTokenSkipReason =
+/** Why the request carries no usable job token. */
+export type JobTokenRefusal =
   | 'disabled'
   | 'missing'
   | 'acting'
   | 'malformed'
   | 'not_offline'
   | 'subject_mismatch'
-  | 'client_not_allowed'
-  | 'store_failed';
+  | 'client_not_allowed';
 
-/** Outcome of {@link storeJobToken}. */
-export type JobTokenOutcome = { stored: true } | { stored: false; reason: JobTokenSkipReason };
+/** Outcome of {@link checkJobToken}. */
+export type JobTokenCheck = { ok: true; token: JobToken } | { ok: false; reason: JobTokenRefusal };
+
+/** Outcome of {@link saveJobToken}. */
+export type JobTokenSave =
+  { stored: true } | { stored: false; reason: JobTokenRefusal | 'store_failed' };
 
 /**
- * Stores the request's offline refresh token under `key`, when it is usable.
- * Never throws: a token that cannot be stored leaves the job on the service
- * token, and the reason is logged.
- *
- * @param req - The job-submit request.
- * @param key - Redis key for the job (`bulkTokenKey` / `campaignTokenKey`).
- * @param submitter - The verified caller.
+ * Whether a start without a usable token must be refused: `JOB_TOKEN_REQUIRED`
+ * is on and the caller is not an owner acting as a coordinator (acting uploads
+ * keep the service token until acting tokens are stored).
  */
-export async function storeJobToken(
-  req: FastifyRequest,
-  key: string,
-  submitter: JobSubmitter,
-): Promise<JobTokenOutcome> {
-  const target = getJobTokenStore();
-  if (!target) return { stored: false, reason: 'disabled' };
-
-  const checked = checkToken(req, submitter);
-  if (!checked.ok) {
-    req.log.warn({
-      operation: 'jobToken.store',
-      status: 'skipped',
-      reason: checked.reason,
-      message: 'job runs on the service token',
-    });
-    return { stored: false, reason: checked.reason };
-  }
-
-  const put = await target.put(key, checked.token, config.JOB_TOKEN_TTL_SECONDS);
-  if (!put.success) {
-    req.log.error({
-      operation: 'jobToken.store',
-      status: 'failure',
-      code: put.error.code,
-      message: 'job runs on the service token',
-    });
-    return { stored: false, reason: 'store_failed' };
-  }
-  req.log.info({ operation: 'jobToken.store', status: 'success' });
-  return { stored: true };
+export function jobTokenRequired(check: JobTokenCheck): boolean {
+  return config.JOB_TOKEN_REQUIRED && !check.ok && check.reason !== 'acting';
 }
 
-type Checked =
-  | { ok: true; token: { clientId: string; subject: string; refreshToken: string } }
-  | { ok: false; reason: Exclude<JobTokenSkipReason, 'disabled' | 'store_failed'> };
-
-/** Checks the header token belongs to the caller; see the module comment. */
-function checkToken(req: FastifyRequest, submitter: JobSubmitter): Checked {
+/**
+ * Checks the request's `x-job-refresh-token` belongs to the caller. Pure: no
+ * storage call, so the route runs it before the upload changes state.
+ *
+ * @param req - The job-submit request.
+ * @param submitter - The verified caller.
+ */
+export function checkJobToken(req: FastifyRequest, submitter: JobSubmitter): JobTokenCheck {
+  if (!getJobTokenStore()) return { ok: false, reason: 'disabled' };
   const raw = req.headers[JOB_TOKEN_HEADER];
   const refreshToken = Array.isArray(raw) ? raw[0] : raw;
   if (!refreshToken) return { ok: false, reason: 'missing' };
@@ -123,4 +103,45 @@ function checkToken(req: FastifyRequest, submitter: JobSubmitter): Checked {
   if (claims.sub !== submitter.subject) return { ok: false, reason: 'subject_mismatch' };
   if (claims.azp !== config.JOB_TOKEN_CLIENT_ID) return { ok: false, reason: 'client_not_allowed' };
   return { ok: true, token: { clientId: claims.azp, subject: claims.sub, refreshToken } };
+}
+
+/**
+ * Stores a checked token under `key` for the upload's Redis lifetime
+ * (`BULK_UPLOAD_REDIS_TTL_SECONDS`); the worker deletes it when the job ends.
+ * Without a usable token it deletes any token an earlier start left under
+ * `key`, so the job never runs as a previous caller. Never throws.
+ *
+ * @param log - Request logger carrying the upload id.
+ * @param key - Redis key for the job (`bulkTokenKey`).
+ * @param check - Result of {@link checkJobToken}.
+ */
+export async function saveJobToken(
+  log: FastifyBaseLogger,
+  key: string,
+  check: JobTokenCheck,
+): Promise<JobTokenSave> {
+  const target = getJobTokenStore();
+  if (!target) return { stored: false, reason: 'disabled' };
+  if (!check.ok) {
+    await target.delete(key);
+    log.warn({
+      operation: 'jobToken.store',
+      status: 'skipped',
+      reason: check.reason,
+      message: 'job runs on the service token',
+    });
+    return { stored: false, reason: check.reason };
+  }
+  const put = await target.put(key, check.token, config.BULK_UPLOAD_REDIS_TTL_SECONDS);
+  if (!put.success) {
+    log.error({
+      operation: 'jobToken.store',
+      status: 'failure',
+      code: put.error.code,
+      message: config.JOB_TOKEN_REQUIRED ? 'start refused' : 'job runs on the service token',
+    });
+    return { stored: false, reason: 'store_failed' };
+  }
+  log.info({ operation: 'jobToken.store', status: 'success' });
+  return { stored: true };
 }

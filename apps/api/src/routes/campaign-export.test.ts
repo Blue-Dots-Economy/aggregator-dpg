@@ -124,7 +124,7 @@ describe('POST /v1/campaign/export', () => {
     expect(enqueueCampaignProcessMock.mock.calls[0]![0]).toEqual({ jobId: job_id });
   });
 
-  it("stores the coordinator's offline token with the job", async () => {
+  it('stores no job token: campaign jobs run on the service token', async () => {
     const tokens = new InMemoryJobTokenStore();
     _setJobTokenStore(tokens);
     try {
@@ -132,12 +132,7 @@ describe('POST /v1/campaign/export', () => {
       const offline = `${b64({})}.${b64({ sub: 'u1', azp: 'aggregator-portal', typ: 'Offline' })}.s`;
       const res = await post({ item_ids: [VALID_UUID] }, { 'x-job-refresh-token': offline });
       expect(res.statusCode).toBe(202);
-      const { job_id } = res.json();
-      expect(tokens.tokens.get(`cj:${job_id}:token`)).toEqual({
-        clientId: 'aggregator-portal',
-        subject: 'u1',
-        refreshToken: offline,
-      });
+      expect(tokens.tokens.size).toBe(0);
     } finally {
       _setJobTokenStore(undefined);
     }

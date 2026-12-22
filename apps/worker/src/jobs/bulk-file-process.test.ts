@@ -60,8 +60,13 @@ const getJobWriter = vi.fn(async () => ({
   success: true as const,
   value: { writer: {}, as: 'coordinator', check: jobTokenCheck },
 }));
+const logWarn = vi.fn();
 const forgetJobToken = vi.fn(async () => ({ success: true, value: undefined }));
-vi.mock('../services/job-writer.js', () => ({ getJobWriter, forgetJobToken }));
+vi.mock('../services/job-writer.js', () => ({
+  getJobWriter,
+  forgetJobToken,
+  JOB_TOKEN_MISSING: 'JOB_TOKEN_MISSING',
+}));
 const getValidator = vi.fn(async () => ({ success: true, value: {} }));
 const getSchema = vi.fn(async () => ({
   success: true,
@@ -72,7 +77,7 @@ vi.mock('../services/schema-loader.js', () => ({
 }));
 const logError = vi.hoisted(() => vi.fn());
 vi.mock('../logger.js', () => ({
-  logger: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: logError }) },
+  logger: { child: () => ({ info: vi.fn(), warn: logWarn, error: logError }) },
 }));
 vi.mock('../config.js', () => ({
   config: {
@@ -81,6 +86,7 @@ vi.mock('../config.js', () => ({
     BULK_UPLOAD_REDIS_TTL_SECONDS: 86_400,
     LOG_LEVEL: 'silent',
     NODE_ENV: 'test',
+    JOB_TOKEN_KEY: 'set',
   },
 }));
 
@@ -348,5 +354,24 @@ describe('processBulkFile — job token', () => {
     } as never);
     const res = await processBulkFile(JOB);
     expect(res).toEqual({ status: 'failed', reason: 'system_error' });
+  });
+
+  it('fails the file as coordinator_token_missing when a token is required and none was stored', async () => {
+    getJobWriter.mockResolvedValueOnce({
+      success: false,
+      error: new UpstreamError('none', { code: 'JOB_TOKEN_MISSING' }),
+    } as never);
+    const res = await processBulkFile(JOB);
+    expect(res).toEqual({ status: 'failed', reason: 'coordinator_token_missing' });
+  });
+
+  it('warns, naming the upload, when the file runs on the service token', async () => {
+    getJobWriter.mockResolvedValueOnce({
+      success: true,
+      value: { writer: {}, as: 'service', check: jobTokenCheck },
+    } as never);
+    const res = await processBulkFile(JOB);
+    expect(res.status).toBe('enqueued');
+    expect(logWarn).toHaveBeenCalledWith(expect.objectContaining({ reason: 'no_job_token' }));
   });
 });

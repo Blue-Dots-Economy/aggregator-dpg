@@ -32,6 +32,7 @@ export type FileFailureReason =
   | 'row_size_exceeded'
   | 'schema_unavailable'
   | 'coordinator_access_ended'
+  | 'coordinator_token_missing'
   | 'system_error';
 
 /** A single validated data row produced by {@link streamCsvParse}. */

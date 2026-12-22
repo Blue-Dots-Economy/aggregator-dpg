@@ -117,6 +117,15 @@ const ConfigSchema = z.object({
   JOB_TOKEN_CLIENT_ID: z.string().min(1).default('aggregator-portal'),
   /** Secret of JOB_TOKEN_CLIENT_ID. */
   JOB_TOKEN_CLIENT_SECRET: z.string().optional(),
+  /**
+   * Same flag as the api's. True: a bulk file with no stored token fails
+   * (`coordinator_token_missing`). False (rollout default): it runs on the
+   * service token and a warning names the upload.
+   */
+  JOB_TOKEN_REQUIRED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 
   // ─── Campaign PII export ────────────────────────────────────────────────
   /**
@@ -171,12 +180,23 @@ assertSignalStackClientIdentity(config);
 /**
  * With JOB_TOKEN_KEY set, the worker must be able to refresh a stored token.
  *
- * @throws {Error} When KEYCLOAK_URL, KEYCLOAK_REALM or JOB_TOKEN_CLIENT_SECRET is missing.
+ * @throws {Error} When KEYCLOAK_URL, KEYCLOAK_REALM or JOB_TOKEN_CLIENT_SECRET is missing,
+ *   or JOB_TOKEN_REQUIRED is set without JOB_TOKEN_KEY.
  */
 export function assertJobTokenConfig(
-  c: Pick<Config, 'JOB_TOKEN_KEY' | 'KEYCLOAK_URL' | 'KEYCLOAK_REALM' | 'JOB_TOKEN_CLIENT_SECRET'>,
+  c: Pick<
+    Config,
+    | 'JOB_TOKEN_KEY'
+    | 'KEYCLOAK_URL'
+    | 'KEYCLOAK_REALM'
+    | 'JOB_TOKEN_CLIENT_SECRET'
+    | 'JOB_TOKEN_REQUIRED'
+  >,
 ): void {
-  if (!c.JOB_TOKEN_KEY) return;
+  if (!c.JOB_TOKEN_KEY) {
+    if (c.JOB_TOKEN_REQUIRED) throw new Error('JOB_TOKEN_REQUIRED=true needs JOB_TOKEN_KEY');
+    return;
+  }
   const missing = (['KEYCLOAK_URL', 'KEYCLOAK_REALM', 'JOB_TOKEN_CLIENT_SECRET'] as const).filter(
     (k) => !c[k],
   );

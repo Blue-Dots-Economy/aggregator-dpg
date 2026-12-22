@@ -1,19 +1,24 @@
 /**
  * The Signals writer a background job uses (aggregator-dpg#1278).
  *
- * When the api stored the submitting coordinator's offline token with the job,
- * the job calls Signals with that coordinator's access token, refreshed from
- * the offline token. Otherwise (no token stored, or JOB_TOKEN_KEY unset) it
- * uses the service writer, as every job did before.
+ * When the api stored the submitting coordinator's offline token with a bulk
+ * upload, the job calls Signals with that coordinator's access token,
+ * refreshed from the offline token. With no token stored it uses the service
+ * writer, unless JOB_TOKEN_REQUIRED is set: then the job fails with
+ * `JOB_TOKEN_MISSING`. JOB_TOKEN_KEY unset: always the service writer.
  *
  * A stored token that cannot be read, or that Keycloak refuses, fails the job:
- * there is no fallback to the service token.
+ * there is no fallback to the service token. A refused token stays refused in
+ * this process, so the remaining rows fail at once with the same reason. A
+ * refresh token Keycloak rotates is written back, so other worker processes
+ * use the new one.
  *
  * @module @aggregator-dpg/worker
  */
 
 import type { BaseError } from '@aggregator-dpg/shared-primitives/errors';
-import { ok, type Result } from '@aggregator-dpg/shared-primitives/result';
+import { err, ok, type Result } from '@aggregator-dpg/shared-primitives/result';
+import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import type { JobToken, JobTokenStoreBase } from '@aggregator-dpg/queue/job-token';
 import { RedisJobTokenStore } from '@aggregator-dpg/queue/job-token/redis';
 import type {
@@ -24,7 +29,11 @@ import { HttpSignalStackWriter } from '@aggregator-dpg/signalstack-writer/http';
 import { KeycloakRefreshTokenProvider } from '@aggregator-dpg/signalstack-writer/keycloak-token-provider';
 import { config } from '../config.js';
 import { getRedis } from './redis.js';
+import { logger } from '../logger.js';
 import { getSignalStackWriter } from './signalstack.js';
+
+/** Error code when JOB_TOKEN_REQUIRED is on and a job has no stored token. */
+export const JOB_TOKEN_MISSING = 'JOB_TOKEN_MISSING';
 
 /** The writer for one job, and whose token it sends. */
 export interface JobWriter {
@@ -37,12 +46,25 @@ export interface JobWriter {
 
 /**
  * Coordinator writers kept per job key, so a bulk upload's rows share one
- * access token instead of refreshing per row. Bounded: one entry per upload or
- * campaign in flight on this process.
+ * access token instead of refreshing per row. Bounded: one entry per upload
+ * in flight on this process.
  */
 const MAX_CACHED_JOB_WRITERS = 100;
 
-const cache = new Map<string, JobWriter>();
+/**
+ * A cached writer unused this long is dropped, with the decrypted token it
+ * holds. Rows of one upload run back to back, well inside it.
+ */
+const JOB_WRITER_IDLE_MS = 10 * 60 * 1000;
+
+const cache = new Map<string, { entry: JobWriter; usedAt: number }>();
+
+/** Drops cached writers idle longer than {@link JOB_WRITER_IDLE_MS}. */
+function sweepIdle(now: number): void {
+  for (const [key, cached] of cache) {
+    if (now - cached.usedAt > JOB_WRITER_IDLE_MS) cache.delete(key);
+  }
+}
 let store: JobTokenStoreBase | null | undefined;
 
 /** The job-token store, or `null` while JOB_TOKEN_KEY is unset. */
@@ -56,7 +78,12 @@ function getStore(): JobTokenStoreBase | null {
 }
 
 /** Builds a writer that sends the coordinator's refreshed access token. */
-function coordinatorWriter(token: JobToken, baseUrl: string): JobWriter {
+function coordinatorWriter(
+  target: JobTokenStoreBase,
+  tokenKey: string,
+  token: JobToken,
+  baseUrl: string,
+): JobWriter {
   const provider: SignalStackTokenProviderBase = new KeycloakRefreshTokenProvider({
     // Both checked at boot when JOB_TOKEN_KEY is set.
     baseUrl: config.KEYCLOAK_URL ?? '',
@@ -64,6 +91,21 @@ function coordinatorWriter(token: JobToken, baseUrl: string): JobWriter {
     clientId: token.clientId,
     clientSecret: config.JOB_TOKEN_CLIENT_SECRET ?? '',
     refreshToken: token.refreshToken,
+    onRotate: async (refreshToken) => {
+      const put = await target.put(
+        tokenKey,
+        { ...token, refreshToken },
+        config.BULK_UPLOAD_REDIS_TTL_SECONDS,
+      );
+      if (!put.success) {
+        logger.warn({
+          operation: 'jobToken.rotate',
+          status: 'failure',
+          token_key: tokenKey,
+          code: put.error.code,
+        });
+      }
+    },
   });
   return {
     writer: new HttpSignalStackWriter({
@@ -82,9 +124,10 @@ function coordinatorWriter(token: JobToken, baseUrl: string): JobWriter {
 /**
  * Returns the writer for the job whose token lives under `tokenKey`.
  *
- * @param tokenKey - `bulkTokenKey(uploadId)` or `campaignTokenKey(jobId)`.
+ * @param tokenKey - `bulkTokenKey(uploadId)`.
  * @returns `null` when Signals is not configured; an error when a stored token
- *   cannot be read (the job must fail).
+ *   cannot be read, or none is stored while JOB_TOKEN_REQUIRED is on (the job
+ *   must fail).
  */
 export async function getJobWriter(tokenKey: string): Promise<Result<JobWriter | null, BaseError>> {
   const service = getSignalStackWriter();
@@ -94,33 +137,55 @@ export async function getJobWriter(tokenKey: string): Promise<Result<JobWriter |
   const target = getStore();
   if (!target) return ok(asService);
 
+  const now = Date.now();
+  sweepIdle(now);
   const cached = cache.get(tokenKey);
-  if (cached) return ok(cached);
+  if (cached) {
+    cached.usedAt = now;
+    return ok(cached.entry);
+  }
 
   const token = await target.get(tokenKey);
   if (!token.success) return token;
+  if (!token.value) {
+    if (!config.JOB_TOKEN_REQUIRED) return ok(asService);
+    return err(
+      new UpstreamError('no coordinator token was stored with this job', {
+        code: JOB_TOKEN_MISSING,
+      }),
+    );
+  }
   // A service writer exists only with a base URL; the check narrows the type.
   const baseUrl = config.SIGNALSTACK_BASE_URL;
-  if (!token.value || !baseUrl) return ok(asService);
+  if (!baseUrl) return ok(asService);
 
-  const built = coordinatorWriter(token.value, baseUrl);
+  const built = coordinatorWriter(target, tokenKey, token.value, baseUrl);
   if (cache.size >= MAX_CACHED_JOB_WRITERS) {
     const oldest = cache.keys().next().value;
     if (oldest !== undefined) cache.delete(oldest);
   }
-  cache.set(tokenKey, built);
+  cache.set(tokenKey, { entry: built, usedAt: now });
   return ok(built);
 }
 
 /**
- * Removes a finished job's token from the store and from this process's cache.
+ * Removes a finished job's token from the store and drops this process's
+ * cached writer (and the decrypted token in it).
  * A failure is returned for the caller to log; the token's TTL still ends it.
  */
 export async function forgetJobToken(tokenKey: string): Promise<Result<void, BaseError>> {
-  cache.delete(tokenKey);
+  dropCachedJobWriter(tokenKey);
   const target = getStore();
   if (!target) return ok(undefined);
   return target.delete(tokenKey);
+}
+
+/**
+ * Drops this process's cached writer for a job, with the decrypted token in
+ * it. For a job whose stored token was already deleted with its other keys.
+ */
+export function dropCachedJobWriter(tokenKey: string): void {
+  cache.delete(tokenKey);
 }
 
 /** Test helper: inject a store (`null` = feature off, `undefined` = rebuild) and clear the cache. */

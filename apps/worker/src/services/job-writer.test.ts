@@ -13,15 +13,19 @@ const getTokenMock = vi.fn();
 
 vi.mock('./signalstack.js', () => ({ getSignalStackWriter: getSignalStackWriterMock }));
 vi.mock('./redis.js', () => ({ getRedis: () => ({}) }));
+vi.mock('../logger.js', () => ({ logger: { warn: vi.fn() } }));
+const testConfig = vi.hoisted(() => ({
+  SIGNALSTACK_BASE_URL: 'http://signals.test',
+  SIGNALSTACK_TIMEOUT_MS: 1000,
+  KEYCLOAK_URL: 'http://kc.test',
+  KEYCLOAK_REALM: 'bluedots',
+  JOB_TOKEN_KEY: Buffer.alloc(32).toString('base64'),
+  JOB_TOKEN_CLIENT_SECRET: 'portal-secret',
+  JOB_TOKEN_REQUIRED: false,
+  BULK_UPLOAD_REDIS_TTL_SECONDS: 3600,
+}));
 vi.mock('../config.js', () => ({
-  config: {
-    SIGNALSTACK_BASE_URL: 'http://signals.test',
-    SIGNALSTACK_TIMEOUT_MS: 1000,
-    KEYCLOAK_URL: 'http://kc.test',
-    KEYCLOAK_REALM: 'bluedots',
-    JOB_TOKEN_KEY: Buffer.alloc(32).toString('base64'),
-    JOB_TOKEN_CLIENT_SECRET: 'portal-secret',
-  },
+  config: testConfig,
 }));
 vi.mock('@aggregator-dpg/signalstack-writer/keycloak-token-provider', () => ({
   KeycloakRefreshTokenProvider: class {
@@ -32,7 +36,8 @@ vi.mock('@aggregator-dpg/signalstack-writer/keycloak-token-provider', () => ({
   },
 }));
 
-const { getJobWriter, forgetJobToken, _setJobTokenStore } = await import('./job-writer.js');
+const { getJobWriter, forgetJobToken, dropCachedJobWriter, _setJobTokenStore, JOB_TOKEN_MISSING } =
+  await import('./job-writer.js');
 
 const token = { clientId: 'aggregator-portal', subject: 'kc-1', refreshToken: 'offline-1' };
 
@@ -70,13 +75,56 @@ describe('getJobWriter', () => {
     await store.put('bu:u:token', token, 60);
     const r = await getJobWriter('bu:u:token');
     expect(r.success && r.value?.as).toBe('coordinator');
-    expect(providerConfigs[0]).toEqual({
+    expect(providerConfigs[0]).toMatchObject({
       baseUrl: 'http://kc.test',
       realm: 'bluedots',
       clientId: 'aggregator-portal',
       clientSecret: 'portal-secret',
       refreshToken: 'offline-1',
     });
+  });
+
+  it('writes a rotated refresh token back to the store for the upload lifetime', async () => {
+    await store.put('bu:u:token', token, 60);
+    await getJobWriter('bu:u:token');
+    const onRotate = providerConfigs[0]?.onRotate as (t: string) => Promise<void>;
+    await onRotate('offline-2');
+    expect(store.tokens.get('bu:u:token')?.refreshToken).toBe('offline-2');
+    expect(store.ttls.get('bu:u:token')).toBe(3600);
+  });
+
+  it('logs, and keeps going, when a rotated token cannot be stored', async () => {
+    await store.put('bu:u:token', token, 60);
+    await getJobWriter('bu:u:token');
+    store.failNextPut(new UpstreamError('down', { code: 'JOB_TOKEN_STORE_UNAVAILABLE' }));
+    const onRotate = providerConfigs[0]?.onRotate as (t: string) => Promise<void>;
+    await expect(onRotate('offline-2')).resolves.toBeUndefined();
+    expect(store.tokens.get('bu:u:token')?.refreshToken).toBe('offline-1');
+  });
+
+  it('fails a job with no stored token when JOB_TOKEN_REQUIRED is on', async () => {
+    testConfig.JOB_TOKEN_REQUIRED = true;
+    try {
+      const r = await getJobWriter('bu:u:token');
+      expect(r.success).toBe(false);
+      if (!r.success) expect(r.error.code).toBe(JOB_TOKEN_MISSING);
+    } finally {
+      testConfig.JOB_TOKEN_REQUIRED = false;
+    }
+  });
+
+  it('drops a cached writer after it sits idle', async () => {
+    vi.useFakeTimers();
+    try {
+      await store.put('bu:u:token', token, 60);
+      await getJobWriter('bu:u:token');
+      vi.advanceTimersByTime(11 * 60 * 1000);
+      await getJobWriter('bu:other:token');
+      await getJobWriter('bu:u:token');
+      expect(providerConfigs).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reuses the coordinator writer for the same job', async () => {
@@ -112,21 +160,35 @@ describe('getJobWriter', () => {
   });
 });
 
+describe('dropCachedJobWriter', () => {
+  it('forgets the cached writer but leaves the store alone', async () => {
+    const store = new InMemoryJobTokenStore();
+    _setJobTokenStore(store);
+    providerConfigs.length = 0;
+    await store.put('bu:f:token', token, 60);
+    await getJobWriter('bu:f:token');
+    dropCachedJobWriter('bu:f:token');
+    await getJobWriter('bu:f:token');
+    expect(providerConfigs).toHaveLength(2);
+    expect(store.tokens.has('bu:f:token')).toBe(true);
+  });
+});
+
 describe('forgetJobToken', () => {
   it('removes the token and the cached writer', async () => {
     const store = new InMemoryJobTokenStore();
     _setJobTokenStore(store);
     providerConfigs.length = 0;
-    await store.put('cj:j:token', token, 60);
-    await getJobWriter('cj:j:token');
-    expect((await forgetJobToken('cj:j:token')).success).toBe(true);
-    expect(store.tokens.has('cj:j:token')).toBe(false);
-    const again = await getJobWriter('cj:j:token');
+    await store.put('bu:j:token', token, 60);
+    await getJobWriter('bu:j:token');
+    expect((await forgetJobToken('bu:j:token')).success).toBe(true);
+    expect(store.tokens.has('bu:j:token')).toBe(false);
+    const again = await getJobWriter('bu:j:token');
     expect(again.success && again.value?.as).toBe('service');
   });
 
   it('is a no-op while the feature is off', async () => {
     _setJobTokenStore(null);
-    expect(await forgetJobToken('cj:j:token')).toEqual({ success: true, value: undefined });
+    expect(await forgetJobToken('bu:j:token')).toEqual({ success: true, value: undefined });
   });
 });

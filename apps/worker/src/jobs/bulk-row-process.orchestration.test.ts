@@ -136,6 +136,8 @@ const { _setNetworkConfig } = await import('../services/network-config.js');
 const { _setDb } = await import('../db.js');
 const { logger } = await import('../logger.js');
 const { _setCredentialService } = await import('../services/credential-service.js');
+const { _setJobTokenStore } = await import('../services/job-writer.js');
+const { InMemoryJobTokenStore } = await import('@aggregator-dpg/queue/job-token/testing');
 
 // ─── Fakes that fail on demand (extend the real in-memory impls) ───────────
 
@@ -890,6 +892,27 @@ describe('processBulkRow — verification', () => {
     _setSignalStackWriter(new VerifiableSignalStackWriter());
     await processBulkRow(makeJob({ verificationConfirmed: true }));
     expect(commitArgs().verification).toBe('verification_not_recorded');
+  });
+
+  it("records the row as not verified when the uploader's token cannot be read at verify time", async () => {
+    _setSignalStackWriter(new VerifiableSignalStackWriter());
+    const store = new InMemoryJobTokenStore();
+    vi.spyOn(store, 'get')
+      .mockResolvedValueOnce({ success: true, value: null })
+      .mockResolvedValueOnce(
+        err(new UpstreamError('unreadable', { code: 'JOB_TOKEN_UNREADABLE' })),
+      );
+    _setJobTokenStore(store);
+    try {
+      await processBulkRow(makeJob({ verificationConfirmed: true }));
+    } finally {
+      _setJobTokenStore(undefined);
+    }
+    const commit = commitArgs();
+    expect(commit.outcome).toBe('passed');
+    expect(commit.verification).toBe('verification_not_recorded');
+    expect(JSON.parse(commit.errorPayload).reasons[0]).toContain('JOB_TOKEN_UNREADABLE');
+    expect(credentials.signed).toHaveLength(0);
   });
 
   it('does not verify when the upload was not confirmed', async () => {

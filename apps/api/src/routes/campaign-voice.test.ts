@@ -8,8 +8,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { config } from '../config.js';
-import { InMemoryJobTokenStore } from '@aggregator-dpg/queue/job-token/testing';
-import { _setJobTokenStore } from '../services/job-tokens/index.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import { UserStoreFake, buildCoordinator, _setUserStore } from '../services/user-store/index.js';
 import {
@@ -173,23 +171,6 @@ describe('POST /v1/campaign/voice', () => {
         requestedBy: 'admin@network.example',
       });
       expect(enqueueCampaignProcessMock).toHaveBeenCalledTimes(1);
-    });
-
-    it('stores no job token for the network admin: its login has no Signals org', async () => {
-      const tokens = new InMemoryJobTokenStore();
-      _setJobTokenStore(tokens);
-      try {
-        const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
-        const offline = `${b64({})}.${b64({ sub: 'admin-sub', azp: 'campaign-manager', typ: 'Offline' })}.s`;
-        const res = await post(
-          { item_ids: [VALID_UUID], content: CONTENT },
-          { authorization: 'Bearer admin', 'x-job-refresh-token': offline },
-        );
-        expect(res.statusCode).toBe(202);
-        expect(tokens.tokens.size).toBe(0);
-      } finally {
-        _setJobTokenStore(undefined);
-      }
     });
 
     it('rate-limits and caps active jobs on the network Signals org', async () => {

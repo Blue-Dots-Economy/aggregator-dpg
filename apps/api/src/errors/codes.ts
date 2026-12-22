@@ -157,6 +157,21 @@ export const ERR = {
     detail: 'You must accept the terms and privacy policy to continue.',
     hint: 'The registration submit did not carry consent_terms=true and consent_privacy=true. The form must send both as booleans.',
   },
+  JOB_TOKEN_REQUIRED: {
+    code: 'JOB_TOKEN_REQUIRED',
+    status: 400,
+    title: 'Sign in again to start this upload',
+    detail:
+      'Your session cannot run this upload for you. Sign out, sign in again and start the upload once more.',
+    hint: 'JOB_TOKEN_REQUIRED is true and the start carried no usable offline refresh token (x-job-refresh-token): missing, not an offline token, another user, another client, or an owner acting as a coordinator. The log line names the reason. The portal session needs OIDC_SCOPE with offline_access.',
+  },
+  JOB_TOKEN_STORE_UNAVAILABLE: {
+    code: 'JOB_TOKEN_STORE_UNAVAILABLE',
+    status: 503,
+    title: 'Service temporarily unavailable',
+    detail: 'The upload could not be started. Please try again shortly.',
+    hint: 'JOB_TOKEN_REQUIRED is true and Redis refused the job-token write. The upload is left uploaded; starting it again stores the token. Check Redis.',
+  },
   U18_REGISTRATION_REDIRECT: {
     code: 'U18_REGISTRATION_REDIRECT',
     status: 400,
