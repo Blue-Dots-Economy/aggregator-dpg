@@ -26,6 +26,7 @@ import { OrganisationStoreFake, buildOrganisation } from '../organisation-store/
 import { _setOrganisationStore } from '../organisation-store/index.js';
 import { _setSignalStackWriter } from '../signalstack.js';
 import { _setNetworkConfig } from '../network-config.js';
+import { _resetLoginOrgCache } from './login-org.js';
 
 const SUB = 'kc-owner-1';
 const ADMIN = '00000000-0000-4000-8000-0000000000a1';
@@ -87,6 +88,7 @@ describe('requireApproved acting as an owner coordinator account', () => {
   }
 
   beforeEach(() => {
+    _resetLoginOrgCache();
     _resetJwks();
     _resetRecordedIdentities();
     process.env.KEYCLOAK_URL = 'http://kc.local';
@@ -134,9 +136,29 @@ describe('requireApproved acting as an owner coordinator account', () => {
       azp: 'aggregator-portal',
       acting: true,
     });
-    expect(setAttributes).not.toHaveBeenCalled();
+    // Only the login's Signals org is brought in step with the row (#1280).
+    expect(setAttributes).toHaveBeenCalledTimes(1);
+    expect(setAttributes).toHaveBeenCalledWith(SUB, { signalstack_org_id: 'org_from_row' });
     expect(link).not.toHaveBeenCalled();
     expect(writer.listAggregators()).toHaveLength(0);
+  });
+
+  it("writes nothing when the login's token already names the account's org", async () => {
+    seed();
+    const setAttributes = vi.spyOn(idp, 'setAttributes');
+    const r = await requireApproved(
+      makeReq({ ...OWNER_CLAIMS, signalstack_org_id: 'org_from_row' }, COORD),
+    );
+    expect(r.ok).toBe(true);
+    expect(setAttributes).not.toHaveBeenCalled();
+  });
+
+  it("clears the login's Signals org when its coordinator account is deactivated", async () => {
+    seed({ status: 'inactive' });
+    const setAttributes = vi.spyOn(idp, 'setAttributes');
+    const r = await requireApproved(makeReq(OWNER_CLAIMS, COORD));
+    expect(r).toMatchObject({ ok: false, error: { code: 'ACTING_ACCOUNT_INVALID' } });
+    expect(setAttributes).toHaveBeenCalledWith(SUB, { signalstack_org_id: null });
   });
 
   it('(b) 403 ACTING_ACCOUNT_INVALID for an account not linked to this login', async () => {
@@ -192,7 +214,8 @@ describe('requireApproved acting as an owner coordinator account', () => {
     const setAttributes = vi.spyOn(idp, 'setAttributes');
     const r = await requireApproved(makeReq(OWNER_CLAIMS, COORD));
     expect(r).toMatchObject({ ok: false, error: { code: 'NOT_APPROVED' } });
-    expect(setAttributes).not.toHaveBeenCalled();
+    // No backfill of the row; the login's stale org is cleared (#1280).
+    expect(setAttributes).toHaveBeenCalledWith(SUB, { signalstack_org_id: null });
     expect(writer.listAggregators()).toHaveLength(0);
   });
 

@@ -52,10 +52,23 @@ const USER_WRITES = [
   'enableUser',
   'disableUser',
   'setUserDecision',
-  'setAttributes',
   'logoutSessions',
   'createUser',
 ] as const;
+
+/**
+ * Spies on `setAttributes`. The only attribute these flows may write is the
+ * login's Signals org (#1280): the owner's token then names the new account's
+ * org to Signals.
+ */
+function spyLoginOrgOnly(idp: IdpAdminFake) {
+  const spy = vi.spyOn(idp, 'setAttributes');
+  return () => {
+    for (const [, attrs] of spy.mock.calls) {
+      expect(Object.keys(attrs)).toEqual(['signalstack_org_id']);
+    }
+  };
+}
 
 describe('ownerSelfAdd', () => {
   let users: UserStoreFake;
@@ -136,8 +149,9 @@ describe('ownerSelfAdd', () => {
     return out.success ? 'ok' : out.error.code;
   };
 
-  it('creates an approved coordinator on the owner contact, linked to the same login, with no Keycloak write', async () => {
+  it('creates an approved coordinator on the owner contact, linked to the same login, writing only the login Signals org', async () => {
     const spies = USER_WRITES.map((m) => vi.spyOn(idp, m));
+    const loginOrgOnly = spyLoginOrgOnly(idp);
 
     const out = await selfAdd();
 
@@ -160,6 +174,7 @@ describe('ownerSelfAdd', () => {
     expect(signals.listAggregators().map((a) => a.external_id)).toEqual([row.id]);
     expect(ledger.list()).toHaveLength(1);
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    loginOrgOnly();
   });
 
   it('refuses an owner of the root', async () => {
@@ -304,6 +319,7 @@ describe('ownerSelfAdd', () => {
     if (!first.success) throw new Error('seed failed');
     await users.update(first.value.id, { status: 'inactive', updatedBy: 'test' });
     const spies = USER_WRITES.map((m) => vi.spyOn(idp, m));
+    const loginOrgOnly = spyLoginOrgOnly(idp);
 
     const again = await selfAdd(input({ serves: ['seeker', 'provider'] }));
 
@@ -312,6 +328,7 @@ describe('ownerSelfAdd', () => {
     expect(again.value.status).toBe('active');
     expect(again.value.serves).toEqual(['seeker', 'provider']);
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    loginOrgOnly();
     expect(ledger.list()).toHaveLength(2);
     expect(ledger.list()[1]).toMatchObject({ subjectId: first.value.id });
   });
@@ -423,6 +440,7 @@ describe('ownerSelfAdd', () => {
     it('creates a pending coordinator in the pending org, linked to the login, with its consent', async () => {
       orgs.seed([pendingOrg()]);
       const spies = USER_WRITES.map((m) => vi.spyOn(idp, m));
+      const loginOrgOnly = spyLoginOrgOnly(idp);
 
       const out = await create();
 
@@ -441,6 +459,7 @@ describe('ownerSelfAdd', () => {
       expect(ledger.list()).toEqual([expect.objectContaining({ subjectId: out.value })]);
       expect(signals.listAggregators()).toEqual([]);
       for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+      loginOrgOnly();
     });
 
     it('refuses profile types the network does not have', async () => {
@@ -462,12 +481,13 @@ describe('ownerSelfAdd', () => {
       expect(out.success ? 'ok' : out.error.code).toBe('OWNER_PHONE_REQUIRED');
     });
 
-    it('approves the pending account once the org is active, without writing Keycloak', async () => {
+    it('approves the pending account once the org is active, writing only the login Signals org', async () => {
       orgs.seed([pendingOrg()]);
       const created = await create();
       if (!created.success) throw new Error('create failed');
       orgs.seed([ownerOrg(ORG)]);
       const spies = USER_WRITES.map((m) => vi.spyOn(idp, m));
+      const loginOrgOnly = spyLoginOrgOnly(idp);
 
       const out = await approveOwnerTeamAccount(ownerOrg(ORG), log);
 
@@ -477,6 +497,7 @@ describe('ownerSelfAdd', () => {
       expect(row.ok && row.value?.updatedBy).toBe(ADMIN);
       expect(signals.listAggregators().map((a) => a.external_id)).toEqual([created.value]);
       for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+      loginOrgOnly();
     });
 
     it('does nothing when the owner has no pending account in the org', async () => {

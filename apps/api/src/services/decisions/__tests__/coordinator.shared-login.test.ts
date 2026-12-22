@@ -15,6 +15,7 @@ import { IdentityStoreFake } from '../../identity-store/testing.js';
 import { _setIdentityStore } from '../../identity-store/index.js';
 import { _setNetworkConfig } from '../../network-config.js';
 import { _setSignalStackWriter } from '../../signalstack.js';
+import { _resetLoginOrgCache } from '../../auth/login-org.js';
 import { approveCoordinator } from '../coordinator.js';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -39,6 +40,7 @@ describe('approveCoordinator on a shared login', () => {
   let SUB: string;
 
   beforeEach(async () => {
+    _resetLoginOrgCache();
     idp = new IdpAdminFake();
     const owner = await idp.createUser({ email: 'owner@example.org' });
     if (!owner.ok) throw new Error('fake createUser failed');
@@ -82,8 +84,9 @@ describe('approveCoordinator on a shared login', () => {
   const approve = () => approveCoordinator({ userId: ID, decidedBy: ADMIN, log });
   const spyWrites = () => USER_WRITES.map((m) => vi.spyOn(idp, m));
 
-  it('approves through the recorded login and writes nothing in Keycloak', async () => {
-    const spies = spyWrites();
+  it("approves through the recorded login and writes only the login's Signals org", async () => {
+    const spies = USER_WRITES.filter((m) => m !== 'setAttributes').map((m) => vi.spyOn(idp, m));
+    const setAttributes = vi.spyOn(idp, 'setAttributes');
     const lookup = vi.spyOn(idp, 'findByAttribute');
 
     expect(await approve()).toEqual({ kind: 'approved' });
@@ -93,7 +96,11 @@ describe('approveCoordinator on a shared login', () => {
     expect(signals.listAggregators()).toHaveLength(1);
     const row = await store.findById(ID);
     expect(row.ok && row.value?.status).toBe('active');
-    expect(row.ok && row.value?.signalstackOrgId).toBeTruthy();
+    const orgId = row.ok ? row.value?.signalstackOrgId : null;
+    expect(orgId).toBeTruthy();
+    // #1280: the owner's token then names this org to Signals.
+    expect(setAttributes).toHaveBeenCalledTimes(1);
+    expect(setAttributes).toHaveBeenCalledWith(SUB, { signalstack_org_id: orgId });
   });
 
   it.each([

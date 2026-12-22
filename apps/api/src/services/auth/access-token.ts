@@ -21,6 +21,7 @@ import { readUserIdClaim } from '@aggregator-dpg/shared-primitives/user-id-claim
 import { recordLoginIdentity } from '../identity-store/record.js';
 import type { Coordinator } from '../user-store/interface.js';
 import { logActing, readActingHeader, resolveActingAccount } from './acting.js';
+import { syncLoginOrg } from './login-org.js';
 
 let cachedJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
 let cachedJwksUrl: string | null = null;
@@ -272,8 +273,13 @@ async function actingContext(
   payload: JWTPayload,
 ): Promise<AuthResult> {
   const acting = await resolveActingAccount(sub, accountId);
+  const claims: Record<string, unknown> = payload;
+  const tokenOrgId = readStringOrFirst(claims.signalstack_org_id);
   if (!acting.success) {
     logActing(acting.error.code);
+    // A login whose coordinator account stopped being usable must not keep
+    // acting for its org in Signals.
+    if (acting.error.code === 'INACTIVE' && tokenOrgId) await syncLoginOrg(sub, null, tokenOrgId);
     const code =
       acting.error.code === 'UNAVAILABLE' ? 'ACTING_UNAVAILABLE' : 'ACTING_ACCOUNT_INVALID';
     return { ok: false, error: { code, message: acting.error.message } };
@@ -289,6 +295,8 @@ async function actingContext(
     acting: true,
   };
   if (row.signalstackOrgId) ctx.signalstackOrgId = row.signalstackOrgId;
+  // The login's token names this org to Signals once it refreshes (#1280).
+  await syncLoginOrg(sub, row.signalstackOrgId ?? null, tokenOrgId);
   return { ok: true, context: ctx };
 }
 
