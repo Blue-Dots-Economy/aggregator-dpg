@@ -18,6 +18,9 @@ import { getIdpAdmin } from '../idp-admin/index.js';
 import { KC_ATTR } from '../idp-admin/attributes.js';
 import { errorMessage } from '@aggregator-dpg/shared-primitives/errors';
 import { logger } from '../../logger.js';
+import { getIdentityStore } from '../identity-store/index.js';
+import { IDP_PROVIDER } from '../idp-admin/provider.js';
+import { isSharedLogin } from './shared-login.js';
 
 /** Result of {@link syncLoginOrg}. */
 export type LoginOrgSync = 'unchanged' | 'written' | 'failed';
@@ -46,6 +49,11 @@ export async function syncLoginOrg(
   if ((tokenOrgId ?? null) === orgId) return 'unchanged';
   if (written.has(subject) && written.get(subject) === orgId) return 'unchanged';
 
+  return writeLoginOrg(subject, orgId);
+}
+
+/** Writes the login's `signalstack_org_id` (`null` clears it). Never throws. */
+async function writeLoginOrg(subject: string, orgId: string | null): Promise<LoginOrgSync> {
   let idp: ReturnType<typeof getIdpAdmin>;
   try {
     idp = getIdpAdmin();
@@ -73,6 +81,57 @@ export async function syncLoginOrg(
     cleared: orgId === null,
   });
   return 'written';
+}
+
+/**
+ * Clears the login's Signals org when it no longer holds a coordinator
+ * account (unlinked). Used when an acting call names an account that is not
+ * linked to the login: if the login still holds a coordinator account, the
+ * stamp is that account's and stays.
+ *
+ * @param subject - Keycloak `sub` of the login.
+ * @param tokenOrgId - The token's `signalstack_org_id` claim.
+ * @returns What happened.
+ */
+export async function clearLoginOrgIfUnlinked(
+  subject: string,
+  tokenOrgId: string | undefined,
+): Promise<LoginOrgSync> {
+  if (!tokenOrgId) return 'unchanged';
+  const accounts = await getIdentityStore().accountsOf(IDP_PROVIDER, subject);
+  if (!accounts.ok) return 'failed';
+  if (accounts.value.coordinator !== null) return 'unchanged';
+  return syncLoginOrg(subject, null, tokenOrgId);
+}
+
+/**
+ * Clears the Signals org of every shared login holding one of these
+ * coordinator accounts, for accounts that were just deactivated, moved or
+ * removed. A login that is the coordinator's own (it carries `user_id`) is
+ * left alone: its org is that account's. Soft-fail per login: a login left
+ * stamped is still refused by the acting check, which clears it then.
+ *
+ * @param coordinatorIds - The coordinator accounts (`users.id`).
+ * @returns How many logins were cleared.
+ */
+export async function clearLoginOrgOf(coordinatorIds: readonly string[]): Promise<number> {
+  let cleared = 0;
+  for (const id of coordinatorIds) {
+    const subject = await getIdentityStore().subjectOf(id, IDP_PROVIDER);
+    if (!subject.ok || !subject.value) continue;
+    const accounts = await getIdentityStore().accountsOf(IDP_PROVIDER, subject.value);
+    if (!accounts.ok) continue;
+    let shared: Awaited<ReturnType<typeof isSharedLogin>>;
+    try {
+      shared = await isSharedLogin(subject.value, accounts.value);
+    } catch (e) {
+      logger.warn({ operation: 'clearLoginOrgOf', status: 'skipped', error: errorMessage(e) });
+      return cleared;
+    }
+    if (!shared.ok || !shared.value) continue;
+    if ((await writeLoginOrg(subject.value, null)) === 'written') cleared += 1;
+  }
+  return cleared;
 }
 
 /** Test helper: forget what was written. */

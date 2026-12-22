@@ -161,6 +161,50 @@ describe('requireApproved acting as an owner coordinator account', () => {
     expect(setAttributes).toHaveBeenCalledWith(SUB, { signalstack_org_id: null });
   });
 
+  it("clears the login's Signals org when the login no longer holds a coordinator account", async () => {
+    identities.seed([{ userId: ADMIN, userType: 'admin', provider: IDP_PROVIDER, subject: SUB }]);
+    const setAttributes = vi.spyOn(idp, 'setAttributes');
+    const r = await requireApproved(
+      makeReq({ ...OWNER_CLAIMS, signalstack_org_id: 'org_from_row' }, COORD),
+    );
+    expect(r).toMatchObject({ ok: false, error: { code: 'ACTING_ACCOUNT_INVALID' } });
+    expect(setAttributes).toHaveBeenCalledWith(SUB, { signalstack_org_id: null });
+  });
+
+  it("keeps the login's org when the header names someone else's account", async () => {
+    seed();
+    const setAttributes = vi.spyOn(idp, 'setAttributes');
+    const r = await requireApproved(
+      makeReq({ ...OWNER_CLAIMS, signalstack_org_id: 'org_from_row' }, OTHER),
+    );
+    expect(r).toMatchObject({ ok: false, error: { code: 'ACTING_ACCOUNT_INVALID' } });
+    expect(setAttributes).not.toHaveBeenCalled();
+  });
+
+  it("clears the login's org when the login no longer holds an owner account", async () => {
+    identities.seed([
+      { userId: COORD, userType: 'coordinator', provider: IDP_PROVIDER, subject: SUB },
+    ]);
+    const setAttributes = vi.spyOn(idp, 'setAttributes');
+    const r = await requireApproved(
+      makeReq({ ...OWNER_CLAIMS, signalstack_org_id: 'org_from_row' }, COORD),
+    );
+    expect(r).toMatchObject({ ok: false, error: { code: 'ACTING_ACCOUNT_INVALID' } });
+    expect(setAttributes).toHaveBeenCalledWith(SUB, { signalstack_org_id: null });
+  });
+
+  it("an owner's own call (no acting header) gets no context, so the stamped org is never used", async () => {
+    seed();
+    const setAttributes = vi.spyOn(idp, 'setAttributes');
+    const r = await requireApproved(
+      makeReq({ ...OWNER_CLAIMS, signalstack_org_id: 'org_from_row' }),
+    );
+    expect(r).toMatchObject({ ok: false, error: { code: 'MISSING_USER_ID' } });
+    // No backfill: nothing may stamp an owner-created org on the shared login.
+    expect(setAttributes).not.toHaveBeenCalled();
+    expect(writer.listAggregators()).toHaveLength(0);
+  });
+
   it('(b) 403 ACTING_ACCOUNT_INVALID for an account not linked to this login', async () => {
     seed();
     const r = await requireApproved(makeReq(OWNER_CLAIMS, OTHER));

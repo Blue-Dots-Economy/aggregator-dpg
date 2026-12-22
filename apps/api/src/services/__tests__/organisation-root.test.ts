@@ -66,6 +66,8 @@ interface FakeState {
 }
 
 const h = vi.hoisted(() => ({ state: null as FakeState | null }));
+const clearLoginOrgOf = vi.hoisted(() => vi.fn(async (_ids: readonly string[]) => 0));
+vi.mock('../auth/login-org.js', () => ({ clearLoginOrgOf }));
 
 vi.mock('../../db/client.js', () => ({ getDb: () => fakeDb(h.state!) }));
 vi.mock('../../db/contact-writes.js', async (importOriginal) => ({
@@ -966,6 +968,33 @@ describe('ensureRootOrganisation', () => {
     expect(info).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'success', slug: true, replaced_owners: 0 }),
     );
+  });
+
+  it("clears the Signals org of the former owner's login at handover", async () => {
+    clearLoginOrgOf.mockClear();
+    h.state = migratedState({
+      coordinators: [{ id: 'coord-old', sameContactAs: 'u-old', orgId: 'nao-1', status: 'active' }],
+    });
+    h.state.users.set('u-old', { email: 'old@example.org', subject: 's-old' });
+    for (const o of h.state.orgs) o.owner = 'u-old';
+    h.state.orgs.push({
+      id: 'nao-1',
+      type: 'aggregator',
+      slug: 'network-admin',
+      name: 'Network Team',
+      legalName: null,
+      kcGroupId: null,
+      owner: 'u-old',
+    });
+    await ensureRootOrganisation(config());
+    expect(clearLoginOrgOf).toHaveBeenCalledWith(['coord-old']);
+  });
+
+  it('clears no login when nothing was handed over', async () => {
+    clearLoginOrgOf.mockClear();
+    h.state = migratedState();
+    await ensureRootOrganisation(config());
+    expect(clearLoginOrgOf).not.toHaveBeenCalled();
   });
 
   it('skips when there is no root', async () => {

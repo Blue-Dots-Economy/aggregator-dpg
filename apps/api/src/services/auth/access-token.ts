@@ -21,7 +21,7 @@ import { readUserIdClaim } from '@aggregator-dpg/shared-primitives/user-id-claim
 import { recordLoginIdentity } from '../identity-store/record.js';
 import type { Coordinator } from '../user-store/interface.js';
 import { logActing, readActingHeader, resolveActingAccount } from './acting.js';
-import { syncLoginOrg } from './login-org.js';
+import { clearLoginOrgIfUnlinked, syncLoginOrg } from './login-org.js';
 
 let cachedJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
 let cachedJwksUrl: string | null = null;
@@ -279,7 +279,13 @@ async function actingContext(
     logActing(acting.error.code);
     // A login whose coordinator account stopped being usable must not keep
     // acting for its org in Signals.
-    if (acting.error.code === 'INACTIVE' && tokenOrgId) await syncLoginOrg(sub, null, tokenOrgId);
+    if (
+      (acting.error.code === 'INACTIVE' || acting.error.code === 'NOT_SHARED_LOGIN') &&
+      tokenOrgId
+    ) {
+      await syncLoginOrg(sub, null, tokenOrgId);
+    }
+    if (acting.error.code === 'NOT_LINKED') await clearLoginOrgIfUnlinked(sub, tokenOrgId);
     const code =
       acting.error.code === 'UNAVAILABLE' ? 'ACTING_UNAVAILABLE' : 'ACTING_ACCOUNT_INVALID';
     return { ok: false, error: { code, message: acting.error.message } };

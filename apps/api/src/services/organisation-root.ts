@@ -43,6 +43,7 @@ import { IDP_PROVIDER } from './idp-admin/provider.js';
 import { KC_ATTR, OWNER_CREATED_BY, OWNER_REALM_ROLE } from './idp-admin/index.js';
 import { getIdentityStore } from './identity-store/index.js';
 import { revokeRolesOnLeave } from './authz/roles.js';
+import { clearLoginOrgOf } from './auth/login-org.js';
 import { requestTokenRolesSync } from './authz/token-roles.js';
 import { errorType } from '@aggregator-dpg/shared-primitives/errors';
 import { NETWORK_ADMIN_ORG_SLUG } from './organisation-store/interface.js';
@@ -817,6 +818,10 @@ export async function ensureRootOrganisation(cfg: RootConfig): Promise<RootState
       deactivated_coordinators: state.deactivatedCoordinators.length,
     });
     requestTokenRolesSync(state.deactivatedCoordinators, 'root_handover');
+    // The former owner's login no longer acts for the home org in Signals.
+    if (state.deactivatedCoordinators.length > 0) {
+      await clearLoginOrgOf(state.deactivatedCoordinators);
+    }
     return state;
   } catch (err) {
     logger.error({
