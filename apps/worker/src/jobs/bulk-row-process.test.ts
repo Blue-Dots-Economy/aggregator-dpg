@@ -184,7 +184,10 @@ describe('blockingValidationReasons', () => {
   });
 });
 
-describe('pushToSignalStack — owned_elsewhere handling', () => {
+/** Consent versions a job carries in these tests. */
+const VERSIONS = { terms: 1, privacy: 1, profile_creation: 1 };
+
+describe('pushToSignalStack — Signals push', () => {
   const job = {
     uploadId: 'up-1',
     userId: 'agg-1',
@@ -207,23 +210,102 @@ describe('pushToSignalStack — owned_elsewhere handling', () => {
     _setDb(null);
   });
 
-  it('fails the row when Signals reports the participant is owned elsewhere', async () => {
+  it('sends a per-row idempotency key and the consent versions carried by the job', async () => {
     const ss = new SignalStackWriterFake();
-    ss.seedForeignUser({ phoneNumber: '+919876543210' });
+    const onboard = vi.spyOn(ss, 'onboard');
+    _setSignalStackWriter(ss);
+
+    const result = await pushToSignalStack(
+      { ...job, rowIndex: 4, consentVersions: { terms: 9, privacy: 8, profile_creation: 7 } },
+      'pid-1',
+      '+919876543210',
+      null,
+      logger,
+    );
+
+    expect(result.success).toBe(true);
+    expect(onboard.mock.calls[0]?.[0]).toMatchObject({
+      idempotencyKey: 'bulk-row:up-1:4',
+      consentVersions: { terms: 9, privacy: 8, profile_creation: 7 },
+    });
+  });
+
+  it('reads the consent versions at row time for a job queued without them', async () => {
+    _setNetworkConfig(
+      buildBlueDotConfig({
+        participantConsent: {
+          documents: {
+            terms: { current_version: 3, versions: [] },
+            privacy: { current_version: 2, versions: [] },
+            profile_creation: { current_version: 1, versions: [] },
+          },
+        },
+      }),
+    );
+    const ss = new SignalStackWriterFake();
+    const onboard = vi.spyOn(ss, 'onboard');
+    _setSignalStackWriter(ss);
+
+    const result = await pushToSignalStack(job, 'pid-1', '+919876543210', null, logger);
+
+    expect(result.success).toBe(true);
+    expect(onboard.mock.calls[0]?.[0].consentVersions).toEqual({
+      terms: 3,
+      privacy: 2,
+      profile_creation: 1,
+    });
+  });
+
+  it('fails the row, sending nothing, when no consent version is known', async () => {
+    _setNetworkConfig(buildBlueDotConfig());
+    const ss = new SignalStackWriterFake();
     _setSignalStackWriter(ss);
 
     const result = await pushToSignalStack(job, 'pid-1', '+919876543210', null, logger);
 
     expect(result.success).toBe(false);
     if (result.success) return;
-    expect(result.code).toBe('SIGNALSTACK_OWNED_ELSEWHERE');
-    expect(result.ownedElsewhere).toBe(true);
+    expect(result.code).toBe('SIGNALSTACK_CONSENT_VERSION_MISSING');
+    expect(ss.listUsers()).toHaveLength(0);
   });
 
-  it('succeeds on a normal onboard (not owned elsewhere)', async () => {
+  it('updates the profile this org already holds instead of creating a second one', async () => {
+    const ss = new SignalStackWriterFake();
+    _setSignalStackWriter(ss);
+    const first = await pushToSignalStack(
+      { ...job, consentVersions: VERSIONS },
+      'pid-1',
+      '+919876543210',
+      null,
+      logger,
+    );
+    const second = await pushToSignalStack(
+      {
+        ...job,
+        rowIndex: 1,
+        consentVersions: VERSIONS,
+        payload: { name: 'Asha K', phone: '+919876543210' },
+      },
+      'pid-2',
+      '+919876543210',
+      null,
+      logger,
+    );
+    expect(first.success && second.success).toBe(true);
+    if (!first.success || !second.success) return;
+    expect(second.itemId).toBe(first.itemId);
+  });
+
+  it('succeeds on a normal onboard', async () => {
     _setSignalStackWriter(new SignalStackWriterFake());
 
-    const result = await pushToSignalStack(job, 'pid-2', '+919876500000', null, logger);
+    const result = await pushToSignalStack(
+      { ...job, consentVersions: VERSIONS },
+      'pid-2',
+      '+919876500000',
+      null,
+      logger,
+    );
 
     expect(result.success).toBe(true);
   });
@@ -261,6 +343,7 @@ describe('pushToSignalStack — consent forwarding', () => {
     rowIndex: 0,
     schemaId: 'participant-seeker',
     schemaVersion: 'v1',
+    consentVersions: { terms: 1, privacy: 1, profile_creation: 1 },
     participantType: 'seeker',
     payload: { name: 'Asha', phone: '+919876543210' },
   };
@@ -322,6 +405,7 @@ describe('pushToSignalStack — age forwarding', () => {
     rowIndex: 0,
     schemaId: 'participant-seeker',
     schemaVersion: 'v1',
+    consentVersions: { terms: 1, privacy: 1, profile_creation: 1 },
     participantType: 'seeker',
   };
   const jobWith = (extra: Record<string, unknown>) => ({

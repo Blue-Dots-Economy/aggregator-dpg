@@ -192,6 +192,7 @@ function makeJob(overrides: Partial<BulkRowProcessJob> = {}): BulkRowProcessJob 
     schemaVersion: 'v1',
     participantType: 'seeker',
     payload: { name: 'Asha', phone: '9876543210', email: 'asha@example.com' },
+    consentVersions: { terms: 1, privacy: 1, profile_creation: 1 },
     ...overrides,
   };
 }
@@ -442,15 +443,14 @@ describe('processBulkRow — signalstack push outcomes', () => {
   // no `skipped`/`duplicate` outcome on this path. A repeat row is pushed and
   // reported as `passed` — which is what actually happens upstream, since
   // signals `onboard` always inserts. Deduplication, if wanted, belongs there.
-  it('reports a repeat row as passed — dedup is not done locally', async () => {
+  it('reports a repeat row as passed and updates the one profile', async () => {
     const payload = { participant_id: 'dup-1', name: 'Asha', phone: '9876543210' };
     const first = await processBulkRow(makeJob({ payload }));
     const second = await processBulkRow(makeJob({ payload }));
     expect(first).toEqual({ outcome: 'passed', category: null, reasons: [] });
     expect(second).toEqual({ outcome: 'passed', category: null, reasons: [] });
-    // Pins the reason it is `passed` twice: signals really did create a second
-    // profile. Without this the test would still pass if signals deduped.
-    expect(signalStackWriter.listProfiles()).toHaveLength(2);
+    // A bulk row for a profile this org already holds updates it; no second profile.
+    expect(signalStackWriter.listProfiles()).toHaveLength(1);
   });
 
   it('fails a fresh row with system_error when the signalstack push fails generically', async () => {
@@ -616,14 +616,6 @@ describe('processBulkRow — signalstack push outcomes', () => {
     expect(result.category).toBe('duplicate');
     expect(result.reasons).toEqual(['This participant is already registered as a provider.']);
     expect(result.advice?.[0]).toMatch(/already has an account of another type/);
-  });
-
-  it('categorises an owned-elsewhere push rejection distinctly', async () => {
-    signalStackWriter.seedForeignUser({ phoneNumber: '+919876543210' });
-    const result = await processBulkRow(
-      makeJob({ payload: { name: 'Asha', phone: '9876543210' } }),
-    );
-    expect(result.category).toBe('owned_elsewhere');
   });
 
   it('treats a disabled signalstack push (opt-out) as success', async () => {

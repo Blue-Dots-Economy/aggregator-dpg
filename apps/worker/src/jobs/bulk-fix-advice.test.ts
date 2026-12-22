@@ -50,14 +50,10 @@ describe('adviceForSchemaIssue', () => {
 });
 
 describe('adviceForRejection', () => {
-  it('says no action is needed for a person owned by another aggregator', () => {
-    expect(adviceForRejection('owned_elsewhere', undefined, undefined)[0]).toMatch(
-      /^No action needed\./,
-    );
-  });
-
   it('uses the Signals code when there is one', () => {
-    expect(adviceForRejection('validation', 'U18_NOT_ALLOWED', undefined)[0]).toMatch(/parent or guardian/);
+    expect(adviceForRejection('validation', 'U18_NOT_ALLOWED', undefined)[0]).toMatch(
+      /parent or guardian/,
+    );
   });
 
   it('points at the rejected columns, with phone advice for a phone column', () => {

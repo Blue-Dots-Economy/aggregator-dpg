@@ -12,7 +12,7 @@
  * Outcomes:
  *   passed  = Signals accepted the push
  *   failed  = validation | normalisation | duplicate | limit_reached |
- *             owned_elsewhere | system_error
+ *             system_error
  *   skipped = not produced on this path
  */
 
@@ -23,6 +23,12 @@ import {
   adviceForSchemaIssue,
 } from './bulk-fix-advice.js';
 import { describeSchemaIssue } from '@aggregator-dpg/network-config/field-errors';
+import {
+  participantConsentVersions,
+  type ParticipantConsentVersions,
+} from '@aggregator-dpg/network-config/consent-versions';
+import type { ResolvedNetworkConfig } from '@aggregator-dpg/network-config/interface';
+import { resolveActiveNetwork } from '@aggregator-dpg/network-config/paths';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -74,7 +80,6 @@ type ErrorCategory =
   // Set when Signals reports the person already exists.
   | 'duplicate'
   | 'limit_reached'
-  | 'owned_elsewhere'
   | 'system_error'
   | 'not_verified';
 
@@ -189,8 +194,8 @@ export async function processBulkRow(job: BulkRowProcessJob): Promise<RowOutcome
   if (!schemaOwnsGeo) delete job.payload[GEO_LOCATION_COLUMN];
   const geo = parseGeoLocation(geoRaw);
   if (geo.status === 'invalid') {
-    // Not a row failure: Signals geocodes the address instead. Failing would
-    // force a re-upload, which duplicates rows because `onboard` always inserts.
+    // Not a row failure: Signals geocodes the address instead, and failing
+    // would force a re-upload for a cell Signals does not need.
     // The raw cell is not logged because coordinates are PII.
     log.warn({
       status: 'skipped',
@@ -376,7 +381,6 @@ type SignalStackPushResult =
       upstreamCode?: string;
       /** Signals' per-field messages (`fields` on INVALID_ITEM_STATE), when it sent them. */
       signalsFields?: Record<string, string>;
-      ownedElsewhere?: boolean;
     };
 
 /**
@@ -412,7 +416,6 @@ const SIGNALS_REJECTION_CATEGORY: Readonly<Record<string, ErrorCategory>> = {
 function categoriseSignalsRejection(
   push: Extract<SignalStackPushResult, { success: false }>,
 ): ErrorCategory {
-  if (push.ownedElsewhere) return 'owned_elsewhere';
   const byUpstream =
     push.upstreamCode && Object.hasOwn(SIGNALS_REJECTION_CATEGORY, push.upstreamCode)
       ? SIGNALS_REJECTION_CATEGORY[push.upstreamCode]
@@ -478,6 +481,14 @@ function deriveAgeAndConsent(
         ]
       : undefined;
   return { ageNum, compliance };
+}
+
+/**
+ * Consent versions for a row whose job was queued before the API carried them:
+ * the versions current now, from the worker's participant consent document.
+ */
+function rowTimeConsentVersions(cfg: ResolvedNetworkConfig): ParticipantConsentVersions {
+  return participantConsentVersions(cfg.participantConsent, resolveActiveNetwork().brand ?? null);
 }
 
 /**
@@ -610,11 +621,15 @@ export async function pushToSignalStack(
   const { ageNum, compliance } = deriveAgeAndConsent(job.payload, presumeConsent);
   const result = await ss.onboard({
     actingOrgId: signalstackOrgId,
+    // One key per row, so a retried row returns the first result.
+    idempotencyKey: `bulk-row:${job.uploadId}:${job.rowIndex}`,
     name,
     ...(pushPhone ? { phoneNumber: pushPhone } : {}),
     ...(email ? { email } : {}),
     ...(ageNum !== undefined ? { age: ageNum } : {}),
-    ...(compliance ? { compliance } : {}),
+    ...(compliance
+      ? { compliance, consentVersions: job.consentVersions ?? rowTimeConsentVersions(networkCfg) }
+      : {}),
     channel: 'bulk',
     source_id: job.uploadId,
     network: config.SIGNALSTACK_ITEM_NETWORK,
@@ -633,22 +648,6 @@ export async function pushToSignalStack(
       code: result.error.code,
     });
     return onboardFailure(result.error);
-  }
-  // A 2xx with `owned_elsewhere` means the person belongs to another
-  // aggregator and no item was created. Fail the row.
-  if (result.value.owned_elsewhere) {
-    log.warn({
-      status: 'failure',
-      sub: 'signalstack.push',
-      reason: 'owned_elsewhere',
-      user_id: result.value.user_id,
-    });
-    return {
-      success: false,
-      code: 'SIGNALSTACK_OWNED_ELSEWHERE',
-      message: 'participant is already registered under a different aggregator',
-      ownedElsewhere: true,
-    };
   }
   log.info({
     status: 'success',

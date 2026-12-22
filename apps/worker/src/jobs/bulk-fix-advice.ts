@@ -180,15 +180,10 @@ export function adviceForRejection(
   fields: Readonly<Record<string, string>> | undefined,
 ): string[] {
   switch (category) {
-    case 'owned_elsewhere':
-      return [
-        'No action needed. This person is already registered under a different aggregator; do not re-upload this row.',
-      ];
     case 'limit_reached':
       return ['This person already has the most profiles allowed. Remove this row.'];
     case 'system_error':
-      // The person may already have been added (e.g. after a timeout), and
-      // re-uploading always inserts, so a retry could create a duplicate.
+      // The person may already have been added (e.g. after a timeout).
       return [
         'This row was not processed because of a problem on our side, not in the row. Do not upload it again yet; it may already have been added. Contact support with the upload time.',
       ];
