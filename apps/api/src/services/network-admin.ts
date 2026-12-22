@@ -35,7 +35,12 @@ export async function ensureNetworkAdminUsers(
   getIdp: () => IdpAdminAdapter,
   emails: readonly string[],
 ): Promise<NetworkAdminSetupOutcome[]> {
-  if (!campaignNetworkAggregatorId()) return [];
+  if (!campaignNetworkAggregatorId()) {
+    if (emails.length > 0) {
+      logger.warn({ operation: OPERATION, status: 'skipped', reason: 'NO_NETWORK_AGGREGATOR_ID' });
+    }
+    return [];
+  }
   if (emails.length === 0) {
     logger.warn({ operation: OPERATION, status: 'skipped', reason: 'NO_NETWORK_ADMIN_EMAILS' });
     return [];

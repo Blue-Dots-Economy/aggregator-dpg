@@ -55,17 +55,15 @@ async function main(): Promise<void> {
     logger.warn({ err }, 'approval brand seed failed — falling back to default');
   }
 
-  // Network-admin logins for network-wide campaigns (#1269). Best effort: a
-  // failure is logged and retried on the next boot, never blocks startup.
-  try {
-    await ensureNetworkAdminUsers(getIdpAdmin, campaignNetworkAdminEmails());
-  } catch (err) {
+  // Network-admin logins (#1269). Not awaited: a slow Keycloak must not delay
+  // listen. A failure is logged and retried on the next boot.
+  void ensureNetworkAdminUsers(getIdpAdmin, campaignNetworkAdminEmails()).catch((err: unknown) => {
     logger.error({
       operation: 'networkAdmin.ensureUser',
       status: 'failure',
       error: err instanceof Error ? err.message : String(err),
     });
-  }
+  });
 
   // Externalised email copy: merge the network/brand/instance override layers
   // over the bundled defaults, then assert every key a case declares exists.

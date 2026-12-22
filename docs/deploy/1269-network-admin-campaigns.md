@@ -39,11 +39,15 @@ boot step assigns it.
    - [ ] `CAMPAIGN_NETWORK_ADMIN_EMAILS` = comma-separated admin addresses.
    - [ ] `SIGNALSTACK_ACTING_ORG_ID` set (already required for approvals).
 4. **Deploy** the api, worker and web images from the hotfix tag.
+   - [ ] Campaign Manager sends `schedule`, `max_retries` and
+         `retry_after_hrs` on **every** voice request, coordinator or admin.
+   - [ ] Older voice items moved from `submitted` to `sent` (below).
 5. **Check after the API starts**
    - [ ] Log `networkAdmin.ensureUser` `status: success` once per admin
          (`outcome: created` or `reused`). Any `failure` → fix and restart.
    - [ ] An admin signs in to Campaign Manager; `GET /v1/campaign/voice?limit=1`
-         answers `200`.
+         answers `200`. A `403 NOT_NETWORK_ADMIN` here means the realm role
+         is missing or not assigned: create it (above) and restart the API.
    - [ ] A voice campaign with participants from two different aggregators
          reaches Raya; `POST /v1/campaign/export` answers
          `403 NOT_THROUGH_ROOT` for the admin.
@@ -62,16 +66,24 @@ boot step assigns it.
   coordinator path, so it could export personal data for the whole network
   and would share the network admins' job list. Delete it if one exists.
 - All network admins act as the same org, so each sees every network
-  admin's jobs in Campaign Manager.
+  admin's jobs in Campaign Manager. They also share that org's submit rate
+  limit, active-job cap and `Idempotency-Key` space: one admin's running jobs
+  count against the others, and two admins must not reuse a key.
 - Network admins can run **voice and email** campaigns; export is refused
   (`403 NOT_THROUGH_ROOT`).
 - Before deploying, check that no voice job is `processing`: the Raya batch
   name now carries the job id, so a job mid-retry would not find its old
   batch and could create a second one.
 - Voice items now end at `sent` (was `submitted`), so a person can be called
-  again in a later campaign.
+  again in a later campaign. Items from before this release stay `submitted`,
+  which the duplicate check treats as still active, so those people come back
+  as `duplicate_active`. After the deploy, with no voice job `processing`, run
+  `adhoc-scripts/campaign-voice-submitted-to-sent` (it reports the count
+  first; nothing to do when it is 0).
 - A voice request must now carry `schedule` (timezone, HH:mm start/end, days
   1–7), `max_retries` and `retry_after_hrs`, as on develop; otherwise `400`.
+  This applies to **coordinators too**, not only network admins: a
+  coordinator request without them, accepted on rc5, is now refused.
   `selected_statuses` is optional: when it is missing the worker sends
   `["Pending"]`, which Raya's start call requires.
 - Network admins created on boot are named "Network Admin", so the realm's

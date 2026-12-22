@@ -4,8 +4,9 @@
  *
  * @module apps/api/services/network-admin.test
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { campaignNetworkAdminEmails } from '../config.js';
+import { logger } from '../logger.js';
 import { IdpAdminFake } from './idp-admin/testing.js';
 import type { IdpResult } from './idp-admin/interface.js';
 import { ensureNetworkAdminUsers, NETWORK_ADMIN_REALM_ROLE } from './network-admin.js';
@@ -88,6 +89,17 @@ describe('ensureNetworkAdminUsers', () => {
     };
 
     expect(await ensureNetworkAdminUsers(getIdp, [ADMIN])).toEqual([]);
+  });
+
+  it('warns when addresses are set but CAMPAIGN_NETWORK_AGGREGATOR_ID is not', async () => {
+    delete process.env.CAMPAIGN_NETWORK_AGGREGATOR_ID;
+    const warnSpy = vi.spyOn(logger, 'warn');
+
+    expect(await ensureNetworkAdminUsers(() => idp, [ADMIN])).toEqual([]);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'skipped', reason: 'NO_NETWORK_AGGREGATOR_ID' }),
+    );
+    warnSpy.mockRestore();
   });
 
   it('does nothing when no address is configured', async () => {
