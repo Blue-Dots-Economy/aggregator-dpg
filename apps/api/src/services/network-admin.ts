@@ -28,6 +28,14 @@ export type NetworkAdminSetupOutcome = 'created' | 'reused' | 'skipped' | 'faile
 const OPERATION = 'networkAdmin.ensureUser';
 
 /**
+ * Name given to a created admin. The realm's user profile requires first and
+ * last name, so a user created without them gets an "update profile" form on
+ * first login.
+ */
+const NETWORK_ADMIN_FIRST_NAME = 'Network';
+const NETWORK_ADMIN_LAST_NAME = 'Admin';
+
+/**
  * Makes sure every network admin has a Keycloak user with the network-admin role.
  *
  * @param getIdp - Returns the IdP admin adapter; only called when there is work to do.
@@ -54,7 +62,7 @@ export async function ensureNetworkAdminUsers(
 /**
  * Makes sure one network admin has a Keycloak user with the network-admin role.
  *
- * Creates the user (enabled, email verified) when none exists. An existing
+ * Creates the user (enabled, email verified, named "Network Admin") when none exists. An existing
  * user is reused as it is, except that a coordinator login (one carrying an
  * `aggregator_id`) is never given the role: a coordinator token is scoped to
  * its own organisation and must not become network-wide.
@@ -101,7 +109,13 @@ async function ensureNetworkAdminUser(
     userId = found.value.id;
     outcome = 'reused';
   } else {
-    const created = await idp.createUser({ email, username: email, enabled: true });
+    const created = await idp.createUser({
+      email,
+      username: email,
+      firstName: NETWORK_ADMIN_FIRST_NAME,
+      lastName: NETWORK_ADMIN_LAST_NAME,
+      enabled: true,
+    });
     if (!created.ok) {
       logger.error({
         operation: OPERATION,

@@ -48,6 +48,8 @@ describe('ensureNetworkAdminUsers', () => {
       const user = await userFor(email);
       expect(user.enabled).toBe(true);
       expect(user.username).toBe(email);
+      expect(user.firstName).toBe('Network');
+      expect(user.lastName).toBe('Admin');
       expect(idp.rolesOf(user.id)).toEqual([NETWORK_ADMIN_REALM_ROLE]);
     }
   });
