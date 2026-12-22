@@ -55,6 +55,13 @@ vi.mock('../db.js', () => ({
 }));
 vi.mock('../services/redis.js', () => ({ getRedis: () => ({ hset, expire }) }));
 vi.mock('../services/bulk-queue.js', () => ({ enqueueRowProcessBulk }));
+const jobTokenCheck = vi.fn(async () => ({ success: true, value: undefined }) as const);
+const getJobWriter = vi.fn(async () => ({
+  success: true as const,
+  value: { writer: {}, as: 'coordinator', check: jobTokenCheck },
+}));
+const forgetJobToken = vi.fn(async () => ({ success: true, value: undefined }));
+vi.mock('../services/job-writer.js', () => ({ getJobWriter, forgetJobToken }));
 const getValidator = vi.fn(async () => ({ success: true, value: {} }));
 const getSchema = vi.fn(async () => ({
   success: true,
@@ -303,5 +310,43 @@ describe('processBulkFile — idempotency + failure', () => {
     const res = await processBulkFile({ ...JOB, s3Key: 'elsewhere/up-1/source.csv' });
     expect(res).toEqual({ status: 'failed', reason: 'system_error' });
     expect(logError).toHaveBeenCalledWith(expect.objectContaining({ sub: 'storage.get' }));
+  });
+});
+
+describe('processBulkFile — job token', () => {
+  it("checks the uploading coordinator's token before reading the file", async () => {
+    const res = await processBulkFile(JOB);
+    expect(res.status).toBe('enqueued');
+    expect(getJobWriter).toHaveBeenCalledWith('bu:up-1:token');
+    expect(jobTokenCheck).toHaveBeenCalled();
+    expect(forgetJobToken).not.toHaveBeenCalled();
+  });
+
+  it('fails the file as coordinator_access_ended when Keycloak refuses the token', async () => {
+    jobTokenCheck.mockResolvedValueOnce({
+      success: false,
+      error: new UpstreamError('refused', { code: 'USER_TOKEN_REFUSED' }),
+    } as never);
+    const res = await processBulkFile(JOB);
+    expect(res).toEqual({ status: 'failed', reason: 'coordinator_access_ended' });
+    expect(updates.at(-1)).toMatchObject({
+      status: 'file_failed',
+      statusReason: 'coordinator_access_ended',
+    });
+    expect(enqueueRowProcessBulk).not.toHaveBeenCalled();
+    expect(forgetJobToken).toHaveBeenCalledWith('bu:up-1:token');
+  });
+
+  it('fails the file as system_error when the stored token cannot be read', async () => {
+    getJobWriter.mockResolvedValueOnce({
+      success: false,
+      error: new UpstreamError('x', { code: 'JOB_TOKEN_UNREADABLE' }),
+    } as never);
+    forgetJobToken.mockResolvedValueOnce({
+      success: false,
+      error: new UpstreamError('down', { code: 'JOB_TOKEN_STORE_UNAVAILABLE' }),
+    } as never);
+    const res = await processBulkFile(JOB);
+    expect(res).toEqual({ status: 'failed', reason: 'system_error' });
   });
 });

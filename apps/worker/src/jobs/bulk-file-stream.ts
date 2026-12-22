@@ -31,6 +31,7 @@ export type FileFailureReason =
   | 'row_cap_exceeded'
   | 'row_size_exceeded'
   | 'schema_unavailable'
+  | 'coordinator_access_ended'
   | 'system_error';
 
 /** A single validated data row produced by {@link streamCsvParse}. */
