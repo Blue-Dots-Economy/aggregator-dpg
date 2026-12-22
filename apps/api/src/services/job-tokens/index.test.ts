@@ -8,7 +8,14 @@ import { InMemoryJobTokenStore } from '@aggregator-dpg/queue/job-token/testing';
 import type { JobToken } from '@aggregator-dpg/queue/job-token';
 import { err } from '@aggregator-dpg/shared-primitives/result';
 import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
-import { _setJobTokenStore, getJobTokenStore, storeJobToken } from './index.js';
+import {
+  _setJobTokenStore,
+  checkJobToken,
+  getJobTokenStore,
+  jobTokenRequired,
+  saveJobToken,
+  type JobSubmitter,
+} from './index.js';
 import { config } from '../../config.js';
 
 function jwt(payload: Record<string, unknown>): string {
@@ -27,7 +34,12 @@ function req(token?: string): FastifyRequest {
 
 const coordinator = { subject: 'kc-1', acting: false };
 
-describe('storeJobToken', () => {
+/** Check then save, as the bulk start route does. */
+function storeJobToken(r: FastifyRequest, key: string, who: JobSubmitter) {
+  return saveJobToken(r.log, key, checkJobToken(r, who));
+}
+
+describe('checkJobToken + saveJobToken', () => {
   let store: InMemoryJobTokenStore;
 
   beforeEach(() => {
@@ -39,7 +51,7 @@ describe('storeJobToken', () => {
     _setJobTokenStore(undefined);
   });
 
-  it("stores the coordinator's own offline token with the configured TTL", async () => {
+  it("stores the coordinator's own offline token for the upload's key lifetime", async () => {
     const r = await storeJobToken(req(offline), 'bu:u1:token', coordinator);
     expect(r).toEqual({ stored: true });
     expect(store.tokens.get('bu:u1:token')).toEqual<JobToken>({
@@ -47,7 +59,7 @@ describe('storeJobToken', () => {
       subject: 'kc-1',
       refreshToken: offline,
     });
-    expect(store.ttls.get('bu:u1:token')).toBe(config.JOB_TOKEN_TTL_SECONDS);
+    expect(store.ttls.get('bu:u1:token')).toBe(config.BULK_UPLOAD_REDIS_TTL_SECONDS);
   });
 
   it('uses the first value of a repeated header', async () => {
@@ -70,6 +82,16 @@ describe('storeJobToken', () => {
     expect(r.log.warn).toHaveBeenCalledWith(expect.objectContaining({ reason }));
   });
 
+  it('deletes a token stored by an earlier start when this one has none', async () => {
+    await store.put(
+      'k',
+      { clientId: 'aggregator-portal', subject: 'kc-9', refreshToken: 'old' },
+      60,
+    );
+    await storeJobToken(req(), 'k', coordinator);
+    expect(store.tokens.has('k')).toBe(false);
+  });
+
   it('reports store_failed when the store fails', async () => {
     vi.spyOn(store, 'put').mockResolvedValueOnce(
       err(new UpstreamError('down', { code: 'JOB_TOKEN_STORE_UNAVAILABLE' })),
@@ -88,6 +110,32 @@ describe('storeJobToken', () => {
       stored: false,
       reason: 'disabled',
     });
+  });
+});
+
+describe('jobTokenRequired', () => {
+  afterEach(() => {
+    config.JOB_TOKEN_REQUIRED = false;
+  });
+
+  it('never refuses while JOB_TOKEN_REQUIRED is off', () => {
+    expect(jobTokenRequired({ ok: false, reason: 'missing' })).toBe(false);
+  });
+
+  it('refuses a start without a usable token once required', () => {
+    config.JOB_TOKEN_REQUIRED = true;
+    expect(jobTokenRequired({ ok: false, reason: 'missing' })).toBe(true);
+    expect(
+      jobTokenRequired({
+        ok: true,
+        token: { clientId: 'aggregator-portal', subject: 'kc-1', refreshToken: offline },
+      }),
+    ).toBe(false);
+  });
+
+  it('lets an owner acting as its coordinator through on the service token', () => {
+    config.JOB_TOKEN_REQUIRED = true;
+    expect(jobTokenRequired({ ok: false, reason: 'acting' })).toBe(false);
   });
 });
 

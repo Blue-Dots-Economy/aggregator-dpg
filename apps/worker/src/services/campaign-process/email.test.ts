@@ -576,7 +576,7 @@ describe('runEmailForJob', () => {
     expect(h.emails).toHaveLength(0);
   });
 
-  it('throws when a contact projection returns no contact block (#521 guard)', async () => {
+  it('throws when a contact projection returns no contact block', async () => {
     const theJob = job();
     const h = jobHarness(theJob, {
       // A row with NO contact block at all — what an older Signals returns.
@@ -597,7 +597,7 @@ describe('runEmailForJob', () => {
           skipped: [],
         }),
     });
-    await expect(runEmailForJob(theJob, h.deps)).rejects.toThrow(/#521/);
+    await expect(runEmailForJob(theJob, h.deps)).rejects.toThrow(/did not reveal contact/);
     expect(h.emails).toHaveLength(0);
   });
 

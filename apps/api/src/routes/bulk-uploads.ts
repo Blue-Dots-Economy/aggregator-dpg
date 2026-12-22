@@ -23,7 +23,7 @@ import { z } from 'zod';
 import { and, eq, inArray } from 'drizzle-orm';
 import { getBulkUploadsStore, type BulkUpload } from '../services/bulk-uploads-store/index.js';
 import { bulkTokenKey } from '@aggregator-dpg/queue/job-token';
-import { storeJobToken } from '../services/job-tokens/index.js';
+import { checkJobToken, jobTokenRequired, saveJobToken } from '../services/job-tokens/index.js';
 import { enqueueBulkFileProcess } from '../services/bulk-queue/index.js';
 import { buildKey, getObjectStorage, type ObjectRef } from '@aggregator-dpg/object-storage';
 import { httpError } from '../errors/http-error.js';
@@ -518,12 +518,18 @@ export function registerBulkUploadsRoutes(base: FastifyInstance): void {
 
       // Record the consents before the state change. Fails closed: no upload
       // is processed without them.
-      await recordStartConsents(auth.userId, uploadId, verificationConfirmed, log);
       // The worker calls Signals as this coordinator when the token is stored.
-      await storeJobToken(req, bulkTokenKey(uploadId), {
-        subject: auth.subject,
-        acting: auth.acting === true,
-      });
+      // Checked before any state change; stored only after it.
+      const jobToken = checkJobToken(req, { subject: auth.subject, acting: auth.acting === true });
+      if (jobTokenRequired(jobToken)) {
+        log.warn({
+          status: 'failure',
+          reason: 'job_token_refused',
+          job_token: jobToken.ok ? 'usable' : jobToken.reason,
+        });
+        throw httpError('JOB_TOKEN_REQUIRED');
+      }
+      await recordStartConsents(auth.userId, uploadId, verificationConfirmed, log);
 
       // Re-uploading the same file is allowed, so a failure here is never a duplicate.
       const marked = await store.markUploaded(
@@ -534,6 +540,10 @@ export function registerBulkUploadsRoutes(base: FastifyInstance): void {
       );
       if (!marked.ok) {
         throw httpError('DB_UNAVAILABLE', { cause: new Error(marked.error.message) });
+      }
+      const saved = await saveJobToken(log, bulkTokenKey(uploadId), jobToken);
+      if (!saved.stored && saved.reason === 'store_failed' && config.JOB_TOKEN_REQUIRED) {
+        throw httpError('JOB_TOKEN_STORE_UNAVAILABLE');
       }
 
       // The org attests consent under the versions current now; every row sends them.

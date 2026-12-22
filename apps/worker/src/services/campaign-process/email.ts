@@ -236,7 +236,7 @@ async function settleTransientFailures(
  * @param content - The validated message, whose placeholders drive the projection.
  * @param openItemIds - The job's still-open item ids, decided by the caller.
  * @returns The resolved profile rows (owned items only).
- * @throws {Error} On a decrypt failure, or when the response has no contact block.
+ * @throws {Error} On a profile read failure, or when the response has no contact block.
  */
 async function decryptEmailItems(
   job: ProcessingJob,
@@ -272,7 +272,7 @@ async function decryptEmailItems(
 
     if (profiles.length > 0 && !profiles.some((p) => p.contact !== undefined)) {
       throw new Error(
-        'campaign email decrypt returned no contact block — Signals participant/decrypt predates #521',
+        'campaign email profile read returned no contact block — Signals GET /items did not reveal contact (reveal=contact needs profiles.view_pii)',
       );
     }
 

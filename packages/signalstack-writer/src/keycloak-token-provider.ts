@@ -207,6 +207,12 @@ export interface KeycloakRefreshTokenProviderConfig {
   fetchImpl?: typeof fetch;
   /** Per-attempt request timeout in ms. Default 10s. */
   timeoutMs?: number;
+  /**
+   * Called with the new refresh token when Keycloak rotates it (realm
+   * `revokeRefreshToken` on), so the owner can store it for other processes.
+   * Awaited; a failure is the callee's to log.
+   */
+  onRotate?: (refreshToken: string) => Promise<void>;
 }
 
 /**
@@ -234,7 +240,10 @@ export class KeycloakRefreshTokenProvider extends SignalStackTokenProviderBase {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
   private refreshToken: string;
+  private readonly onRotate: ((refreshToken: string) => Promise<void>) | undefined;
   private cached: CachedToken | null = null;
+  /** Set once Keycloak refuses the refresh token; a refused token never works again. */
+  private refusal: BaseError | null = null;
   /** The running refresh, shared by concurrent callers. Cleared when it settles. */
   private inFlight: Promise<Result<string, BaseError>> | null = null;
 
@@ -249,11 +258,13 @@ export class KeycloakRefreshTokenProvider extends SignalStackTokenProviderBase {
     this.clientId = config.clientId;
     this.clientSecret = config.clientSecret;
     this.refreshToken = config.refreshToken;
+    this.onRotate = config.onRotate;
     this.fetchImpl = config.fetchImpl ?? fetch;
     this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
 
   override async getToken(): Promise<Result<string, BaseError>> {
+    if (this.refusal) return err(this.refusal);
     if (this.cached && Date.now() < this.cached.expiresAt - REFRESH_LEAD_MS) {
       return ok(this.cached.accessToken);
     }
@@ -286,15 +297,18 @@ export class KeycloakRefreshTokenProvider extends SignalStackTokenProviderBase {
     );
     if (!granted.success) {
       if (granted.error.code !== USER_TOKEN_REFUSED) return granted;
-      return err(
-        new UpstreamError(
-          'the coordinator who started this job can no longer act in Signals: ' +
-            'their offline access was revoked or has expired',
-          { code: USER_TOKEN_REFUSED, cause: granted.error },
-        ),
+      this.refusal = new UpstreamError(
+        'the coordinator who started this job can no longer act in Signals: ' +
+          'their offline access was revoked or has expired',
+        { code: USER_TOKEN_REFUSED, cause: granted.error },
       );
+      return err(this.refusal);
     }
-    if (granted.value.refresh_token) this.refreshToken = granted.value.refresh_token;
+    const rotated = granted.value.refresh_token;
+    if (rotated && rotated !== this.refreshToken) {
+      this.refreshToken = rotated;
+      if (this.onRotate) await this.onRotate(rotated);
+    }
     this.cached = {
       accessToken: granted.value.access_token,
       expiresAt: Date.now() + granted.value.expires_in * 1000,

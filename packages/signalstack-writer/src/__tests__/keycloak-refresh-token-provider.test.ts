@@ -109,6 +109,44 @@ describe('KeycloakRefreshTokenProvider', () => {
     }
   });
 
+  it('remembers a refusal: later calls fail without asking Keycloak again', async () => {
+    fetchMock.mockResolvedValueOnce(refused(400, '{"error":"invalid_grant"}'));
+    await provider.getToken();
+    provider.invalidate();
+    const again = await provider.getToken();
+    expect(again.success).toBe(false);
+    if (!again.success) expect(again.error.code).toBe(USER_TOKEN_REFUSED);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a rotated refresh token to onRotate', async () => {
+    const onRotate = vi.fn().mockResolvedValue(undefined);
+    const rotating = new KeycloakRefreshTokenProvider({
+      ...base,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      onRotate,
+    });
+    fetchMock.mockResolvedValueOnce(
+      grant({ access_token: 'a1', expires_in: 300, refresh_token: 'offline-2' }),
+    );
+    await rotating.getToken();
+    expect(onRotate).toHaveBeenCalledWith('offline-2');
+  });
+
+  it('does not call onRotate when Keycloak returns the same refresh token', async () => {
+    const onRotate = vi.fn().mockResolvedValue(undefined);
+    const same = new KeycloakRefreshTokenProvider({
+      ...base,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      onRotate,
+    });
+    fetchMock.mockResolvedValueOnce(
+      grant({ access_token: 'a1', expires_in: 300, refresh_token: 'offline-1' }),
+    );
+    await same.getToken();
+    expect(onRotate).not.toHaveBeenCalled();
+  });
+
   it('answers IDENTITY_PROVIDER_UNAVAILABLE on a 5xx', async () => {
     fetchMock.mockResolvedValueOnce(refused(503, 'down'));
     const r = await provider.getToken();

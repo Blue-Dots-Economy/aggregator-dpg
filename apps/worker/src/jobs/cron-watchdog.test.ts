@@ -182,10 +182,8 @@ describe('runWatchdog — normal execution', () => {
     const res = await runWatchdog();
     expect(res.campaignStalled).toBe(2);
     expect(updateSets[2]).toMatchObject({ status: 'failed', errorReason: 'stalled' });
-    // Only the stalled jobs' coordinator tokens are removed from Redis.
-    expect(del).toHaveBeenCalledTimes(1);
-    expect(del.mock.calls[0]!.every((k: string) => /^cj:.+:token$/.test(k))).toBe(true);
-    expect(del.mock.calls[0]).toHaveLength(2);
+    // Campaign jobs don't own bulk Redis keys, so Redis is untouched.
+    expect(del).not.toHaveBeenCalled();
   });
 
   it('does not touch Redis when there are no newly-terminal uploads', async () => {
