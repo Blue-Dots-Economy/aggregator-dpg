@@ -16,9 +16,8 @@
  * each other's mirror image: `requireCampaignAuth` explicitly rejects the
  * system username, and `requireCampaignSystemAuth` requires it exactly.
  *
- * `requireCampaignCaller` (#1269) also admits the network admin: a
- * campaign-manager login with no `aggregator_id` that holds the
- * `network_admin` realm role. Their campaigns reach the whole network.
+ * `requireCampaignCaller` (#1269) also admits the network admin
+ * (role `network_admin`, no `aggregator_id`).
  *
  * @module @aggregator-dpg/api
  */
@@ -89,13 +88,8 @@ export function requireOrgId(auth: AuthContext): string {
 }
 
 /**
- * Who is calling a campaign route.
- *
- * `aggregator`: a coordinator, scoped to their own organisation's participants.
- * `network`: a network admin, acting as the network's Signals org so the
- * campaign reaches every participant; jobs are filed under the configured
- * network aggregator record. Every network admin shares that org, so they
- * see each other's jobs.
+ * Who is calling a campaign route: a coordinator (own org) or a network admin
+ * (network org; all network admins share one job list).
  */
 export interface CampaignCaller {
   scope: 'aggregator' | 'network';
@@ -112,15 +106,10 @@ export interface CampaignCaller {
 }
 
 /**
- * Authenticates a campaign request from a coordinator or the network admin.
- *
- * A token with an `aggregator_id` takes the coordinator path, unchanged from
- * {@link requireCampaignAuth}. A campaign-manager token without one is
- * accepted only as the network admin.
+ * Authenticates a coordinator (token has `aggregator_id`) or the network admin.
  *
  * @param req - The inbound request carrying the Bearer token.
- * @param opts.releasesPersonalData - True for a route that hands personal data
- *   to the caller (export). The network admin is refused there, as on develop.
+ * @param opts.releasesPersonalData - True for export; the network admin is refused there.
  * @returns The caller.
  * @throws `UNAUTHORIZED`/`FORBIDDEN` when the caller is not allowed, and
  *   `CAMPAIGN_NOT_CONFIGURED` when network campaigns are not set up.

@@ -233,9 +233,7 @@ export async function markItem(
  * item is already in a terminal status (the same retry guard as
  * {@link markItem}).
  *
- * `sent` is terminal and outside the duplicate-active guard (which covers
- * `pending`/`resolved`/`submitted`), so the person can be called again in a
- * later campaign (#1269, ported from #1226).
+ * `sent` is outside the duplicate-active guard, so the person can be called again later (#1226).
  *
  * @param jobId - The job the item belongs to.
  * @param itemId - The item that was submitted.

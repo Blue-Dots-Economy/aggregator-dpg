@@ -1,16 +1,7 @@
 /**
- * Network-admin logins for network-wide campaigns (#1269).
- *
- * On this release there is no account or organisation table to mark a network
- * admin. So at boot the API makes sure every address in
- * `CAMPAIGN_NETWORK_ADMIN_EMAILS` has a Keycloak user holding the
- * `network_admin` realm role, which is what `requireCampaignCaller` checks.
- * Each admin then signs in to Campaign Manager with OTP like any portal user.
- *
- * Runs only when network campaigns are configured
- * (`CAMPAIGN_NETWORK_AGGREGATOR_ID`). Idempotent; logs outcomes by Keycloak
- * user id, never the address. Keycloak failures are logged, not thrown, and
- * retried on the next boot.
+ * Boot step for #1269: gives every `CAMPAIGN_NETWORK_ADMIN_EMAILS` address a
+ * Keycloak user with the `network_admin` realm role (this release has no RBAC).
+ * Idempotent; logs user ids, never addresses; failures are retried next boot.
  *
  * @module @aggregator-dpg/api
  */
@@ -27,11 +18,7 @@ export type NetworkAdminSetupOutcome = 'created' | 'reused' | 'skipped' | 'faile
 
 const OPERATION = 'networkAdmin.ensureUser';
 
-/**
- * Name given to a created admin. The realm's user profile requires first and
- * last name, so a user created without them gets an "update profile" form on
- * first login.
- */
+/** The realm requires a name; without one Keycloak asks for it on first login. */
 const NETWORK_ADMIN_FIRST_NAME = 'Network';
 const NETWORK_ADMIN_LAST_NAME = 'Admin';
 

@@ -79,18 +79,14 @@ const START_OPTION_KEYS = [
   'selected_statuses',
 ] as const;
 
-/**
- * Contact statuses Raya calls when the request names none. Raya's start call
- * refuses a request without `selected_statuses`; `Pending` means "not called yet".
- */
+/** Raya's start call requires `selected_statuses`; `Pending` = not called yet. */
 const DEFAULT_SELECTED_STATUSES = ['Pending'];
 
 /**
- * Returns the Raya start options present in the voice content, with
- * `selected_statuses` defaulting to {@link DEFAULT_SELECTED_STATUSES}.
+ * Returns the Raya start options present in the voice content.
  *
  * @param content - The parsed voice job content.
- * @returns Record with only the supplied passthrough keys, plus `selected_statuses`.
+ * @returns The supplied passthrough keys; `selected_statuses` defaults to `Pending`.
  */
 function voiceStartOptions(content: VoiceJobContent): Record<string, unknown> {
   const out: Record<string, unknown> = {};

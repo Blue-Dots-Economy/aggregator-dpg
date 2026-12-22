@@ -105,9 +105,7 @@ export async function registerCampaignJobRoutes(
       },
     },
     async (req) => {
-      // Reading job status releases no personal data, so the network admin
-      // may poll and list jobs on every channel. All network admins act as
-      // the same org, so each sees every network admin's jobs.
+      // No personal data here, so network admins may read too (they share one job list).
       const { signalstackOrgId: orgId } = await requireCampaignCaller(req, {
         releasesPersonalData: false,
       });
@@ -168,9 +166,7 @@ export async function registerCampaignJobRoutes(
       },
     },
     async (req) => {
-      // Reading job status releases no personal data, so the network admin
-      // may poll and list jobs on every channel. All network admins act as
-      // the same org, so each sees every network admin's jobs.
+      // No personal data here, so network admins may read too (they share one job list).
       const { signalstackOrgId: orgId } = await requireCampaignCaller(req, {
         releasesPersonalData: false,
       });
