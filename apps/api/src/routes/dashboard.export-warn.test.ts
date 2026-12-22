@@ -137,6 +137,7 @@ describe('POST /v1/dashboard/export/profiles unowned-id warning', () => {
       privacy_accepted: true,
       channel: 'link',
       source_id: 'link-1',
+      idempotencyKey: `seed:${phone}`,
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',

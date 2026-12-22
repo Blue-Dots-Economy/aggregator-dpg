@@ -247,7 +247,7 @@ export class SignalStackWriterFake extends InMemorySignalStackWriter {
  *   - `name: 'Default User'`
  *   - `email: 'user@example.com'`
  *   - `terms_accepted: true`, `privacy_accepted: true`
- *   - `channel: 'link'`, `source_id: 'link-1'`
+ *   - `channel: 'link'`, `source_id: 'link-1'`, `idempotencyKey: 'link-1:submission-1'`
  *   - `network: 'blue_dot'`, `domain: 'seeker'`, `item_type: 'profile_1.0'`
  *   - `profile: {}`
  *
@@ -265,6 +265,7 @@ export function buildOnboardInput(
     privacy_accepted: true,
     channel: 'link',
     source_id: 'link-1',
+    idempotencyKey: 'link-1:submission-1',
     network: 'blue_dot',
     domain: 'seeker',
     item_type: 'profile_1.0',

@@ -31,7 +31,6 @@ describe('SignalStackWriterFake.probeUser', () => {
     expect(res.success).toBe(true);
     if (res.success) {
       expect(res.value.user_exists).toBe(false);
-      expect(res.value.owned_elsewhere).toBe(false);
       expect(res.value.lifecycle_summary).toBeNull();
     }
   });
@@ -52,26 +51,8 @@ describe('SignalStackWriterFake.probeUser', () => {
     expect(res.success).toBe(true);
     if (res.success) {
       expect(res.value.user_exists).toBe(true);
-      expect(res.value.owned_elsewhere).toBe(false);
       expect(res.value.lifecycle_summary?.primary_item.lifecycle_status).toBe('draft');
       expect(res.value.lifecycle_summary?.primary_item.item_id).toBe('item-1');
-    }
-  });
-
-  it('reports owned_elsewhere with no lifecycle leak', async () => {
-    const fake = new SignalStackWriterFake();
-    fake.seedForeignUser({ email: 'shared@x.com' });
-    const res = await fake.probeUser({
-      actingOrgId: 'org-1',
-      email: 'shared@x.com',
-      network: 'blue_dot',
-      domain: 'seeker',
-    });
-    expect(res.success).toBe(true);
-    if (res.success) {
-      expect(res.value.user_exists).toBe(true);
-      expect(res.value.owned_elsewhere).toBe(true);
-      expect(res.value.lifecycle_summary).toBeNull();
     }
   });
 

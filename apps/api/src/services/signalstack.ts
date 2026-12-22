@@ -8,13 +8,17 @@
  * Tests inject a fake via `_setSignalStackWriter`.
  */
 
+import type { FastifyRequest } from 'fastify';
 import type { SignalStackWriterBase } from '@aggregator-dpg/signalstack-writer/interface';
 import { HttpSignalStackWriter } from '@aggregator-dpg/signalstack-writer/http';
 import { KeycloakClientCredentialsTokenProvider } from '@aggregator-dpg/signalstack-writer/keycloak-token-provider';
+import { StaticBearerTokenProvider } from '@aggregator-dpg/signalstack-writer/static-token-provider';
 import { config } from '../config.js';
 import { logger } from '../logger.js';
 
 let writer: SignalStackWriterBase | null | undefined;
+/** True when a test injected the writer; {@link getRequestSignalStackWriter} then returns it as is. */
+let injected = false;
 
 export function getSignalStackWriter(): SignalStackWriterBase | null {
   if (writer !== undefined) return writer;
@@ -85,7 +89,33 @@ export function getSignalStackWriter(): SignalStackWriterBase | null {
   return writer;
 }
 
-/** Test helper; injects a fake, or null to disable. */
+/**
+ * The Signals writer for one signed-in request: it sends the request's own
+ * bearer token, so Signals checks that user's access.
+ *
+ * Returns the service writer when `SIGNALSTACK_FORWARD_USER_TOKEN` is off, and
+ * `null` when Signals is not configured. A request without a bearer token gets
+ * a writer whose calls fail with `SIGNALSTACK_TOKEN_MISSING`; it never falls
+ * back to the service credential.
+ *
+ * @param req - The authenticated request being served.
+ */
+export function getRequestSignalStackWriter(req: FastifyRequest): SignalStackWriterBase | null {
+  const service = getSignalStackWriter();
+  if (!service || injected || !config.SIGNALSTACK_FORWARD_USER_TOKEN) return service;
+  const baseUrl = config.SIGNALSTACK_BASE_URL;
+  if (!baseUrl) return null;
+  const header = req.headers.authorization ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
+  return new HttpSignalStackWriter({
+    baseUrl,
+    tokenProvider: new StaticBearerTokenProvider(token),
+    timeoutMs: config.SIGNALSTACK_TIMEOUT_MS,
+  });
+}
+
+/** Test helper; injects a fake, or null to disable. {@link getRequestSignalStackWriter} returns it too. */
 export function _setSignalStackWriter(w: SignalStackWriterBase | null): void {
   writer = w;
+  injected = w !== null;
 }

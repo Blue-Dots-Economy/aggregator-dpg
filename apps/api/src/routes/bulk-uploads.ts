@@ -34,6 +34,7 @@ import { getSchemaLoader } from '../services/schema-loader/index.js';
 import { buildCsvTemplate } from '../services/csv-template/index.js';
 import { buildXlsxTemplate } from '../services/xlsx-template/index.js';
 import { getNetworkConfig } from '../services/network-config.js';
+import { consentVersionsFor } from '../services/consent-versions.js';
 import { loadConsentConfig } from '@aggregator-dpg/config-loader/fs';
 import { getConsentLedger } from '../services/consent-ledger/index.js';
 import { resolveActiveNetwork } from '@aggregator-dpg/network-config/paths';
@@ -535,6 +536,8 @@ export function registerBulkUploadsRoutes(base: FastifyInstance): void {
         throw httpError('DB_UNAVAILABLE', { cause: new Error(marked.error.message) });
       }
 
+      // The org attests consent under the versions current now; every row sends them.
+      const consentVersions = consentVersionsFor(await getNetworkConfig());
       try {
         await enqueueBulkFileProcess({
           uploadId: marked.value.id,
@@ -543,6 +546,7 @@ export function registerBulkUploadsRoutes(base: FastifyInstance): void {
           participantType: marked.value.participantType,
           schemaId: marked.value.schemaId,
           schemaVersion: marked.value.schemaVersion,
+          consentVersions,
         });
       } catch (err) {
         // The row stays 'uploaded'; the stuck-job watchdog picks it up.

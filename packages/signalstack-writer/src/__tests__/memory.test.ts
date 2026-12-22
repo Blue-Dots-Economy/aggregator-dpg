@@ -36,6 +36,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
       privacy_accepted: true,
       channel: 'link',
       source_id: 'link-1',
+      idempotencyKey: 'link-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -58,6 +59,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
       privacy_accepted: true,
       channel: 'link',
       source_id: 'link-1',
+      idempotencyKey: 'link-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -72,6 +74,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
       privacy_accepted: true,
       channel: 'link',
       source_id: 'link-2',
+      idempotencyKey: 'link-2:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -80,9 +83,10 @@ describe('InMemorySignalStackWriter.onboard', () => {
 
     expect(second.success).toBe(true);
     if (!second.success) return;
-    // Same user id, new profile id
+    // Same user and the profile it already holds; a link submission is not written again.
     expect(second.value.user_id).toBe('mem-user-1');
-    expect(second.value.profile_item_id).toBe('mem-item-2');
+    expect(second.value.profile_item_id).toBe('mem-item-1');
+    expect(second.value.already_registered).toBe(true);
   });
 
   it('returns SIGNALSTACK_INPUT_INVALID when actingOrgId is missing', async () => {
@@ -94,6 +98,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
       privacy_accepted: true,
       channel: 'bulk',
       source_id: 'upload-1',
+      idempotencyKey: 'upload-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -113,6 +118,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
       privacy_accepted: true,
       channel: 'bulk',
       source_id: 'upload-1',
+      idempotencyKey: 'upload-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -133,6 +139,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
       privacy_accepted: true,
       channel: 'link',
       source_id: 'link-1',
+      idempotencyKey: 'link-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -147,6 +154,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
       privacy_accepted: true,
       channel: 'link',
       source_id: 'link-2',
+      idempotencyKey: 'link-2:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -163,6 +171,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
       privacy_accepted: true,
       channel: 'link',
       source_id: 'link-3',
+      idempotencyKey: 'link-3:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -181,6 +190,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
       email: 'asha@example.com',
       channel: 'link',
       source_id: 'link-1',
+      idempotencyKey: 'link-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -199,6 +209,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
       email: 'asha@example.com',
       channel: '' as unknown as 'link',
       source_id: 'link-1',
+      idempotencyKey: 'link-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -217,6 +228,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
       email: 'young@example.com',
       channel: 'link',
       source_id: 'link-1',
+      idempotencyKey: 'link-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -239,6 +251,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
       privacy_accepted: true,
       channel: 'bulk',
       source_id: 'upload-1',
+      idempotencyKey: 'upload-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -255,6 +268,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
       email: 'asha@example.com',
       channel: 'bulk',
       source_id: 'upload-1',
+      idempotencyKey: 'upload-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -373,7 +387,6 @@ describe('InMemorySignalStackWriter.probeUser', () => {
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.value.user_exists).toBe(true);
-    expect(result.value.owned_elsewhere).toBe(false);
     expect(result.value.lifecycle_summary).toBeNull();
   });
 });
@@ -595,6 +608,7 @@ describe('InMemorySignalStackWriter.fetchDecryptedProfiles', () => {
       privacy_accepted: true,
       channel: 'link',
       source_id: 'link-1',
+      idempotencyKey: 'link-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -626,6 +640,7 @@ describe('InMemorySignalStackWriter.fetchDecryptedProfiles', () => {
       privacy_accepted: true,
       channel: 'link',
       source_id: 'link-1',
+      idempotencyKey: 'link-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',

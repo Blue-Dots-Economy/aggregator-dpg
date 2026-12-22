@@ -77,23 +77,6 @@ describe('GET /public/v1/aggregators/:orgSlug/lookup', () => {
     });
   });
 
-  it('returns owned_elsewhere=true with null lifecycle for a foreign user', async () => {
-    signalstack.seedForeignUser({ email: 'shared@x.com' });
-    const r = await app.inject({
-      method: 'GET',
-      url: '/public/v1/aggregators/acme/lookup?email=shared@x.com&network=blue_dot&domain=seeker',
-    });
-    expect(r.statusCode).toBe(200);
-    const body = r.json() as {
-      user_exists: boolean;
-      owned_elsewhere: boolean;
-      lifecycle_summary: unknown;
-    };
-    expect(body.user_exists).toBe(true);
-    expect(body.owned_elsewhere).toBe(true);
-    expect(body.lifecycle_summary).toBeNull();
-  });
-
   it('returns lifecycle_summary for an own user with a draft item', async () => {
     signalstack.seedOwnUser({
       actingOrgId: ORG_ID,

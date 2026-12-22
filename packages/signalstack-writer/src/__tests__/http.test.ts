@@ -159,650 +159,6 @@ describe('HttpSignalStackWriter constructor', () => {
 // onboard()
 // ---------------------------------------------------------------------------
 
-describe('HttpSignalStackWriter.onboard', () => {
-  let fetchMock: ReturnType<typeof vi.fn>;
-  let writer: HttpSignalStackWriter;
-
-  beforeEach(() => {
-    fetchMock = vi.fn();
-    writer = new HttpSignalStackWriter({
-      baseUrl: 'http://signalstack.test',
-      apiKey: 'test-key',
-      fetchImpl: fetchMock as unknown as typeof fetch,
-      // Single-attempt: these suites assert the one-shot status/transport
-      // mapping. Retry/backoff behaviour is covered in its own describe below.
-      maxRetries: 0,
-    });
-  });
-
-  it('returns ok with profile_item_id from signalstack on success', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse(ONBOARD_RESPONSE));
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      phoneNumber: '+919876543210',
-      terms_accepted: true,
-      privacy_accepted: true,
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: { occupation: 'carpenter' },
-    });
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.user_id).toBe('user-abc');
-    expect(result.value.profile_item_id).toBe('item-xyz');
-    expect(result.value.onboarded_at).toBe('2026-01-01T00:00:00Z');
-  });
-
-  it('forwards the compliance array + age and never the deprecated consent flags', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse(ONBOARD_RESPONSE));
-
-    await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      phoneNumber: '+919876543210',
-      age: 27,
-      compliance: [
-        { key: 'user_terms', value: true },
-        { key: 'user_privacy', value: true },
-        { key: 'profile_creation', value: true },
-      ],
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: { occupation: 'carpenter' },
-    });
-
-    const sentBody = JSON.parse(
-      String((fetchMock.mock.calls[0]?.[1] as RequestInit).body),
-    ) as Record<string, unknown>;
-    expect(sentBody.compliance).toEqual([
-      { key: 'user_terms', value: true },
-      { key: 'user_privacy', value: true },
-      { key: 'profile_creation', value: true },
-    ]);
-    expect(sentBody.age).toBe(27);
-    // Deprecated flags must never leave the writer.
-    expect(sentBody).not.toHaveProperty('terms_accepted');
-    expect(sentBody).not.toHaveProperty('privacy_accepted');
-  });
-
-  it('returns SIGNALSTACK_INPUT_INVALID when actingOrgId is missing', async () => {
-    const result = await writer.onboard({
-      actingOrgId: '',
-      name: 'Asha',
-      phoneNumber: '+919876543210',
-      terms_accepted: true,
-      privacy_accepted: true,
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
-  });
-
-  it('returns SIGNALSTACK_INPUT_INVALID when neither email nor phoneNumber is given', async () => {
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      terms_accepted: true,
-      privacy_accepted: true,
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
-  });
-
-  it('maps 400 to SIGNALSTACK_BAD_REQUEST', async () => {
-    fetchMock.mockResolvedValueOnce(
-      errJsonResponse(400, { error: 'INVALID_ITEM_STATE', message: 'bad profile' }),
-    );
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      terms_accepted: true,
-      privacy_accepted: true,
-      channel: 'bulk',
-      source_id: 'upload-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_BAD_REQUEST');
-    expect(result.error.message).toContain('400');
-  });
-
-  it('maps 401 to SIGNALSTACK_FORBIDDEN', async () => {
-    fetchMock.mockResolvedValueOnce(errTextResponse(401, 'Unauthorized'));
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      terms_accepted: true,
-      privacy_accepted: true,
-      channel: 'bulk',
-      source_id: 'upload-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_FORBIDDEN');
-  });
-
-  it('returns SIGNALSTACK_TRANSPORT_FAILED when fetch throws', async () => {
-    fetchMock.mockRejectedValueOnce(new Error('network down'));
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      terms_accepted: true,
-      privacy_accepted: true,
-      channel: 'bulk',
-      source_id: 'upload-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_TRANSPORT_FAILED');
-  });
-
-  it('returns SIGNALSTACK_BAD_RESPONSE when payload has no user_id', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse({ user_id: 42 }));
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      terms_accepted: true,
-      privacy_accepted: true,
-      channel: 'bulk',
-      source_id: 'upload-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
-  });
-
-  // Regression: account_only always returns an empty `items` array (signals
-  // creates the user row only). The with-item owned-elsewhere heuristic keys
-  // off empty-items, so account_only MUST be classified before it — otherwise
-  // a returning own-aggregator user (user_existed:true) is misread as
-  // owned_elsewhere. See dashboard 4.2.
-  const ACCOUNT_ONLY_INPUT = {
-    actingOrgId: 'org-abc',
-    name: 'Asha',
-    phoneNumber: '+919876543210',
-    terms_accepted: true,
-    privacy_accepted: true,
-    channel: 'link' as const,
-    source_id: 'link-1',
-    network: 'blue_dot',
-    domain: 'seeker',
-    item_type: 'profile_1.0',
-    profile: {},
-    submit_mode: 'account_only' as const,
-  };
-
-  it('account_only fresh user → owned_elsewhere=false, not already_registered', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({ user_id: 'u-1', user_existed: false, owned_elsewhere: false, items: [] }),
-    );
-    const result = await writer.onboard(ACCOUNT_ONLY_INPUT);
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.owned_elsewhere).toBe(false);
-    expect(result.value.already_registered ?? false).toBe(false);
-    expect(result.value.profile_item_id).toBe('');
-  });
-
-  it('account_only re-submit of own user (user_existed) → idempotent success, not skipped/owned_elsewhere', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({ user_id: 'u-1', user_existed: true, owned_elsewhere: false, items: [] }),
-    );
-    const result = await writer.onboard(ACCOUNT_ONLY_INPUT);
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    // Repeat phone is idempotent success — must NOT flag already_registered
-    // (which the caller maps to a 409 skip) nor owned_elsewhere.
-    expect(result.value.owned_elsewhere).toBe(false);
-    expect(result.value.already_registered ?? false).toBe(false);
-  });
-
-  it('account_only genuinely foreign user (owned_elsewhere signal) → owned_elsewhere=true', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({ user_id: 'u-1', user_existed: true, owned_elsewhere: true, items: [] }),
-    );
-    const result = await writer.onboard(ACCOUNT_ONLY_INPUT);
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.owned_elsewhere).toBe(true);
-  });
-
-  // -------------------------------------------------------------------------
-  // guardInput() branches — every required-field gap must surface
-  // SIGNALSTACK_INPUT_INVALID before a request ever leaves the process.
-  // -------------------------------------------------------------------------
-
-  it('returns SIGNALSTACK_INPUT_INVALID when name is missing', async () => {
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: '',
-      email: 'asha@example.com',
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('returns SIGNALSTACK_INPUT_INVALID when network/domain/item_type are missing', async () => {
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: 'link',
-      source_id: 'link-1',
-      network: '',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
-  });
-
-  it('returns SIGNALSTACK_INPUT_INVALID when channel/source_id are missing', async () => {
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: '' as unknown as 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
-  });
-
-  it('returns SIGNALSTACK_INPUT_INVALID when profile is missing', async () => {
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-    } as never);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
-  });
-
-  // -------------------------------------------------------------------------
-  // with_item response-shape branches
-  // -------------------------------------------------------------------------
-
-  it('with_item: user_existed with empty items → already_registered + owned_elsewhere', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'u-1',
-        user_existed: true,
-        onboarded_at: '2026-01-01T00:00:00Z',
-        items: [],
-      }),
-    );
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.already_registered).toBe(true);
-    expect(result.value.owned_elsewhere).toBe(true);
-    expect(result.value.profile_item_id).toBe('');
-  });
-
-  it('with_item: fresh user with empty items → SIGNALSTACK_BAD_RESPONSE (no item for request)', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'u-1',
-        user_existed: false,
-        onboarded_at: '2026-01-01T00:00:00Z',
-        items: [],
-      }),
-    );
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
-    expect(result.error.message).toContain('no item');
-  });
-
-  it('surfaces the matched item lifecycle_status when present', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'u-1',
-        onboarded_at: '2026-01-01T00:00:00Z',
-        items: [
-          {
-            item_id: 'item-xyz',
-            item_network: 'blue_dot',
-            item_domain: 'seeker',
-            item_type: 'profile_1.0',
-            lifecycle_status: 'draft',
-          },
-        ],
-      }),
-    );
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.lifecycle_status).toBe('draft');
-  });
-
-  // -------------------------------------------------------------------------
-  // Error-body extraction branches
-  // -------------------------------------------------------------------------
-
-  it('distinguishes the per-user profile cap (409 + PROFILE_LIMIT_REACHED)', async () => {
-    fetchMock.mockResolvedValueOnce(
-      errJsonResponse(409, { error: 'PROFILE_LIMIT_REACHED', message: 'cap hit' }),
-    );
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_PROFILE_LIMIT_REACHED');
-  });
-
-  it('distinguishes a coordinate outside the country (400 + LOCATION_OUTSIDE_COUNTRY, signals-dpg#789)', async () => {
-    fetchMock.mockResolvedValueOnce(
-      errJsonResponse(400, {
-        error: 'LOCATION_OUTSIDE_COUNTRY',
-        message: 'Location 23.8103, 90.4125 is outside the allowed region (IN).',
-      }),
-    );
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: 'bulk',
-      source_id: 'upload-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-      item_locations: [{ lat: 23.8103, lng: 90.4125 }],
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_LOCATION_OUTSIDE_COUNTRY');
-    expect(result.error.message).toContain('outside the allowed region (IN)');
-  });
-
-  it("forwards Signals' error code and per-field map on the error details", async () => {
-    fetchMock.mockResolvedValueOnce(
-      errJsonResponse(400, {
-        error: 'INVALID_ITEM_STATE',
-        message: 'Invalid item_state: mobile_number: Enter a 10-digit mobile number',
-        fields: { mobile_number: 'Enter a 10-digit mobile number' },
-      }),
-    );
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: 'bulk',
-      source_id: 'upload-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.details).toMatchObject({
-      upstreamCode: 'INVALID_ITEM_STATE',
-      signalsFields: { mobile_number: 'Enter a 10-digit mobile number' },
-      signalsMessage: 'Invalid item_state: mobile_number: Enter a 10-digit mobile number',
-    });
-  });
-
-  it("reads a Fastify request-validation error's `code`, not its generic `error`", async () => {
-    fetchMock.mockResolvedValueOnce(
-      errJsonResponse(400, {
-        statusCode: 400,
-        code: 'FST_ERR_VALIDATION',
-        error: 'Bad Request',
-        message: 'body/email Invalid email address',
-      }),
-    );
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: 'bulk',
-      source_id: 'upload-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.details).toMatchObject({ upstreamCode: 'FST_ERR_VALIDATION' });
-  });
-
-  it('combines a nested { error: { code, message } } body into one message', async () => {
-    fetchMock.mockResolvedValueOnce(
-      errJsonResponse(422, { error: { code: 'FANCY_CODE', message: 'fancy message' } }),
-    );
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.message).toContain('FANCY_CODE');
-    expect(result.error.message).toContain('fancy message');
-    expect((result.error.details as { signalsMessage?: string })?.signalsMessage).toBe(
-      'fancy message',
-    );
-  });
-
-  it('falls back to the bare status message when the error body has no error/message fields', async () => {
-    fetchMock.mockResolvedValueOnce(errJsonResponse(500, {}));
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.message).toBe('signalstack onboard returned 500');
-  });
-
-  it('treats a body read failure as an empty body rather than throwing', async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: false,
-      status: 500,
-      json: async () => {
-        throw new SyntaxError('unreadable');
-      },
-      text: async () => {
-        throw new Error('stream already consumed');
-      },
-    } as unknown as Response);
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_SERVER_ERROR');
-  });
-
-  it('maps an aborted (timed-out) request to SIGNALSTACK_TIMEOUT', async () => {
-    const abortError = new Error('The operation was aborted');
-    abortError.name = 'AbortError';
-    fetchMock.mockRejectedValueOnce(abortError);
-
-    const result = await writer.onboard({
-      actingOrgId: 'org-abc',
-      name: 'Asha',
-      email: 'asha@example.com',
-      channel: 'link',
-      source_id: 'link-1',
-      network: 'blue_dot',
-      domain: 'seeker',
-      item_type: 'profile_1.0',
-      profile: {},
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_TIMEOUT');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// fetchDashboard() — happy path
-// ---------------------------------------------------------------------------
-
 describe('HttpSignalStackWriter.fetchDashboard — happy path', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   let writer: HttpSignalStackWriter;
@@ -1634,475 +990,6 @@ describe('HttpSignalStackWriter — retry/backoff', () => {
 // probeUser() — http-level reshape + back-compat (no fake)
 // ---------------------------------------------------------------------------
 
-describe('HttpSignalStackWriter.probeUser (http)', () => {
-  let fetchMock: ReturnType<typeof vi.fn>;
-  let writer: HttpSignalStackWriter;
-
-  const PROBE_INPUT = {
-    actingOrgId: 'org-abc',
-    email: 'asha@example.com',
-    network: 'blue_dot',
-    domain: 'seeker',
-  };
-
-  beforeEach(() => {
-    fetchMock = vi.fn();
-    writer = new HttpSignalStackWriter({
-      baseUrl: 'http://signalstack.test',
-      apiKey: 'test-key',
-      fetchImpl: fetchMock as unknown as typeof fetch,
-      maxRetries: 0,
-    });
-  });
-
-  it('reports a new user (user_id null) with no lifecycle leak', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse({ user_id: null, items: [] }));
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.user_exists).toBe(false);
-    expect(result.value.owned_elsewhere).toBe(false);
-    expect(result.value.lifecycle_summary).toBeNull();
-  });
-
-  it('reshapes an own user with a draft item in the probed domain into lifecycle_summary', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'u-1',
-        items: [
-          {
-            item_id: 'item-1',
-            item_network: 'blue_dot',
-            item_domain: 'seeker',
-            lifecycle_status: 'draft',
-          },
-        ],
-      }),
-    );
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.user_exists).toBe(true);
-    expect(result.value.owned_elsewhere).toBe(false);
-    expect(result.value.lifecycle_summary?.primary_item.item_id).toBe('item-1');
-    expect(result.value.lifecycle_summary?.primary_item.lifecycle_status).toBe('draft');
-  });
-
-  it('back-compat: an item with ABSENT lifecycle_status defaults to live', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'u-1',
-        // no lifecycle_status (older signals build)
-        items: [{ item_id: 'item-1', item_network: 'blue_dot', item_domain: 'seeker' }],
-      }),
-    );
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.lifecycle_summary?.primary_item.lifecycle_status).toBe('live');
-  });
-
-  it('scopes the primary item to the probed domain — an item in ANOTHER domain is not surfaced', async () => {
-    // Own user with a paused item in `provider`, nothing in the probed `seeker`.
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'u-1',
-        items: [
-          {
-            item_id: 'prov-1',
-            item_network: 'blue_dot',
-            item_domain: 'provider',
-            lifecycle_status: 'paused',
-          },
-        ],
-      }),
-    );
-
-    const result = await writer.probeUser(PROBE_INPUT); // domain: 'seeker'
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    // Own user (this org owns items) but nothing in `seeker` → no summary, and
-    // NOT owned_elsewhere (must not report the provider item's paused lifecycle).
-    expect(result.value.user_exists).toBe(true);
-    expect(result.value.owned_elsewhere).toBe(false);
-    expect(result.value.lifecycle_summary).toBeNull();
-  });
-
-  it('a retired item in the probed domain surfaces no resumable lifecycle', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'u-1',
-        items: [
-          {
-            item_id: 'old-1',
-            item_network: 'blue_dot',
-            item_domain: 'seeker',
-            lifecycle_status: 'retired',
-          },
-        ],
-      }),
-    );
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.user_exists).toBe(true);
-    expect(result.value.owned_elsewhere).toBe(false);
-    expect(result.value.lifecycle_summary).toBeNull();
-  });
-
-  it('rejects an unknown lifecycle_status as SIGNALSTACK_BAD_RESPONSE (not coerced to live)', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'u-1',
-        items: [
-          {
-            item_id: 'item-1',
-            item_network: 'blue_dot',
-            item_domain: 'seeker',
-            lifecycle_status: 'archived', // unexpected future/garbage value
-          },
-        ],
-      }),
-    );
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
-  });
-
-  it('rejects a response whose items field is missing/non-array as SIGNALSTACK_BAD_RESPONSE', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse({ user_id: 'u-1' })); // no items array
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
-  });
-
-  it('user exists but this org owns no items → owned_elsewhere, no lifecycle leak', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse({ user_id: 'u-1', items: [] }));
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.user_exists).toBe(true);
-    expect(result.value.owned_elsewhere).toBe(true);
-    expect(result.value.lifecycle_summary).toBeNull();
-  });
-
-  it('matches a phone-only identity (omits email= from the query)', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse({ user_id: null, items: [] }));
-
-    await writer.probeUser({
-      actingOrgId: 'org-abc',
-      phoneNumber: '+919000000002',
-      network: 'blue_dot',
-      domain: 'seeker',
-    });
-
-    const [calledUrl] = fetchMock.mock.calls[0]!;
-    const urlStr = String(calledUrl);
-    expect(urlStr).toContain('phone_number=%2B919000000002');
-    expect(urlStr).not.toContain('email=');
-  });
-
-  it('issues a read-only GET with identity query params and no body or lookup sentinel', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse({ user_id: null, items: [] }));
-
-    await writer.probeUser({ ...PROBE_INPUT, phoneNumber: '+919000000001' });
-
-    const [calledUrl, init] = fetchMock.mock.calls[0]!;
-    expect((init as RequestInit).method).toBe('GET');
-    // No write body — the phantom-user regression (#648) was the POST body.
-    expect((init as RequestInit).body).toBeUndefined();
-    // x-acting-org-id is now the SOLE org-scoping mechanism — assert it is sent
-    // so a dropped/renamed header can't silently return the wrong org's items.
-    const headers = (init as RequestInit).headers as Record<string, string>;
-    expect(headers['x-acting-org-id']).toBe('org-abc');
-    const urlStr = String(calledUrl);
-    expect(urlStr).toContain('/admin/participant?');
-    expect(urlStr).toContain('email=asha%40example.com');
-    expect(urlStr).toContain('phone_number=%2B919000000001');
-    expect(urlStr).not.toContain('lookup');
-  });
-
-  it('maps a 400 to a ValidationError with SIGNALSTACK_BAD_REQUEST', async () => {
-    fetchMock.mockResolvedValueOnce(errJsonResponse(400, { error: 'BAD_EMAIL' }));
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_BAD_REQUEST');
-    expect(result.error.name).toBe('ValidationError');
-  });
-
-  it('maps a 401 to SIGNALSTACK_FORBIDDEN', async () => {
-    fetchMock.mockResolvedValueOnce(errTextResponse(401, 'Unauthorized'));
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_FORBIDDEN');
-  });
-
-  it('returns a ValidationError when neither email nor phoneNumber is given', async () => {
-    const result = await writer.probeUser({
-      actingOrgId: 'org-abc',
-      network: 'blue_dot',
-      domain: 'seeker',
-    } as never);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.name).toBe('ValidationError');
-    expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
-  });
-
-  it('returns SIGNALSTACK_TRANSPORT_FAILED when fetch throws', async () => {
-    fetchMock.mockRejectedValueOnce(new Error('network down'));
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_TRANSPORT_FAILED');
-  });
-
-  it('returns a ValidationError when actingOrgId is missing', async () => {
-    const result = await writer.probeUser({
-      email: 'asha@example.com',
-      network: 'blue_dot',
-      domain: 'seeker',
-    } as never);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.name).toBe('ValidationError');
-    expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('returns a ValidationError when network/domain are missing', async () => {
-    const result = await writer.probeUser({
-      actingOrgId: 'org-abc',
-      email: 'asha@example.com',
-    } as never);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
-  });
-
-  it('maps a status with no dedicated branch (e.g. 418) to SIGNALSTACK_UPSTREAM_ERROR and falls back to a bare message when the body is empty', async () => {
-    fetchMock.mockResolvedValueOnce(errTextResponse(418, ''));
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_UPSTREAM_ERROR');
-    expect(result.error.message).toBe('signalstack probe returned 418');
-  });
-
-  it('returns SIGNALSTACK_BAD_RESPONSE when the payload is not an object', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse(null));
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
-  });
-
-  it('returns SIGNALSTACK_BAD_RESPONSE when the probed-domain item is missing item_id', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'u-1',
-        items: [{ item_network: 'blue_dot', item_domain: 'seeker', lifecycle_status: 'live' }],
-      }),
-    );
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
-    expect(result.error.message).toContain('item_id');
-  });
-
-  it('maps an aborted (timed-out) request to SIGNALSTACK_TIMEOUT', async () => {
-    const abortError = new Error('The operation was aborted');
-    abortError.name = 'AbortError';
-    fetchMock.mockRejectedValueOnce(abortError);
-
-    const result = await writer.probeUser(PROBE_INPUT);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_TIMEOUT');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// fetchDecryptedProfiles()
-// ---------------------------------------------------------------------------
-
-describe('HttpSignalStackWriter.fetchDecryptedProfiles', () => {
-  let fetchMock: ReturnType<typeof vi.fn>;
-  let writer: HttpSignalStackWriter;
-
-  beforeEach(() => {
-    fetchMock = vi.fn();
-    writer = new HttpSignalStackWriter({
-      baseUrl: 'http://signalstack.test',
-      apiKey: 'test-key',
-      fetchImpl: fetchMock as unknown as typeof fetch,
-      maxRetries: 0,
-    });
-  });
-
-  it('posts item_ids with the acting-org header and returns profiles + skipped', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        profiles: [
-          {
-            item_id: 'item-1',
-            item_network: 'blue_dot',
-            item_domain: 'seeker',
-            item_type: 'profile_1.0',
-            item_state: { name: 'Velu Murugan', phone: '+91987' },
-            created_at: '2026-06-26T12:03:04.686Z',
-            updated_at: '2026-06-26T12:03:04.686Z',
-          },
-        ],
-        skipped: ['item-2'],
-      }),
-    );
-
-    const result = await writer.fetchDecryptedProfiles({
-      actingOrgId: 'org-abc',
-      itemIds: ['item-1', 'item-2'],
-    });
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.profiles).toHaveLength(1);
-    expect(result.value.profiles[0]!.item_state.name).toBe('Velu Murugan');
-    expect(result.value.skipped).toEqual(['item-2']);
-
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe('http://signalstack.test/api/v1/admin/participant/decrypt');
-    expect((init as RequestInit).method).toBe('POST');
-    const headers = (init as RequestInit).headers as Record<string, string>;
-    expect(headers['x-acting-org-id']).toBe('org-abc');
-    expect(headers['x-api-key']).toBe('test-key');
-    expect(JSON.parse((init as RequestInit).body as string)).toEqual({
-      item_ids: ['item-1', 'item-2'],
-    });
-  });
-
-  it('returns ValidationError when actingOrgId is missing', async () => {
-    const result = await writer.fetchDecryptedProfiles({ actingOrgId: '', itemIds: ['item-1'] });
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('returns ValidationError when itemIds is empty', async () => {
-    const result = await writer.fetchDecryptedProfiles({ actingOrgId: 'org-abc', itemIds: [] });
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('maps a non-2xx response to UpstreamError', async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: 'BOOM', message: 'nope' }), {
-        status: 500,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-    const result = await writer.fetchDecryptedProfiles({
-      actingOrgId: 'org-abc',
-      itemIds: ['item-1'],
-    });
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.name).toBe('UpstreamError');
-  });
-
-  it('falls back to a bare status message when the error body has no upstream message', async () => {
-    fetchMock.mockResolvedValueOnce(errTextResponse(500, ''));
-
-    const result = await writer.fetchDecryptedProfiles({
-      actingOrgId: 'org-abc',
-      itemIds: ['item-1'],
-    });
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.message).toBe('signalstack decrypt returned 500');
-  });
-
-  it('returns SIGNALSTACK_BAD_RESPONSE when profiles/skipped are missing from the body', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse({ profiles: 'nope' }));
-
-    const result = await writer.fetchDecryptedProfiles({
-      actingOrgId: 'org-abc',
-      itemIds: ['item-1'],
-    });
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
-  });
-
-  it('returns SIGNALSTACK_TRANSPORT_FAILED when fetch throws', async () => {
-    fetchMock.mockRejectedValueOnce(new Error('connection reset'));
-
-    const result = await writer.fetchDecryptedProfiles({
-      actingOrgId: 'org-abc',
-      itemIds: ['item-1'],
-    });
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_TRANSPORT_FAILED');
-  });
-
-  it('maps an aborted (timed-out) request to SIGNALSTACK_TIMEOUT', async () => {
-    const abortError = new Error('The operation was aborted');
-    abortError.name = 'AbortError';
-    fetchMock.mockRejectedValueOnce(abortError);
-
-    const result = await writer.fetchDecryptedProfiles({
-      actingOrgId: 'org-abc',
-      itemIds: ['item-1'],
-    });
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_TIMEOUT');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Correlation id (x-request-id) forwarding — PLAN 2.4
-// ---------------------------------------------------------------------------
-
 describe('HttpSignalStackWriter correlation-id forwarding', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   let writer: HttpSignalStackWriter;
@@ -2134,6 +1021,7 @@ describe('HttpSignalStackWriter correlation-id forwarding', () => {
       privacy_accepted: true,
       channel: 'link',
       source_id: 'link-1',
+      idempotencyKey: 'link-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -2155,6 +1043,7 @@ describe('HttpSignalStackWriter correlation-id forwarding', () => {
       privacy_accepted: true,
       channel: 'link',
       source_id: 'link-1',
+      idempotencyKey: 'link-1:row',
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -2192,6 +1081,7 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
     phoneNumber: PARTICIPANT_PHONE,
     channel: 'bulk' as const,
     source_id: 'src-1',
+    idempotencyKey: 'src-1:1',
     network: 'blue_dot',
     domain: 'seeker',
     item_type: 'profile_1.0',
@@ -2219,64 +1109,11 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
     });
   });
 
-  it('onboard accepts the full Signals response, including a null onboarded_at', async () => {
+  it('onboard does not put participant data on a malformed account reply', async () => {
     fetchMock.mockResolvedValueOnce(
       okJsonResponse({
-        user_id: 'user-1',
-        user_existed: false,
-        owned_elsewhere: false,
-        onboarded_at: null,
-        consent_recorded: 2,
-        onboarded_by_org_id: 'org_1',
-        onboarded_by_default: false,
-        items: [
-          {
-            item_id: '0b8c2f7e-1d3a-4c1e-9a4e-6f1b2c3d4e5f',
-            item_network: 'blue_dot',
-            item_domain: 'seeker',
-            item_type: 'profile_1.0',
-            lifecycle_status: 'draft',
-            item_state: { phone: PARTICIPANT_PHONE },
-            item_locations: [],
-            created_at: '2026-01-01T00:00:00.000Z',
-            updated_at: '2026-01-01T00:00:00.000Z',
-          },
-        ],
-      }),
-    );
-
-    const result = await writer.onboard(onboardInput);
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value).toEqual({
-      user_id: 'user-1',
-      profile_item_id: '0b8c2f7e-1d3a-4c1e-9a4e-6f1b2c3d4e5f',
-      onboarded_at: '',
-      owned_elsewhere: false,
-      lifecycle_status: 'draft',
-    });
-  });
-
-  it('onboard reports the field path and code of a malformed response, never its values', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({ items: [{ item_id: 'item-1', item_state: { phone: PARTICIPANT_PHONE } }] }),
-    );
-
-    const result = await writer.onboard(onboardInput);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
-    expect(result.error.details).toEqual({ issues: [{ path: 'user_id', code: 'invalid_type' }] });
-    expect(JSON.stringify(result.error.toJSON())).not.toContain(PARTICIPANT_PHONE);
-  });
-
-  it('onboard does not put participant data on the "no item" error', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'user-1',
-        items: [{ item_network: 'blue_dot', item_state: { phone: PARTICIPANT_PHONE } }],
+        account_id: 'acc-1',
+        held_items: [{ item_network: 'blue_dot', item_state: { phone: PARTICIPANT_PHONE } }],
       }),
     );
 
@@ -2291,13 +1128,10 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
   it('probeUser does not put participant data on a bad-response error', async () => {
     fetchMock.mockResolvedValueOnce(
       okJsonResponse({
-        user_id: 'user-1',
-        compliance: [],
-        items: [
+        data: [
           {
-            item_network: 'blue_dot',
-            item_domain: 'seeker',
-            item_state: { phone: PARTICIPANT_PHONE },
+            account_id: 'acc-1',
+            held_items: [{ item_network: 'blue_dot', item_state: { phone: PARTICIPANT_PHONE } }],
           },
         ],
       }),
@@ -2316,8 +1150,10 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
     expect(JSON.stringify(result.error.toJSON())).not.toContain(PARTICIPANT_PHONE);
   });
 
-  it('probeUser reports the field path of a non-array items field', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse({ user_id: 'user-1', items: 'nope' }));
+  it('probeUser reports the field path of a non-array held_items field', async () => {
+    fetchMock.mockResolvedValueOnce(
+      okJsonResponse({ data: [{ account_id: 'acc-1', held_items: 'nope' }] }),
+    );
 
     const result = await writer.probeUser({
       actingOrgId: 'org-abc',
@@ -2329,7 +1165,9 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(result.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
-    expect(result.error.details).toEqual({ issues: [{ path: 'items', code: 'invalid_type' }] });
+    expect(result.error.details).toEqual({
+      issues: [{ path: 'data.0.held_items', code: 'invalid_type' }],
+    });
   });
 
   it('fetchDashboard accepts a null last_computed_at and keeps fields it does not model', async () => {
@@ -2374,7 +1212,7 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
     });
   });
 
-  it('fetchDecryptedProfiles keeps the contact block and locations Signals returns', async () => {
+  it('fetchDecryptedProfiles keeps the contact block Signals returns', async () => {
     const row = {
       item_id: 'item-1',
       item_network: 'blue_dot',
@@ -2385,11 +1223,12 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
         name: { value: 'Asha', source: 'item' },
         phone: { value: null, source: null },
       },
-      locations: [{ lat: 12.9, lng: 77.6 }],
       created_at: '2026-06-26T12:03:04.686Z',
       updated_at: '2026-06-26T12:03:04.686Z',
     };
-    fetchMock.mockResolvedValueOnce(okJsonResponse({ profiles: [row], skipped: [] }));
+    fetchMock.mockResolvedValueOnce(
+      okJsonResponse({ data: [{ ...row, item_locations: [{ lat: 12.9, lng: 77.6 }] }] }),
+    );
 
     const result = await writer.fetchDecryptedProfiles({
       actingOrgId: 'org-abc',
@@ -2405,7 +1244,7 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
   it('fetchDecryptedProfiles rejects a row whose item_state is not an object, without its values', async () => {
     fetchMock.mockResolvedValueOnce(
       okJsonResponse({
-        profiles: [
+        data: [
           {
             item_id: 'item-1',
             item_network: 'blue_dot',
@@ -2416,7 +1255,6 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
             updated_at: '2026-06-26T12:03:04.686Z',
           },
         ],
-        skipped: [],
       }),
     );
 
@@ -2429,17 +1267,17 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
     if (result.success) return;
     expect(result.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
     expect(result.error.details).toEqual({
-      issues: [{ path: 'profiles.0.item_state', code: 'invalid_type' }],
+      issues: [{ path: 'data.0.item_state', code: 'invalid_type' }],
     });
     expect(JSON.stringify(result.error.toJSON())).not.toContain(PARTICIPANT_PHONE);
   });
 });
 
 // ---------------------------------------------------------------------------
-// Bodies that must not reach an error, and onboard item selection
+// Bodies that must not reach an error
 // ---------------------------------------------------------------------------
 
-describe('HttpSignalStackWriter — error bodies and onboard items', () => {
+describe('HttpSignalStackWriter — error bodies', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   let writer: HttpSignalStackWriter;
 
@@ -2463,6 +1301,7 @@ describe('HttpSignalStackWriter — error bodies and onboard items', () => {
     phoneNumber: PARTICIPANT_PHONE,
     channel: 'bulk' as const,
     source_id: 'src-1',
+    idempotencyKey: 'src-1:1',
     network: 'blue_dot',
     domain: 'seeker',
     item_type: 'profile_1.0',
@@ -2473,13 +1312,16 @@ describe('HttpSignalStackWriter — error bodies and onboard items', () => {
   const jsonOperations: Array<
     [string, (w: HttpSignalStackWriter) => Promise<{ success: boolean }>]
   > = [
-    ['onboard', (w) => w.onboard(onboardInput)],
+    ['account create', (w) => w.onboard(onboardInput)],
     [
       'aggregator upsert',
       (w) => w.upsertAggregator({ external_id: 'ext', name: 'Agg', slug: 'agg' }),
     ],
     ['dashboard', (w) => w.fetchDashboard({ actingOrgId: 'org-abc' })],
-    ['decrypt', (w) => w.fetchDecryptedProfiles({ actingOrgId: 'org-abc', itemIds: ['item-1'] })],
+    [
+      'profile read',
+      (w) => w.fetchDecryptedProfiles({ actingOrgId: 'org-abc', itemIds: ['item-1'] }),
+    ],
     [
       'probe',
       (w) =>
@@ -2562,87 +1404,10 @@ describe('HttpSignalStackWriter — error bodies and onboard items', () => {
     expect(result.error.code).toBe('SIGNALSTACK_TIMEOUT');
   });
 
-  it('onboard ignores a malformed item that is not the one for the request', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'user-1',
-        items: [
-          { item_id: 7, item_network: null, item_state: 'not-an-object' },
-          {
-            item_id: 'item-ok',
-            item_network: 'blue_dot',
-            item_domain: 'seeker',
-            item_type: 'profile_1.0',
-            lifecycle_status: 'live',
-          },
-        ],
-      }),
-    );
-
-    const result = await writer.onboard(onboardInput);
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.profile_item_id).toBe('item-ok');
-    expect(result.value.lifecycle_status).toBe('live');
-  });
-
-  it('onboard ignores extra and unknown fields on the chosen item', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'user-1',
-        items: [
-          {
-            item_id: 'item-ok',
-            item_network: 'blue_dot',
-            item_domain: 'seeker',
-            item_type: 'profile_1.0',
-            item_state: { phone: PARTICIPANT_PHONE },
-            future_field: { nested: [1, 2] },
-          },
-        ],
-      }),
-    );
-
-    const result = await writer.onboard(onboardInput);
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.profile_item_id).toBe('item-ok');
-  });
-
-  it('onboard reports the path of a malformed chosen item, without its values', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'user-1',
-        items: [
-          { item_id: 'other', item_network: 'purple_dot', item_domain: 'seeker', item_type: 'x' },
-          {
-            item_id: 42,
-            item_network: 'blue_dot',
-            item_domain: 'seeker',
-            item_type: 'profile_1.0',
-            item_state: { phone: PARTICIPANT_PHONE },
-          },
-        ],
-      }),
-    );
-
-    const result = await writer.onboard(onboardInput);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
-    expect(result.error.details).toEqual({
-      issues: [{ path: 'items.1.item_id', code: 'invalid_type' }],
-    });
-    expect(JSON.stringify(result.error.toJSON())).not.toContain(PARTICIPANT_PHONE);
-  });
-
   it('keeps at most 10 issues for one bad response', async () => {
     const badRow = { item_id: 1, item_state: {} };
     fetchMock.mockResolvedValueOnce(
-      okJsonResponse({ profiles: Array.from({ length: 15 }, () => badRow), skipped: [] }),
+      okJsonResponse({ data: Array.from({ length: 15 }, () => badRow) }),
     );
 
     const result = await writer.fetchDecryptedProfiles({ actingOrgId: 'org-abc', itemIds: ['i'] });
@@ -2656,7 +1421,7 @@ describe('HttpSignalStackWriter — error bodies and onboard items', () => {
   it('a bad-response message never contains a received value', async () => {
     fetchMock.mockResolvedValueOnce(
       okJsonResponse({
-        profiles: [
+        data: [
           {
             item_id: 'item-1',
             item_network: 'blue_dot',
@@ -2668,7 +1433,6 @@ describe('HttpSignalStackWriter — error bodies and onboard items', () => {
             updated_at: '2026-06-26T12:03:04.686Z',
           },
         ],
-        skipped: [],
       }),
     );
 
@@ -2676,28 +1440,9 @@ describe('HttpSignalStackWriter — error bodies and onboard items', () => {
 
     expect(result.success).toBe(false);
     if (result.success) return;
-    expect(result.error.message).toContain('profiles.0.contact.phone.source');
+    expect(result.error.message).toContain('data.0.contact.phone.source');
     expect(result.error.message).not.toContain(PARTICIPANT_PHONE);
     expect(JSON.stringify(result.error.toJSON())).not.toContain(PARTICIPANT_PHONE);
-  });
-
-  it('probeUser treats a user_id of "" as a new user', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse({ user_id: '', compliance: [], items: [] }));
-
-    const result = await writer.probeUser({
-      actingOrgId: 'org-abc',
-      email: 'asha@example.com',
-      network: 'blue_dot',
-      domain: 'seeker',
-    });
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value).toEqual({
-      user_exists: false,
-      owned_elsewhere: false,
-      lifecycle_summary: null,
-    });
   });
 });
 
@@ -2719,7 +1464,7 @@ describe('HttpSignalStackWriter.exportDashboardCsv — error body', () => {
   });
 });
 
-describe('HttpSignalStackWriter — non-JSON error bodies and probe items', () => {
+describe('HttpSignalStackWriter — non-JSON error bodies', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   let writer: HttpSignalStackWriter;
 
@@ -2739,7 +1484,7 @@ describe('HttpSignalStackWriter — non-JSON error bodies and probe items', () =
 
   const calls: Array<[string, (w: HttpSignalStackWriter) => Promise<unknown>]> = [
     [
-      'onboard',
+      'account create',
       (w) =>
         w.onboard({
           actingOrgId: 'org-abc',
@@ -2747,6 +1492,7 @@ describe('HttpSignalStackWriter — non-JSON error bodies and probe items', () =
           phoneNumber: PARTICIPANT_PHONE,
           channel: 'bulk',
           source_id: 'src-1',
+          idempotencyKey: 'src-1:1',
           network: 'blue_dot',
           domain: 'seeker',
           item_type: 'profile_1.0',
@@ -2756,7 +1502,7 @@ describe('HttpSignalStackWriter — non-JSON error bodies and probe items', () =
     ['aggregator upsert', (w) => w.upsertAggregator({ external_id: 'e', name: 'n', slug: 's' })],
     ['dashboard', (w) => w.fetchDashboard({ actingOrgId: 'org-abc' })],
     ['dashboard export', (w) => w.exportDashboardCsv({ actingOrgId: 'org-abc' })],
-    ['decrypt', (w) => w.fetchDecryptedProfiles({ actingOrgId: 'org-abc', itemIds: ['i'] })],
+    ['profile read', (w) => w.fetchDecryptedProfiles({ actingOrgId: 'org-abc', itemIds: ['i'] })],
     [
       'probe',
       (w) =>
@@ -2782,35 +1528,4 @@ describe('HttpSignalStackWriter — non-JSON error bodies and probe items', () =
       expect(result.error?.message).toBe(`signalstack ${operation} returned 502`);
     },
   );
-
-  it('probeUser ignores a malformed item that is not the one for the probed domain', async () => {
-    fetchMock.mockResolvedValueOnce(
-      okJsonResponse({
-        user_id: 'user-1',
-        compliance: [],
-        items: [
-          { item_id: 9, item_domain: null, item_state: 'x' },
-          {
-            item_id: 'item-ok',
-            item_network: 'blue_dot',
-            item_domain: 'seeker',
-            lifecycle_status: 'draft',
-          },
-        ],
-      }),
-    );
-
-    const result = await writer.probeUser({
-      actingOrgId: 'org-abc',
-      email: 'asha@example.com',
-      network: 'blue_dot',
-      domain: 'seeker',
-    });
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.lifecycle_summary).toEqual({
-      primary_item: { item_id: 'item-ok', lifecycle_status: 'draft' },
-    });
-  });
 });

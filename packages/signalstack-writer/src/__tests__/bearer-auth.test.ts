@@ -8,7 +8,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { HttpSignalStackWriter } from '../http.js';
 import { SignalStackTokenProviderFake } from '../testing.js';
-import { buildOnboardInput } from '../testing.js';
 
 function okJsonResponse(body: unknown): Response {
   return {
@@ -19,17 +18,15 @@ function okJsonResponse(body: unknown): Response {
   } as unknown as Response;
 }
 
-const ONBOARD_RESPONSE = {
-  user_id: 'user-abc',
-  onboarded_at: '2026-01-01T00:00:00Z',
-  items: [
-    {
-      item_id: 'item-xyz',
-      item_network: 'blue_dot',
-      item_domain: 'seeker',
-      item_type: 'profile_1.0',
-    },
-  ],
+/** An empty account search: the probe call these tests use. */
+const PROBE_RESPONSE = { data: [] };
+
+/** A probe input; the probe is one request, so each test sees exactly its own fetches. */
+const PROBE_INPUT = {
+  actingOrgId: 'org-1',
+  phoneNumber: '+919876543210',
+  network: 'blue_dot',
+  domain: 'seeker',
 };
 
 describe('HttpSignalStackWriter bearer credential', () => {
@@ -49,7 +46,7 @@ describe('HttpSignalStackWriter bearer credential', () => {
   });
 
   it('sends Authorization: Bearer <token> instead of x-api-key when a tokenProvider is configured', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(okJsonResponse(ONBOARD_RESPONSE));
+    const fetchMock = vi.fn().mockResolvedValueOnce(okJsonResponse(PROBE_RESPONSE));
     const tokenProvider = new SignalStackTokenProviderFake('tok-abc');
     const writer = new HttpSignalStackWriter({
       baseUrl: 'http://signalstack.test',
@@ -58,7 +55,7 @@ describe('HttpSignalStackWriter bearer credential', () => {
       maxRetries: 0,
     });
 
-    const result = await writer.onboard(buildOnboardInput());
+    const result = await writer.probeUser(PROBE_INPUT);
 
     expect(result.success).toBe(true);
     expect(tokenProvider.callCount).toBe(1);
@@ -79,7 +76,7 @@ describe('HttpSignalStackWriter bearer credential', () => {
       maxRetries: 0,
     });
 
-    const result = await writer.onboard(buildOnboardInput());
+    const result = await writer.probeUser(PROBE_INPUT);
 
     expect(result.success).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -93,7 +90,7 @@ describe('HttpSignalStackWriter bearer credential', () => {
         status: 503,
         text: async () => 'IDENTITY_PROVIDER_UNAVAILABLE',
       } as unknown as Response)
-      .mockResolvedValueOnce(okJsonResponse(ONBOARD_RESPONSE));
+      .mockResolvedValueOnce(okJsonResponse(PROBE_RESPONSE));
     const tokenProvider = new SignalStackTokenProviderFake('tok-stable');
     const writer = new HttpSignalStackWriter({
       baseUrl: 'http://signalstack.test',
@@ -103,7 +100,7 @@ describe('HttpSignalStackWriter bearer credential', () => {
       retryBaseMs: 0,
     });
 
-    const result = await writer.onboard(buildOnboardInput());
+    const result = await writer.probeUser(PROBE_INPUT);
 
     expect(result.success).toBe(true);
     // buildHeaders() (and therefore getToken()) runs once per public-method
@@ -123,7 +120,7 @@ describe('HttpSignalStackWriter bearer credential', () => {
         status: 401,
         text: async () => 'invalid_token',
       } as unknown as Response)
-      .mockResolvedValueOnce(okJsonResponse(ONBOARD_RESPONSE));
+      .mockResolvedValueOnce(okJsonResponse(PROBE_RESPONSE));
     const tokenProvider = new SignalStackTokenProviderFake('tok-stale');
     // The fake holds no cache, so model the rotation by swapping the token
     // when the writer asks for a re-mint.
@@ -140,7 +137,7 @@ describe('HttpSignalStackWriter bearer credential', () => {
       maxRetries: 0,
     });
 
-    const result = await writer.onboard(buildOnboardInput());
+    const result = await writer.probeUser(PROBE_INPUT);
 
     expect(result.success).toBe(true);
     expect(tokenProvider.invalidateCount).toBe(1);
@@ -166,7 +163,7 @@ describe('HttpSignalStackWriter bearer credential', () => {
       maxRetries: 0,
     });
 
-    const result = await writer.onboard(buildOnboardInput());
+    const result = await writer.probeUser(PROBE_INPUT);
 
     expect(result.success).toBe(false);
     expect(tokenProvider.invalidateCount).toBe(1);
@@ -192,7 +189,7 @@ describe('HttpSignalStackWriter bearer credential', () => {
       maxRetries: 0,
     });
 
-    const result = await writer.onboard(buildOnboardInput());
+    const result = await writer.probeUser(PROBE_INPUT);
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -215,14 +212,14 @@ describe('HttpSignalStackWriter bearer credential', () => {
       maxRetries: 0,
     });
 
-    const result = await writer.onboard(buildOnboardInput());
+    const result = await writer.probeUser(PROBE_INPUT);
 
     expect(result.success).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('still sends x-api-key (not Authorization) when configured with apiKey', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(okJsonResponse(ONBOARD_RESPONSE));
+    const fetchMock = vi.fn().mockResolvedValueOnce(okJsonResponse(PROBE_RESPONSE));
     const writer = new HttpSignalStackWriter({
       baseUrl: 'http://signalstack.test',
       apiKey: 'legacy-key',
@@ -230,7 +227,7 @@ describe('HttpSignalStackWriter bearer credential', () => {
       maxRetries: 0,
     });
 
-    await writer.onboard(buildOnboardInput());
+    await writer.probeUser(PROBE_INPUT);
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     const headers = init.headers as Record<string, string>;

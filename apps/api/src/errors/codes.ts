@@ -326,6 +326,24 @@ export const ERR = {
     hint: 'signalstack-writer.onboard returned a non-2xx. See response.error.fields.code for the writer-side classification (transport, timeout, validation, etc.).',
   },
 
+  CONSENT_VERSION_UNAVAILABLE: {
+    code: 'CONSENT_VERSION_UNAVAILABLE',
+    status: 503,
+    title: 'Consent text not available',
+    detail:
+      'The current consent text could not be loaded, so the registration was not sent. Please try again later.',
+    hint: 'The participant consent document (aggregator.network.consent_source) did not load or has no current_version for an accepted consent. Nothing is sent to Signals without a version.',
+  },
+
+  CONSENT_VERSION_STALE: {
+    code: 'CONSENT_VERSION_STALE',
+    status: 422,
+    title: 'Consent text has changed',
+    detail:
+      'The terms changed while this form was open. Reload the page, read them again and resubmit.',
+    hint: 'Signals refused the consent version as not current (CONSENT_VERSION_MISMATCH or CONSENT_VERSION_STALE). The consent document this deployment loaded is older than the one Signals checks against.',
+  },
+
   SIGNALSTACK_ORG_NOT_REGISTERED: {
     code: 'SIGNALSTACK_ORG_NOT_REGISTERED',
     status: 503,

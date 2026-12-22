@@ -57,7 +57,10 @@ export interface VerifyProfileInput {
 
 /** Collaborators of {@link verifyProfile}. */
 export interface VerifyProfileDeps {
+  /** Attaches the signed record; also reads the profile when {@link reader} is absent. */
   signals: SignalStackWriterBase;
+  /** Reads the profile, for example with the signed-in user's own token. Defaults to {@link signals}. */
+  reader?: SignalStackWriterBase;
   credentials: CredentialServiceVerificationBase;
   retry: RetryPolicy;
 }
@@ -109,7 +112,7 @@ export async function verifyProfile(
   deps: VerifyProfileDeps,
   input: VerifyProfileInput,
 ): Promise<VerifyOutcome> {
-  const lookup = await deps.signals.fetchDecryptedProfiles({
+  const lookup = await (deps.reader ?? deps.signals).fetchDecryptedProfiles({
     actingOrgId: input.coordinator.signalstackOrgId,
     itemIds: [input.itemId],
     fields: [],

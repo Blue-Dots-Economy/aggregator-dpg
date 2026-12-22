@@ -212,7 +212,8 @@ function missingConsents(consents: GivenConsents, withItem: boolean): string[] {
 /**
  * Maps a failed Signals `onboard` to the error the route answers with.
  *
- * `U18_NOT_ALLOWED` becomes the finish-in-the-app redirect. A Signals
+ * `U18_NOT_ALLOWED` becomes the finish-in-the-app redirect. A missing or stale
+ * consent version gets its own code, so the form can say why. A Signals
  * `INVALID_ITEM_STATE` with per-field messages is the participant's input, so
  * it becomes a 400 naming each field. A profile-limit message is shown as is.
  * Anything else is a 502 with a generic message.
@@ -227,6 +228,12 @@ export function onboardFailureError(error: BaseError, domainSchema: unknown): Ht
       fields: { code: error.code, message: error.message },
       cause: error,
     });
+  }
+  if (error.code === 'SIGNALSTACK_CONSENT_VERSION_MISSING') {
+    return httpError('CONSENT_VERSION_UNAVAILABLE', { fields: { code: error.code }, cause: error });
+  }
+  if (error.code === 'SIGNALSTACK_CONSENT_VERSION_STALE') {
+    return httpError('CONSENT_VERSION_STALE', { fields: { code: error.code }, cause: error });
   }
   const details = error.details;
   // Signals refuses a new person's non-mobile phone; an existing person's number is accepted.

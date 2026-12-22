@@ -152,10 +152,19 @@ const LINKS: Record<string, RegistrationLink> = {
   },
 };
 
+/** A participant consent document with the current versions the route sends. */
+const CONSENT_DOC = {
+  documents: {
+    terms: { current_version: 4, versions: [] },
+    privacy: { current_version: 3, versions: [] },
+    profile_creation: { current_version: 2, versions: [] },
+  },
+};
+
 /** Blue-dot config with a `voice_or_form` mode and the given bots. */
 function configWith(
   voiceBots: VoiceBot[],
-  opts: { consentRequired?: boolean } = {},
+  opts: { consentRequired?: boolean; noConsentDoc?: boolean } = {},
 ): ResolvedNetworkConfig {
   const base = buildBlueDotConfig();
   if (opts.consentRequired) {
@@ -165,6 +174,7 @@ function configWith(
   }
   return {
     ...base,
+    ...(opts.noConsentDoc ? {} : { participantConsent: CONSENT_DOC }),
     aggregator: {
       ...base.aggregator,
       voice_bots: voiceBots,
@@ -272,8 +282,19 @@ describe('POST /public/v1/aggregators/:org/voice-requests/:slug', () => {
           { key: 'user_terms', value: true },
           { key: 'user_privacy', value: true },
         ],
+        consentVersions: { terms: 4, privacy: 3, profile_creation: 2 },
       });
+      expect(onboard.mock.calls[0]?.[0].idempotencyKey).toMatch(/^link-submission:/);
       expect(h.rows).toEqual([{ outcome: 'passed' }]);
+    });
+
+    it('refuses with CONSENT_VERSION_UNAVAILABLE when the consent document did not load', async () => {
+      await teardown(h.app);
+      h = await bootApp(configWith([BOT_A], { consentRequired: true, noConsentDoc: true }));
+      const r = await request(h.app, ADULT);
+      expect(r.statusCode).toBe(503);
+      expect(r.json().code).toBe('consent_version_unavailable');
+      expect(h.writer.listUsers()).toHaveLength(0);
     });
 
     it('writes a PII-free audit line when the account is created', async () => {
@@ -314,16 +335,6 @@ describe('POST /public/v1/aggregators/:org/voice-requests/:slug', () => {
 
     it('creates nothing for a phone this coordinator already has', async () => {
       h.writer.seedOwnUser({ actingOrgId: ORG_ID, phoneNumber: '+919876543210' });
-      const onboard = vi.spyOn(h.writer, 'onboard');
-      const r = await request(h.app, ADULT);
-      expect(r.statusCode).toBe(200);
-      expect(r.json().existing).toBe(true);
-      expect(onboard).not.toHaveBeenCalled();
-      expect(h.rows).toEqual([{ outcome: 'skipped' }]);
-    });
-
-    it('answers 200, not 409, for a phone another aggregator owns', async () => {
-      h.writer.seedForeignUser({ phoneNumber: '+919876543210' });
       const onboard = vi.spyOn(h.writer, 'onboard');
       const r = await request(h.app, ADULT);
       expect(r.statusCode).toBe(200);
