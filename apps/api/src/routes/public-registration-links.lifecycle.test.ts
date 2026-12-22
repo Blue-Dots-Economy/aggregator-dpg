@@ -509,7 +509,10 @@ describe('POST /public/v1/aggregators/:orgSlug/registrations/:slug — lifecycle
       payload: { ...basePayload, phone: '+919876500094', email: 'u18@example.com' },
     });
     expect(r.statusCode).toBe(400);
-    expect((r.json() as { error: { code: string } }).error.code).toBe('U18_REGISTRATION_REDIRECT');
+    const error = (r.json() as { error: { code: string; detail: string } }).error;
+    expect(error.code).toBe('U18_REGISTRATION_REDIRECT');
+    expect(error.detail).toContain('parent or guardian creates and manages it');
+    expect(error.detail).toContain('their own account in the Signals app');
   });
 
   it('surfaces the bare signals user-facing sentence on a profile-limit push failure', async () => {

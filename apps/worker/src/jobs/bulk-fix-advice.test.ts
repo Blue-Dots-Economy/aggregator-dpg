@@ -57,7 +57,7 @@ describe('adviceForRejection', () => {
   });
 
   it('uses the Signals code when there is one', () => {
-    expect(adviceForRejection('validation', 'U18_NOT_ALLOWED', undefined)[0]).toMatch(/under 18/);
+    expect(adviceForRejection('validation', 'U18_NOT_ALLOWED', undefined)[0]).toMatch(/parent or guardian/);
   });
 
   it('points at the rejected columns, with phone advice for a phone column', () => {
