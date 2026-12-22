@@ -135,6 +135,34 @@ describe('getJobWriter', () => {
     expect(providerConfigs).toHaveLength(1);
   });
 
+  it('builds a new writer when the stored token changed (upload restarted elsewhere)', async () => {
+    await store.put('bu:u:token', token, 60);
+    const a = await getJobWriter('bu:u:token');
+    await store.put('bu:u:token', { ...token, refreshToken: 'offline-new' }, 60);
+    const b = await getJobWriter('bu:u:token');
+    expect(a.success && b.success && a.value !== b.value).toBe(true);
+    expect(providerConfigs.at(-1)).toMatchObject({ refreshToken: 'offline-new' });
+  });
+
+  it('keeps the writer after its own rotation is written back', async () => {
+    await store.put('bu:u:token', token, 60);
+    const a = await getJobWriter('bu:u:token');
+    const onRotate = providerConfigs[0]?.onRotate as (t: string) => Promise<void>;
+    await onRotate('offline-2');
+    const b = await getJobWriter('bu:u:token');
+    expect(a.success && b.success && a.value === b.value).toBe(true);
+    expect(providerConfigs).toHaveLength(1);
+  });
+
+  it('does not bring back the token of a job that ended', async () => {
+    await store.put('bu:u:token', token, 60);
+    await getJobWriter('bu:u:token');
+    await store.delete('bu:u:token');
+    const onRotate = providerConfigs[0]?.onRotate as (t: string) => Promise<void>;
+    await onRotate('offline-2');
+    expect(store.tokens.has('bu:u:token')).toBe(false);
+  });
+
   it('evicts the oldest cached writer past the cap', async () => {
     for (let i = 0; i <= 100; i++) await store.put(`bu:${i}:token`, token, 60);
     for (let i = 0; i <= 100; i++) await getJobWriter(`bu:${i}:token`);

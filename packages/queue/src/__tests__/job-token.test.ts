@@ -7,7 +7,6 @@ import { randomBytes } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import {
   bulkTokenKey,
-  campaignTokenKey,
   parseJobTokenKey,
   readRefreshTokenClaims,
   sealJobToken,
@@ -33,11 +32,12 @@ function jwt(payload: Record<string, unknown>): string {
 class MapRedis implements JobTokenRedis {
   readonly data = new Map<string, { value: string; ttl: number }>();
   failNext = false;
-  async set(k: string, value: string, _mode: 'EX', ttl: number): Promise<unknown> {
+  async set(k: string, value: string, _mode: 'EX', ttl: number, cond?: 'XX'): Promise<unknown> {
     if (this.failNext) {
       this.failNext = false;
       throw new Error('redis down');
     }
+    if (cond === 'XX' && !this.data.has(k)) return null;
     this.data.set(k, { value, ttl });
     return 'OK';
   }
@@ -53,10 +53,6 @@ describe('job token keys', () => {
   it('puts the bulk token under the upload namespace, so upload cleanup removes it', () => {
     expect(bulkTokenKey('up-1')).toBe('bu:up-1:token');
     expect(bulkRedisKeys('up-1')).toContain(bulkTokenKey('up-1'));
-  });
-
-  it('keys a campaign token by job id', () => {
-    expect(campaignTokenKey('job-1')).toBe('cj:job-1:token');
   });
 });
 
@@ -122,6 +118,28 @@ describe('RedisJobTokenStore', () => {
     expect(await store.get('k')).toEqual({ success: true, value: null });
   });
 
+  it('replaces a token only while its key still exists', async () => {
+    const redis = new MapRedis();
+    const store = new RedisJobTokenStore(redis, key);
+    const rotated = { ...token, refreshToken: 'offline-2' };
+    expect(await store.replace('bu:u:token', rotated, 600)).toEqual({
+      success: true,
+      value: false,
+    });
+    expect(redis.data.has('bu:u:token')).toBe(false);
+    await store.put('bu:u:token', token, 60);
+    expect(await store.replace('bu:u:token', rotated, 600)).toEqual({ success: true, value: true });
+    expect(await store.get('bu:u:token')).toEqual({ success: true, value: rotated });
+    expect(redis.data.get('bu:u:token')?.ttl).toBe(600);
+  });
+
+  it('answers JOB_TOKEN_STORE_UNAVAILABLE when a replace fails', async () => {
+    const redis = new MapRedis();
+    redis.failNext = true;
+    const r = await new RedisJobTokenStore(redis, key).replace('k', token, 60);
+    expect(r.success).toBe(false);
+  });
+
   it('answers JOB_TOKEN_STORE_UNAVAILABLE when Redis fails', async () => {
     const redis = new MapRedis();
     redis.failNext = true;
@@ -142,8 +160,11 @@ describe('RedisJobTokenStore', () => {
 describe('InMemoryJobTokenStore', () => {
   it('behaves like the Redis store', async () => {
     const store = new InMemoryJobTokenStore();
+    expect(await store.replace('k', token, 60)).toEqual({ success: true, value: false });
     await store.put('k', token, 60);
     expect(await store.get('k')).toEqual({ success: true, value: token });
+    expect(await store.replace('k', token, 90)).toEqual({ success: true, value: true });
+    expect(store.ttls.get('k')).toBe(90);
     await store.delete('k');
     expect(await store.get('k')).toEqual({ success: true, value: null });
   });
