@@ -802,6 +802,12 @@
         "clientRole": false
       },
       {
+        "name": "network_admin",
+        "description": "Network admin for Campaign Manager. A campaign-manager login with this role and no aggregator_id runs network-wide voice and email campaigns (#1269).",
+        "composite": false,
+        "clientRole": false
+      },
+      {
         "name": "signals_participant",
         "description": "A human participant of the Signals Stack. Prefixed because realm roles are a shared namespace with aggregator in the combined realm.",
         "composite": false,

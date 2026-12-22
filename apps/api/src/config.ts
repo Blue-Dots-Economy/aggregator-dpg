@@ -499,6 +499,39 @@ export function campaignDumpInstanceId(): string | undefined {
 }
 
 /**
+ * Aggregator that network-admin campaign jobs are filed under (#1269); unset turns the feature off.
+ *
+ * @returns The aggregator id, or `undefined` when unset or blank.
+ */
+export function campaignNetworkAggregatorId(): string | undefined {
+  const raw = process.env.CAMPAIGN_NETWORK_AGGREGATOR_ID?.trim();
+  return raw && raw.length > 0 ? raw : undefined;
+}
+
+/**
+ * Signals org network-admin campaigns act as (#1269): the `network_service`
+ * org in `SIGNALSTACK_ACTING_ORG_ID`.
+ *
+ * @returns The org id, or `undefined` when unset or blank.
+ */
+export function campaignNetworkActingOrgId(): string | undefined {
+  const raw = process.env.SIGNALSTACK_ACTING_ORG_ID?.trim();
+  return raw && raw.length > 0 ? raw : undefined;
+}
+
+/**
+ * Network-admin addresses from `CAMPAIGN_NETWORK_ADMIN_EMAILS` (#1269); not `ADMIN_EMAILS`.
+ *
+ * @returns The lower-cased, de-duplicated addresses; empty when unset.
+ */
+export function campaignNetworkAdminEmails(): string[] {
+  const emails = parseEnvEmailList(process.env.CAMPAIGN_NETWORK_ADMIN_EMAILS).map((e) =>
+    e.toLowerCase(),
+  );
+  return [...new Set(emails)];
+}
+
+/**
  * CC recipient(s) for contact-support submissions.
  *
  * Read from the live environment at **call time** — mirrors

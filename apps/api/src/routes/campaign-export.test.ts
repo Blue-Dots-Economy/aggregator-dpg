@@ -287,7 +287,9 @@ describe('POST /v1/campaign/export', () => {
     });
     const res = await post({ item_ids: [VALID_UUID] });
     expect(res.statusCode).toBe(403);
-    expect(res.json().error.fields.reason).toBe('MISSING_AGGREGATOR_ID');
+    // A token with no aggregator_id is now tried as the network admin (#1269),
+    // which refuses the system token by name.
+    expect(res.json().error.fields.reason).toBe('SYSTEM_TOKEN_NOT_PERMITTED');
   });
 
   it('rejects a MISPROVISIONED system token that does carry org claims', async () => {

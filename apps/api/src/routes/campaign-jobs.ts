@@ -17,7 +17,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { getCampaignJobStore } from '../services/campaign-job-store/index.js';
-import { requireCampaignAuth, requireOrgId } from '../campaign/auth.js';
+import { requireCampaignCaller } from '../campaign/auth.js';
 import { httpError } from '../errors/http-error.js';
 import { errorResponses } from '../errors/openapi.js';
 
@@ -105,8 +105,10 @@ export async function registerCampaignJobRoutes(
       },
     },
     async (req) => {
-      const auth = await requireCampaignAuth(req);
-      const orgId = requireOrgId(auth);
+      // No personal data here, so network admins may read too (they share one job list).
+      const { signalstackOrgId: orgId } = await requireCampaignCaller(req, {
+        releasesPersonalData: false,
+      });
       const { job_id: jobId } = req.params as { job_id: string };
 
       const store = getCampaignJobStore();
@@ -164,8 +166,10 @@ export async function registerCampaignJobRoutes(
       },
     },
     async (req) => {
-      const auth = await requireCampaignAuth(req);
-      const orgId = requireOrgId(auth);
+      // No personal data here, so network admins may read too (they share one job list).
+      const { signalstackOrgId: orgId } = await requireCampaignCaller(req, {
+        releasesPersonalData: false,
+      });
       const query = req.query as { limit?: number; cursor?: string };
 
       const store = getCampaignJobStore();

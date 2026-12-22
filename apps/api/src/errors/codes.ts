@@ -116,6 +116,13 @@ export const ERR = {
     detail: 'That campaign job does not belong to your organisation.',
     hint: 'getJob/getJobItems is tenant-scoped by signalstack_org_id. Per the contract spec §5 an unknown or other-org job id is a 403, not a 404.',
   },
+  CAMPAIGN_NOT_CONFIGURED: {
+    code: 'CAMPAIGN_NOT_CONFIGURED',
+    status: 503,
+    title: 'Campaigns not configured',
+    detail: 'Network campaigns are not set up on this deployment.',
+    hint: 'A network-admin campaign needs CAMPAIGN_NETWORK_AGGREGATOR_ID (an existing active aggregator) and SIGNALSTACK_ACTING_ORG_ID set on the API.',
+  },
   DUMP_NOT_AVAILABLE: {
     code: 'DUMP_NOT_AVAILABLE',
     status: 404,

@@ -16,12 +16,27 @@
  * each other's mirror image: `requireCampaignAuth` explicitly rejects the
  * system username, and `requireCampaignSystemAuth` requires it exactly.
  *
+ * `requireCampaignCaller` (#1269) also admits the network admin
+ * (role `network_admin`, no `aggregator_id`).
+ *
  * @module @aggregator-dpg/api
  */
 import type { FastifyRequest } from 'fastify';
-import { authenticate, authenticateAny, type AuthContext } from '../services/auth/access-token.js';
-import { campaignDumpServiceAccount, campaignManagerAllowedAzp } from '../config.js';
+import {
+  authenticate,
+  authenticateAny,
+  type AnyAuthContext,
+  type AuthContext,
+} from '../services/auth/access-token.js';
+import {
+  campaignDumpServiceAccount,
+  campaignManagerAllowedAzp,
+  campaignNetworkActingOrgId,
+  campaignNetworkAggregatorId,
+} from '../config.js';
 import { httpError, type HttpError } from '../errors/http-error.js';
+import { logger } from '../logger.js';
+import { NETWORK_ADMIN_REALM_ROLE } from '../services/network-admin.js';
 
 /**
  * Authenticates a campaign request and returns the auth context, or throws the
@@ -70,6 +85,119 @@ export function requireOrgId(auth: AuthContext): string {
     });
   }
   return auth.signalstackOrgId;
+}
+
+/**
+ * Who is calling a campaign route: a coordinator (own org) or a network admin
+ * (network org; all network admins share one job list).
+ */
+export interface CampaignCaller {
+  scope: 'aggregator' | 'network';
+  /** Token `sub`. */
+  userId: string;
+  /** The aggregator the job is filed under. */
+  aggregatorId: string;
+  /** The Signals org the job acts as. */
+  signalstackOrgId: string;
+  /** Token `email`; always present for a network caller. */
+  email?: string;
+  /** Token `azp`, recorded as the audit log's actor client. */
+  azp?: string;
+}
+
+/**
+ * Authenticates a coordinator (token has `aggregator_id`) or the network admin.
+ *
+ * @param req - The inbound request carrying the Bearer token.
+ * @param opts.releasesPersonalData - True for export; the network admin is refused there.
+ * @returns The caller.
+ * @throws `UNAUTHORIZED`/`FORBIDDEN` when the caller is not allowed, and
+ *   `CAMPAIGN_NOT_CONFIGURED` when network campaigns are not set up.
+ */
+export async function requireCampaignCaller(
+  req: FastifyRequest,
+  opts: { releasesPersonalData: boolean },
+): Promise<CampaignCaller> {
+  const any = await authenticateAny(req, { allowedAzp: campaignManagerAllowedAzp() });
+  if (any.ok && !any.context.isUser) {
+    return requireNetworkAdmin(any.context, opts.releasesPersonalData);
+  }
+  const auth = await requireCampaignAuth(req);
+  return {
+    scope: 'aggregator',
+    userId: auth.userId,
+    aggregatorId: auth.aggregatorId,
+    signalstackOrgId: requireOrgId(auth),
+    ...(auth.email ? { email: auth.email } : {}),
+    ...(auth.azp ? { azp: auth.azp } : {}),
+  };
+}
+
+/**
+ * Admits a token with no `aggregator_id` only as the network admin.
+ *
+ * @param auth - The verified token.
+ * @param releasesPersonalData - Whether the route hands personal data to the caller.
+ * @returns The network caller.
+ * @throws `FORBIDDEN` with the refusal reason, or `CAMPAIGN_NOT_CONFIGURED`.
+ */
+function requireNetworkAdmin(auth: AnyAuthContext, releasesPersonalData: boolean): CampaignCaller {
+  if (auth.preferredUsername === campaignDumpServiceAccount()) {
+    throw forbidNetworkAdmin(
+      auth.subject,
+      'SYSTEM_TOKEN_NOT_PERMITTED',
+      'the campaign-manager system token cannot access org-scoped campaign routes',
+    );
+  }
+  if (!auth.realmRoles.includes(NETWORK_ADMIN_REALM_ROLE)) {
+    throw forbidNetworkAdmin(
+      auth.subject,
+      'NOT_NETWORK_ADMIN',
+      'the login has no aggregator and is not the network admin',
+    );
+  }
+  if (releasesPersonalData) {
+    throw forbidNetworkAdmin(
+      auth.subject,
+      'NOT_THROUGH_ROOT',
+      'the network admin cannot use a campaign that releases personal data',
+    );
+  }
+  if (!auth.email) {
+    throw forbidNetworkAdmin(auth.subject, 'RECIPIENT_UNRESOLVED', 'the token has no email claim');
+  }
+  const aggregatorId = campaignNetworkAggregatorId();
+  const signalstackOrgId = campaignNetworkActingOrgId();
+  if (!aggregatorId || !signalstackOrgId) {
+    logger.error({
+      operation: 'campaign.networkAdminAuth',
+      status: 'failure',
+      reason: 'NETWORK_CAMPAIGN_NOT_CONFIGURED',
+      sub: auth.subject,
+    });
+    throw httpError('CAMPAIGN_NOT_CONFIGURED');
+  }
+  return {
+    scope: 'network',
+    userId: auth.subject,
+    aggregatorId,
+    signalstackOrgId,
+    email: auth.email,
+    ...(auth.authorizedParty ? { azp: auth.authorizedParty } : {}),
+  };
+}
+
+/**
+ * Logs a refused network-admin request and builds its 403.
+ *
+ * @param sub - Token `sub` (no personal data).
+ * @param reason - The `fields.reason` code.
+ * @param detail - Human-readable detail.
+ * @returns The `FORBIDDEN` error to throw.
+ */
+function forbidNetworkAdmin(sub: string, reason: string, detail: string): HttpError {
+  logger.warn({ operation: 'campaign.networkAdminAuth', status: 'failure', reason, sub });
+  return httpError('FORBIDDEN', { detail, fields: { reason } });
 }
 
 /** Identity of a verified campaign-manager system caller, for audit logging. */

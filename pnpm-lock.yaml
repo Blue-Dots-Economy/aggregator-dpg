@@ -793,6 +793,9 @@ importers:
 
   packages/shared-primitives:
     dependencies:
+      libphonenumber-js:
+        specifier: ^1.13.19
+        version: 1.13.19
       zod:
         specifier: ^3.24.0
         version: 3.25.76
@@ -849,6 +852,9 @@ importers:
       ioredis:
         specifier: ^5.11.1
         version: 5.11.1
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
     devDependencies:
       '@aggregator-dpg/tsconfig':
         specifier: workspace:*
@@ -4818,6 +4824,9 @@ packages:
   levn@0.4.1:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
+
+  libphonenumber-js@1.13.19:
+    resolution: {integrity: sha512-8M4x3urCocM+QsOy5jX4GQkWFBMCBQEw9GUO8ydnWmeiZhRV9cRLFAnDR/dkwEnlJWNGfe8sBL2/xaAiOf4yNw==}
 
   lie@3.3.0:
     resolution: {integrity: sha512-UaiMJzeWRlEujzAuw5LokY1L5ecNQYZKfmyZ9L7wDHb/p5etKaxXhohBcrw0EYby+G/NA52vRSN4N39dxHAIwQ==}
@@ -10285,6 +10294,8 @@ snapshots:
     dependencies:
       prelude-ls: 1.2.1
       type-check: 0.4.0
+
+  libphonenumber-js@1.13.19: {}
 
   lie@3.3.0:
     dependencies:

@@ -28,7 +28,8 @@ import type {
 import { enqueueCampaignProcess } from '../services/campaign-process-queue/index.js';
 import { dedupeItemIds, metadataValue } from './envelope.js';
 import type { campaignEnvelopeSchema } from './envelope.js';
-import { requireCampaignAuth, requireOrgId } from './auth.js';
+import { requireCampaignCaller, type CampaignCaller } from './auth.js';
+import { logger } from '../logger.js';
 import { consume } from '../services/rate-limiter/index.js';
 import { httpError } from '../errors/http-error.js';
 import type { ErrorCode } from '../errors/codes.js';
@@ -93,9 +94,11 @@ export async function submitCampaignJob(
   reply: FastifyReply,
   opts: SubmitCampaignJobOptions,
 ): Promise<void> {
-  const auth = await requireCampaignAuth(req);
-  const orgId = requireOrgId(auth);
-  const requestedBy = await resolveRequestedBy(auth.aggregatorId, auth.email);
+  const caller = await requireCampaignCaller(req, {
+    releasesPersonalData: opts.channel === 'export',
+  });
+  const orgId = caller.signalstackOrgId;
+  const requestedBy = await resolveRequestedBy(caller);
 
   const envelope = req.body as z.infer<typeof campaignEnvelopeSchema>;
   const content = opts.parseContent(envelope.content);
@@ -130,7 +133,7 @@ export async function submitCampaignJob(
 
   const idempotencyKey = readIdempotencyKey(req);
   const created = await store.createJob({
-    aggregatorId: auth.aggregatorId,
+    aggregatorId: caller.aggregatorId,
     signalstackOrgId: orgId,
     channel: opts.channel,
     metadata: envelope.metadata,
@@ -166,9 +169,9 @@ export async function submitCampaignJob(
         getCampaignAuditWriter().recordRequested({
           correlationId: created.value.job.id,
           channel: opts.channel,
-          actorUserId: auth.userId,
+          actorUserId: caller.userId,
           actorOrgId: orgId,
-          ...(auth.azp ? { actorAzp: auth.azp } : {}),
+          ...(caller.azp ? { actorAzp: caller.azp } : {}),
           piiFields: opts.piiFields(content),
           itemCount: itemIds.length,
           requestedAt: new Date(),
@@ -200,19 +203,33 @@ export async function submitCampaignJob(
  * {@link submitCampaignJob} to keep that function's cognitive complexity in
  * check; behaviour (including both `FORBIDDEN` failure modes) is unchanged.
  *
- * @param aggregatorId - The requesting aggregator's id (from the auth token).
- * @param tokenEmail - The token's own `email` claim, if present.
+ * For the network admin (#1269) the job is filed under the configured network
+ * aggregator, which must exist and be active, and the requester is always the
+ * admin's own token email.
+ *
+ * @param caller - The authenticated campaign caller.
  * @returns The resolved requester email.
  * @throws The `FORBIDDEN` http error if the aggregator isn't active, or if no
- *   requester identity resolves (no token email claim and no `contact_email`).
+ *   requester identity resolves (no token email claim and no `contact_email`);
+ *   `CAMPAIGN_NOT_CONFIGURED` if the network aggregator isn't active.
  */
-async function resolveRequestedBy(
-  aggregatorId: string,
-  tokenEmail: string | undefined,
-): Promise<string> {
+async function resolveRequestedBy(caller: CampaignCaller): Promise<string> {
+  const { aggregatorId, email: tokenEmail } = caller;
   // The requesting aggregator must be active (fail fast, and it supplies the
   // fallback requester/recipient email below).
   const found = await getAggregatorStore().findById(aggregatorId);
+  if (caller.scope === 'network') {
+    if (!found.ok || found.value?.status !== 'active' || !tokenEmail) {
+      logger.error({
+        operation: 'campaign.submit',
+        status: 'failure',
+        reason: 'NETWORK_AGGREGATOR_NOT_ACTIVE',
+        aggregator_id: aggregatorId,
+      });
+      throw httpError('CAMPAIGN_NOT_CONFIGURED');
+    }
+    return tokenEmail;
+  }
   if (!found.ok || found.value?.status !== 'active') {
     throw httpError('FORBIDDEN', {
       detail: 'requesting aggregator is not active',
