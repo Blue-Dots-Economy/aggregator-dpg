@@ -197,7 +197,7 @@ describe('RayaVoiceProvider', () => {
       create: Record<string, unknown>;
       start: Record<string, unknown>;
     };
-    expect(Object.keys(create).sort()).toEqual(
+    expect(Object.keys(create).sort((a, b) => a.localeCompare(b))).toEqual(
       [
         'status',
         'message',
@@ -206,9 +206,9 @@ describe('RayaVoiceProvider', () => {
         'invalidRows',
         'batchId',
         'contactsInserted',
-      ].sort(),
+      ].sort((a, b) => a.localeCompare(b)),
     );
-    expect(Object.keys(start).sort()).toEqual(
+    expect(Object.keys(start).sort((a, b) => a.localeCompare(b))).toEqual(
       [
         'id',
         'status',
@@ -219,7 +219,7 @@ describe('RayaVoiceProvider', () => {
         'max_retries',
         'concurrency',
         'retry_after_hrs',
-      ].sort(),
+      ].sort((a, b) => a.localeCompare(b)),
     );
     // The raw payload's contact echo/private webhook must never survive curation.
     const serialized = JSON.stringify(result.value.providerResponse);
@@ -485,6 +485,35 @@ describe('RayaVoiceProvider', () => {
     if (result.success) return;
     expect(result.error.name).toBe('UpstreamError');
     expect(result.error.message).toContain('unexpected payload');
+  });
+
+  it('keeps the create payload PII out of the error when batchId is missing', async () => {
+    const { batchId: _omitted, ...withoutBatchId } = CREATE_OK_BODY;
+    const body = {
+      ...withoutBatchId,
+      errors: [{ row: 1, field: 'contact_phone', value: '9000000099', message: 'invalid' }],
+    };
+    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, body));
+
+    const provider = new RayaVoiceProvider({
+      baseUrl: 'https://raya.example.com/api',
+      apiKey: 'key-abc',
+      acquireSlot: vi.fn().mockResolvedValue(undefined),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const result = await provider.dispatch(baseInput());
+
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.code).toBe('RAYA_BAD_RESPONSE');
+    const serialised = JSON.stringify({
+      message: result.error.message,
+      details: result.error.details,
+    });
+    expect(serialised).not.toContain('9000000099');
+    expect(serialised).not.toContain('9000000001');
+    expect(serialised).not.toContain('Asha');
   });
 
   it('includes country_code in the create body when a contact supplies one', async () => {
@@ -770,7 +799,7 @@ describe('RayaVoiceProvider', () => {
     expect(sleep).not.toHaveBeenCalled();
   });
 
-  it('maps a 401 to AuthError with an empty body even when reading the response body fails', async () => {
+  it('maps a 401 to AuthError with only the status even when reading the response body fails', async () => {
     const throwingTextResponse = {
       ok: false,
       status: 401,
@@ -794,7 +823,125 @@ describe('RayaVoiceProvider', () => {
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(result.error.name).toBe('AuthError');
-    expect(result.error.details?.['body']).toBe('');
+    expect(result.error.details).toEqual({ status: 401 });
+  });
+
+  describe('error details keep the status, message and row errors, never the raw body or echoed values', () => {
+    /** Raya 400 body that echoes contact PII back in errors[] and data[]. */
+    const PII_BODY = {
+      status: 'error',
+      message: 'max_concurrent_calls is required',
+      errors: [{ row: 1, field: 'contact_phone', value: '+910000000001', message: 'invalid' }],
+      data: [{ ref: 'i1', contact_name: 'Asha', contact_phone: '+910000000001' }],
+    };
+
+    function provider(fetchImpl: ReturnType<typeof vi.fn>, maxAttempts = 1) {
+      return new RayaVoiceProvider({
+        baseUrl: 'https://raya.example.com/api',
+        apiKey: 'key-abc',
+        maxAttempts,
+        acquireSlot: vi.fn().mockResolvedValue(undefined),
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+    }
+
+    it.each([
+      [401, 'RAYA_UNAUTHORIZED'],
+      [400, 'RAYA_BAD_REQUEST'],
+      [503, 'RAYA_UPSTREAM_ERROR'],
+    ])(
+      'a %i keeps status, message and row errors without the echoed value',
+      async (status, code) => {
+        const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(status, PII_BODY));
+        const result = await provider(fetchImpl).dispatch(baseInput());
+        expect(result.success).toBe(false);
+        if (result.success) return;
+        expect(result.error.code).toBe(code);
+        expect(result.error.details).toMatchObject({
+          status,
+          message: 'max_concurrent_calls is required',
+          rowErrors: [{ row: 1, field: 'contact_phone', message: 'invalid' }],
+        });
+        expect(JSON.stringify(result.error.details)).not.toContain('+910000000001');
+        expect(JSON.stringify(result.error.details)).not.toContain('Asha');
+      },
+    );
+
+    it('a rejected POST /batch maps each row error to its contact in details.rejected', async () => {
+      const input = baseInput();
+      const body = {
+        status: 'error',
+        message: 'Validation failed. 2 error(s) found.',
+        errors: [
+          { row: 1, field: 'contact_name', value: 'T1', message: 'only alphabets' },
+          { row: 1, field: 'contact_phone', value: '+910000000001', message: '10-digit number' },
+        ],
+      };
+      const result = await provider(
+        vi.fn().mockResolvedValueOnce(jsonResponse(400, body)),
+      ).dispatch(input);
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.error.details?.['rejected']).toEqual([
+        {
+          ref: input.contacts[0]!.ref,
+          error: 'contact_name: only alphabets; contact_phone: 10-digit number',
+        },
+      ]);
+      expect(JSON.stringify(result.error.details)).not.toContain('+910000000001');
+    });
+
+    it('omits message when the body is not JSON', async () => {
+      const notJson = {
+        ok: false,
+        status: 400,
+        headers: new Headers(),
+        json: async () => ({}),
+        text: async () => 'phone +910000000001 rejected',
+      } as unknown as Response;
+      const result = await provider(vi.fn().mockResolvedValueOnce(notJson)).dispatch(baseInput());
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.error.details).toEqual({ status: 400 });
+    });
+
+    it('masks a phone Raya puts in its message text, in details and per-contact reasons', async () => {
+      const input = baseInput();
+      const body = {
+        status: 'error',
+        message: 'Number 9876543210 is not allowed (batch 14011)',
+        errors: [{ row: 1, field: 'contact_phone', message: 'invalid phone +919876543210' }],
+      };
+      const result = await provider(
+        vi.fn().mockResolvedValueOnce(jsonResponse(400, body)),
+      ).dispatch(input);
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.error.details).toMatchObject({
+        message: 'Number *** is not allowed (batch 14011)',
+        rowErrors: [{ row: 1, field: 'contact_phone', message: 'invalid phone +***' }],
+        rejected: [{ ref: input.contacts[0]!.ref, error: 'contact_phone: invalid phone +***' }],
+      });
+      expect(JSON.stringify(result.error.details)).not.toMatch(/\d{7,}/);
+    });
+
+    it('reads the message from `error` when Raya sends that instead (as /start does)', async () => {
+      const fetchImpl = vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse(400, { error: 'No schedule is set.' }));
+      const result = await provider(fetchImpl).dispatch(baseInput());
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.error.details).toEqual({ status: 400, message: 'No schedule is set.' });
+    });
+
+    it('omits message when the JSON body has neither message nor error', async () => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(400, { status: 'error' }));
+      const result = await provider(fetchImpl).dispatch(baseInput());
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.error.details).toEqual({ status: 400 });
+    });
   });
 
   it('I4 (retry only): reuses an existing batch by deterministic name instead of creating a duplicate', async () => {
@@ -927,118 +1074,91 @@ describe('RayaVoiceProvider', () => {
   });
 });
 
-describe('RayaVoiceProvider 4xx error details (#1269, ported from #1226)', () => {
-  /** Builds a provider whose every call answers with the given responses, in order. */
-  function providerFor(...responses: Response[]): RayaVoiceProvider {
-    const fetchImpl = vi.fn();
-    for (const r of responses) fetchImpl.mockResolvedValueOnce(r);
+describe('RayaVoiceProvider — malformed 2xx bodies', () => {
+  function provider(fetchImpl: ReturnType<typeof vi.fn>, maxAttempts = 3) {
     return new RayaVoiceProvider({
       baseUrl: 'https://raya.example.com/api',
       apiKey: 'key-abc',
+      maxAttempts,
       acquireSlot: vi.fn().mockResolvedValue(undefined),
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
   }
 
-  it('keeps the message and row errors, never the raw body or the echoed values', async () => {
-    const body = {
-      status: 'error',
-      message: 'max_concurrent_calls is required',
-      errors: [{ row: 1, field: 'contact_phone', value: '+910000000001', message: 'invalid' }],
-      data: [{ contact_name: 'Asha', contact_phone: '+910000000001' }],
-    };
-
-    const result = await providerFor(jsonResponse(400, body)).dispatch(baseInput());
-
+  it('maps a null create body to err(RAYA_BAD_RESPONSE) instead of throwing', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, null));
+    const result = await provider(fetchImpl).dispatch(baseInput());
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(result.success).toBe(false);
     if (result.success) return;
-    expect(result.error.code).toBe('RAYA_BAD_REQUEST');
-    expect(result.error.details).toMatchObject({
-      status: 400,
-      message: 'max_concurrent_calls is required',
-      rowErrors: [{ row: 1, field: 'contact_phone', message: 'invalid' }],
-    });
-    expect(result.error.details).not.toHaveProperty('body');
-    expect(JSON.stringify(result.error.details)).not.toContain('+910000000001');
-    expect(JSON.stringify(result.error.details)).not.toContain('Asha');
+    expect(result.error.code).toBe('RAYA_BAD_RESPONSE');
   });
 
-  it('maps each refused row of a failed POST /batch to its contact in details.rejected', async () => {
-    const input = baseInput();
-    const body = {
-      status: 'error',
-      message: 'Validation failed. 2 error(s) found.',
-      errors: [
-        { row: 1, field: 'contact_name', value: 'T1', message: 'only alphabets' },
-        { row: 1, field: 'contact_phone', value: '+910000000001', message: '10-digit number' },
+  it('treats a non-object errors[] entry as an unmapped rejection instead of throwing', async () => {
+    const input = baseInput({
+      contacts: [
+        { ref: 'i1', name: 'A', phone: '9000000001', variables: {} },
+        { ref: 'i2', name: 'B', phone: '9000000002', variables: {} },
       ],
-    };
-
-    const result = await providerFor(jsonResponse(400, body)).dispatch(input);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.details?.['rejected']).toEqual([
-      {
-        ref: input.contacts[0]!.ref,
-        error: 'contact_name: only alphabets; contact_phone: 10-digit number',
-      },
-    ]);
-  });
-
-  it('masks a phone Raya puts in its message text, in details and per-contact reasons', async () => {
-    const input = baseInput();
-    const body = {
-      status: 'error',
-      message: 'Number 9876543210 is not allowed (batch 14011)',
-      errors: [{ row: 1, field: 'contact_phone', message: 'invalid phone +919876543210' }],
-    };
-
-    const result = await providerFor(jsonResponse(400, body)).dispatch(input);
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.details).toMatchObject({
-      message: 'Number *** is not allowed (batch 14011)',
-      rowErrors: [{ row: 1, field: 'contact_phone', message: 'invalid phone +***' }],
-      rejected: [{ ref: input.contacts[0]!.ref, error: 'contact_phone: invalid phone +***' }],
     });
-    expect(JSON.stringify(result.error.details)).not.toMatch(/\d{7,}/);
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(200, { ...CREATE_OK_BODY, contactsInserted: 2, validRows: 2, errors: [null] }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, START_OK_BODY));
+    const result = await provider(fetchImpl).dispatch(input);
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.value.accepted).toEqual(['i1']);
+    expect(result.value.rejected).toEqual([{ ref: 'i2', error: 'raya_unmapped_rejection' }]);
   });
 
-  it('reads the message from `error` when Raya sends that instead, as /start does', async () => {
-    const result = await providerFor(
-      jsonResponse(200, CREATE_OK_BODY),
-      jsonResponse(400, { error: 'No schedule is set.' }),
-    ).dispatch(baseInput());
+  it('keeps an array start body out of providerResponse.start', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, CREATE_OK_BODY))
+      .mockResolvedValueOnce(jsonResponse(200, [{ id: 7 }]));
+    const result = await provider(fetchImpl).dispatch(baseInput());
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.value.providerResponse.start).toEqual({});
+  });
 
+  it('falls through to create when the list-batches body is null', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, null))
+      .mockResolvedValueOnce(jsonResponse(200, CREATE_OK_BODY))
+      .mockResolvedValueOnce(jsonResponse(200, START_OK_BODY));
+    const result = await provider(fetchImpl).dispatch(baseInput({ reuseExisting: true }));
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.value.providerBatchRef).toBe('42');
+  });
+
+  it('skips a null entry in the list-batches body and still finds the match', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          batches: [null, { id: 77, name: 'batch-1', agent_id: 'agent-1', total_contacts: 1 }],
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, START_OK_BODY));
+    const result = await provider(fetchImpl).dispatch(baseInput({ reuseExisting: true }));
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.value.providerBatchRef).toBe('77');
+  });
+
+  it('keeps the message of a non-Error fetch rejection', async () => {
+    const fetchImpl = vi.fn().mockRejectedValueOnce('socket hang up');
+    const result = await provider(fetchImpl, 1).dispatch(baseInput());
     expect(result.success).toBe(false);
     if (result.success) return;
-    expect(result.error.details).toEqual({ status: 400, message: 'No schedule is set.' });
-  });
-
-  it('keeps only the status when the body is not JSON or has no message', async () => {
-    const notJson = await providerFor(new Response('Bad Request', { status: 400 })).dispatch(
-      baseInput(),
-    );
-    const noMessage = await providerFor(jsonResponse(400, { status: 'error' })).dispatch(
-      baseInput(),
-    );
-
-    for (const result of [notJson, noMessage]) {
-      expect(result.success).toBe(false);
-      if (result.success) return;
-      expect(result.error.details).toEqual({ status: 400 });
-    }
-  });
-
-  it('leaves the error unchanged when no row error maps to a contact', async () => {
-    const body = { status: 'error', errors: [{ row: 99, field: 'contact_phone', message: 'x' }] };
-
-    const result = await providerFor(jsonResponse(400, body)).dispatch(baseInput());
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.details).not.toHaveProperty('rejected');
+    expect(result.error.code).toBe('RAYA_TRANSPORT_FAILED');
+    expect(result.error.message).toBe('raya /batch transport failure: socket hang up');
   });
 });

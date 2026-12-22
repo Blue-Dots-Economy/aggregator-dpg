@@ -12,6 +12,8 @@
  * @module @aggregator-dpg/shared-primitives
  */
 
+export * from './parse.js';
+
 /** Successful normalisation carrying the canonical value. */
 export interface PhoneNormaliseOk {
   ok: true;
@@ -29,8 +31,7 @@ export type PhoneNormaliseResult = PhoneNormaliseOk | PhoneNormaliseError;
 
 const MIN_DIGITS = 10;
 const MAX_DIGITS = 15;
-/** Country calling code assumed for a bare 10-digit number (India). */
-export const DEFAULT_COUNTRY_CODE = '91';
+const DEFAULT_COUNTRY_CODE = '91';
 
 /**
  * Normalises a phone number to a canonical E.164-ish form that other code can

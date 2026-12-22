@@ -70,3 +70,9 @@ boot step assigns it.
   batch and could create a second one.
 - Voice items now end at `sent` (was `submitted`), so a person can be called
   again in a later campaign.
+- A voice request must now carry `schedule` (timezone, HH:mm start/end, days
+  1–7), `max_retries` and `retry_after_hrs`, as on develop; otherwise `400`.
+  `selected_statuses` is optional: when it is missing the worker sends
+  `["Pending"]`, which Raya's start call requires.
+- Network admins created on boot are named "Network Admin", so the realm's
+  required first/last name does not stop their first login.
