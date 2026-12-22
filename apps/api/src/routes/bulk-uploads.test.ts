@@ -10,7 +10,7 @@
  * @module apps/api/routes/bulk-uploads.test
  */
 
-import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import ExcelJS from 'exceljs';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
@@ -1183,6 +1183,78 @@ describe('bulk-uploads routes', () => {
       } finally {
         _setJobTokenStore(undefined);
       }
+    });
+
+    describe('job token', () => {
+      const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+      const offline = `${b64({})}.${b64({ sub: 'kc-1', azp: 'aggregator-portal', typ: 'Offline' })}.s`;
+      let tokens: InMemoryJobTokenStore;
+      const startUpload = (headers: Record<string, string> = {}) =>
+        app.inject({
+          method: 'POST',
+          url: '/v1/bulk-uploads/upload-1/start',
+          headers: { ...AUTH('seeker-approved'), ...headers },
+          payload: { attestation: true },
+        });
+
+      beforeEach(() => {
+        tokens = new InMemoryJobTokenStore();
+        _setJobTokenStore(tokens);
+        store.seed([buildUpload({ id: 'upload-1', userId: AGG_A })]);
+        storage.seed(UPLOAD_REF, Buffer.alloc(1000));
+      });
+      afterEach(() => {
+        _setJobTokenStore(undefined);
+        config.JOB_TOKEN_REQUIRED = false;
+      });
+
+      it('lives as long as the upload keys', async () => {
+        const res = await startUpload({ 'x-job-refresh-token': offline });
+        expect(res.statusCode).toBe(200);
+        expect(tokens.ttls.get('bu:upload-1:token')).toBe(config.BULK_UPLOAD_REDIS_TTL_SECONDS);
+      });
+
+      it('is not stored when the state change fails', async () => {
+        store.failOnce('markUploaded', 'DB_UNAVAILABLE');
+        const res = await startUpload({ 'x-job-refresh-token': offline });
+        expect(res.statusCode).toBe(503);
+        expect(tokens.tokens.size).toBe(0);
+      });
+
+      it("removes an earlier start's token when this start has none", async () => {
+        await tokens.put(
+          'bu:upload-1:token',
+          { clientId: 'aggregator-portal', subject: 'kc-1', refreshToken: offline },
+          60,
+        );
+        const res = await startUpload();
+        expect(res.statusCode).toBe(200);
+        expect(tokens.tokens.size).toBe(0);
+      });
+
+      it('runs on the service token without one while not required', async () => {
+        const res = await startUpload();
+        expect(res.statusCode).toBe(200);
+        expect(enqueueBulkFileProcessMock).toHaveBeenCalledTimes(1);
+      });
+
+      it('refuses the start without a usable token when required, before any state change', async () => {
+        config.JOB_TOKEN_REQUIRED = true;
+        const res = await startUpload();
+        expect(res.statusCode).toBe(400);
+        expect(res.json()).toMatchObject({ error: { code: 'JOB_TOKEN_REQUIRED' } });
+        expect(enqueueBulkFileProcessMock).not.toHaveBeenCalled();
+        expect(consentLedger.list()).toHaveLength(0);
+      });
+
+      it('answers 503 when required and the token cannot be stored', async () => {
+        config.JOB_TOKEN_REQUIRED = true;
+        tokens.failNextPut(new UpstreamError('redis down'));
+        const res = await startUpload({ 'x-job-refresh-token': offline });
+        expect(res.statusCode).toBe(503);
+        expect(res.json()).toMatchObject({ error: { code: 'JOB_TOKEN_STORE_UNAVAILABLE' } });
+        expect(enqueueBulkFileProcessMock).not.toHaveBeenCalled();
+      });
     });
 
     describe('verification confirmation', () => {

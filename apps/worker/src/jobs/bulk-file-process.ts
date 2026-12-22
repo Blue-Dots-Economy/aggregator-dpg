@@ -27,7 +27,7 @@ import { WELL_KNOWN_COLUMNS } from '@aggregator-dpg/shared-primitives/bulk-colum
 import { errorMessage, errorType } from '@aggregator-dpg/shared-primitives/errors';
 import { bulkTokenKey } from '@aggregator-dpg/queue/job-token';
 import { USER_TOKEN_REFUSED } from '@aggregator-dpg/signalstack-writer/keycloak-token-provider';
-import { forgetJobToken, getJobWriter } from '../services/job-writer.js';
+import { JOB_TOKEN_MISSING, forgetJobToken, getJobWriter } from '../services/job-writer.js';
 
 export type { FileFailureReason };
 
@@ -86,10 +86,16 @@ async function checkJobToken(
   log: typeof logger,
 ): Promise<FileFailureReason | null> {
   const resolved = await getJobWriter(bulkTokenKey(uploadId));
+  if (resolved.success && resolved.value?.as === 'service' && config.JOB_TOKEN_KEY) {
+    // JOB_TOKEN_REQUIRED is off: no token was stored, so the rows use the service token.
+    log.warn({ status: 'degraded', sub: 'jobToken.check', reason: 'no_job_token' });
+  }
   const usable = resolved.success && resolved.value ? await resolved.value.check() : resolved;
   if (usable.success) return null;
   log.error({ status: 'failure', sub: 'jobToken.check', code: usable.error.code });
-  return usable.error.code === USER_TOKEN_REFUSED ? 'coordinator_access_ended' : 'system_error';
+  if (usable.error.code === USER_TOKEN_REFUSED) return 'coordinator_access_ended';
+  if (usable.error.code === JOB_TOKEN_MISSING) return 'coordinator_token_missing';
+  return 'system_error';
 }
 
 async function validateAndEnqueue(job: BulkFileProcessJob): Promise<ProcessOutcome> {

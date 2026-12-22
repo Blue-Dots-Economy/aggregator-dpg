@@ -380,7 +380,7 @@ async function decryptAndMarkItems(
     // an empty export, so fail instead.
     if (contactOnly && profiles.length > 0 && !profiles.some((p) => p.contact !== undefined)) {
       throw new Error(
-        'campaign export decrypt returned no contact block — Signals participant/decrypt predates #521',
+        'campaign export profile read returned no contact block — Signals GET /items did not reveal contact (reveal=contact needs profiles.view_pii)',
       );
     }
 

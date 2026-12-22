@@ -12,15 +12,9 @@ import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 const runCampaignJobMock = vi.fn();
 const getWriterMock = vi.fn();
 const sendMock = vi.fn();
-const getJobWriterMock = vi.fn();
-const forgetJobTokenMock = vi.fn();
 
 vi.mock('../services/campaign-process/index.js', () => ({ runCampaignJob: runCampaignJobMock }));
 vi.mock('../services/signalstack.js', () => ({ getSignalStackWriter: getWriterMock }));
-vi.mock('../services/job-writer.js', () => ({
-  getJobWriter: getJobWriterMock,
-  forgetJobToken: forgetJobTokenMock,
-}));
 vi.mock('@aggregator-dpg/mailer', () => ({ getMailer: () => ({ send: sendMock }) }));
 vi.mock('../logger.js', () => ({
   logger: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) },
@@ -39,14 +33,7 @@ const { processCampaignJob } = await import('./campaign-process.js');
 
 describe('processCampaignJob', () => {
   const fake = new FakeObjectStorage();
-  beforeEach(() => {
-    _setObjectStorage(fake);
-    getJobWriterMock.mockImplementation(async () => {
-      const writer: unknown = getWriterMock();
-      return { success: true, value: writer ? { writer, as: 'service' } : null };
-    });
-    forgetJobTokenMock.mockResolvedValue({ success: true, value: undefined });
-  });
+  beforeEach(() => _setObjectStorage(fake));
   afterEach(() => vi.clearAllMocks());
 
   async function exportCollaborators() {
@@ -114,60 +101,4 @@ describe('processCampaignJob', () => {
     // RAYA_API_KEY ConfigError this mocked config doesn't carry.
     expect(Object.getOwnPropertyDescriptor(deps.voice, 'provider')?.get).toBeInstanceOf(Function);
   });
-
-  describe('job token', () => {
-    it("reads profiles with the job's writer, keyed by the campaign job", async () => {
-      const fetch = vi.fn().mockResolvedValue({ success: true, value: [] });
-      getWriterMock.mockReturnValue({ fetchDecryptedProfiles: vi.fn() });
-      getJobWriterMock.mockResolvedValue({
-        success: true,
-        value: { writer: { fetchDecryptedProfiles: fetch }, as: 'coordinator' },
-      });
-      const exp = await exportCollaboratorsKeepingWriter();
-      await exp.fetchDecryptedProfiles({ itemIds: ['i1'] });
-      expect(getJobWriterMock).toHaveBeenCalledWith('cj:job-1:token');
-      expect(fetch).toHaveBeenCalledWith({ itemIds: ['i1'] });
-    });
-
-    it('answers the error when the stored token cannot be used', async () => {
-      const refused = new UpstreamError('refused', { code: 'USER_TOKEN_REFUSED' });
-      getWriterMock.mockReturnValue({ fetchDecryptedProfiles: vi.fn() });
-      getJobWriterMock.mockResolvedValue({ success: false, error: refused });
-      const exp = await exportCollaboratorsKeepingWriter();
-      expect(await exp.fetchDecryptedProfiles({ itemIds: ['i1'] })).toEqual({
-        success: false,
-        error: refused,
-      });
-    });
-
-    it('removes the token when the job finishes', async () => {
-      getWriterMock.mockReturnValue({ fetchDecryptedProfiles: vi.fn() });
-      runCampaignJobMock.mockResolvedValue(undefined);
-      await processCampaignJob({ jobId: 'job-1' });
-      expect(forgetJobTokenMock).toHaveBeenCalledWith('cj:job-1:token');
-    });
-
-    it('keeps the token for a retry, and removes it after the last attempt', async () => {
-      getWriterMock.mockReturnValue({ fetchDecryptedProfiles: vi.fn() });
-      runCampaignJobMock.mockRejectedValue(new Error('boom'));
-      await expect(
-        processCampaignJob({ jobId: 'job-1' }, { attempt: 1, maxAttempts: 3 }),
-      ).rejects.toThrow('boom');
-      expect(forgetJobTokenMock).not.toHaveBeenCalled();
-      forgetJobTokenMock.mockResolvedValueOnce({
-        success: false,
-        error: new UpstreamError('down', { code: 'JOB_TOKEN_STORE_UNAVAILABLE' }),
-      });
-      await expect(
-        processCampaignJob({ jobId: 'job-1' }, { attempt: 3, maxAttempts: 3 }),
-      ).rejects.toThrow('boom');
-      expect(forgetJobTokenMock).toHaveBeenCalledWith('cj:job-1:token');
-    });
-  });
-
-  async function exportCollaboratorsKeepingWriter() {
-    runCampaignJobMock.mockResolvedValue(undefined);
-    await processCampaignJob({ jobId: 'job-1' });
-    return runCampaignJobMock.mock.calls[0]![1].export;
-  }
 });

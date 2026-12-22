@@ -289,7 +289,7 @@ describe('runCampaignJob (export channel)', () => {
     expect(h.logs.error).toHaveLength(1);
   });
 
-  it('throws when a contact projection returns no contact block (#521 guard)', async () => {
+  it('throws when a contact projection returns no contact block', async () => {
     const h = harness(job(), {
       fetchDecryptedProfiles: async () =>
         ok({
@@ -307,7 +307,7 @@ describe('runCampaignJob (export channel)', () => {
           skipped: [],
         }),
     });
-    await expect(runCampaignJob('job-1', h.deps)).rejects.toThrow(/#521/);
+    await expect(runCampaignJob('job-1', h.deps)).rejects.toThrow(/did not reveal contact/);
     expect(h.mails).toHaveLength(0);
   });
 

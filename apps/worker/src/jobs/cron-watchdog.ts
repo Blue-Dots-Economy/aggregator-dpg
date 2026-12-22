@@ -14,7 +14,6 @@
 
 import { and, eq, inArray, isNotNull, lt } from 'drizzle-orm';
 import { bulkRedisKeys } from '@aggregator-dpg/queue';
-import { campaignTokenKey } from '@aggregator-dpg/queue/job-token';
 import { getDb, schema } from '../db.js';
 import { getRedis } from '../services/redis.js';
 import { config } from '../config.js';
@@ -102,14 +101,10 @@ export async function runWatchdog(): Promise<WatchdogOutcome> {
 
   // Delete Redis keys (including PII in `:lines` and `:errors`) for uploads
   // just failed. The key TTL is the backstop.
-  // Stalled campaign jobs' coordinator tokens go too.
   const terminalIds = [...abandoned, ...stuck].map((r) => r.id);
-  const keys = [
-    ...terminalIds.flatMap((id) => bulkRedisKeys(id)),
-    ...campaignStalled.map((j) => campaignTokenKey(j.id)),
-  ];
   let redisKeysPurged = 0;
-  if (keys.length > 0) {
+  if (terminalIds.length > 0) {
+    const keys = terminalIds.flatMap((id) => bulkRedisKeys(id));
     redisKeysPurged = await getRedis().del(...keys);
   }
 

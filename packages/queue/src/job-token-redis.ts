@@ -31,7 +31,7 @@ export class RedisJobTokenStore extends JobTokenStoreBase {
     ttlSeconds: number,
   ): Promise<Result<void, BaseError>> {
     try {
-      await this.redis.set(key, sealJobToken(token, this.key), 'EX', ttlSeconds);
+      await this.redis.set(key, sealJobToken(token, this.key, key), 'EX', ttlSeconds);
       return ok(undefined);
     } catch (e) {
       return err(unavailable('put', e));
@@ -46,7 +46,7 @@ export class RedisJobTokenStore extends JobTokenStoreBase {
       return err(unavailable('get', e));
     }
     if (sealed === null) return ok(null);
-    return openJobToken(sealed, this.key);
+    return openJobToken(sealed, this.key, key);
   }
 
   override async delete(key: string): Promise<Result<void, BaseError>> {

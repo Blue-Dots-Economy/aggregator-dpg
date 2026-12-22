@@ -7,6 +7,7 @@ const full = {
   KEYCLOAK_URL: 'http://kc',
   KEYCLOAK_REALM: 'bluedots',
   JOB_TOKEN_CLIENT_SECRET: 's',
+  JOB_TOKEN_REQUIRED: false,
 };
 
 describe('assertJobTokenConfig (worker)', () => {
@@ -32,5 +33,11 @@ describe('assertJobTokenConfig (worker)', () => {
         JOB_TOKEN_CLIENT_SECRET: undefined,
       }),
     ).toThrow('JOB_TOKEN_KEY is set but KEYCLOAK_REALM, JOB_TOKEN_CLIENT_SECRET is not');
+  });
+
+  it('refuses JOB_TOKEN_REQUIRED without a key', () => {
+    expect(() =>
+      assertJobTokenConfig({ ...full, JOB_TOKEN_KEY: undefined, JOB_TOKEN_REQUIRED: true }),
+    ).toThrow('JOB_TOKEN_REQUIRED=true needs JOB_TOKEN_KEY');
   });
 });

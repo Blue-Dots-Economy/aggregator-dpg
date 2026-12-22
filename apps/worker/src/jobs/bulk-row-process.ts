@@ -678,7 +678,19 @@ async function verifyRow(
   log: typeof logger,
 ): Promise<RowOutcome> {
   const resolved = await getJobWriter(bulkTokenKey(job.uploadId));
-  const signals = resolved.success ? (resolved.value?.writer ?? null) : null;
+  if (!resolved.success) {
+    // The coordinator's token could not be read: record it, never pass silently.
+    log.error({
+      status: 'failure',
+      sub: 'verification',
+      reason: 'job_token_unavailable',
+      code: resolved.error.code,
+    });
+    return notRecorded(
+      `the uploading coordinator's sign-in could not be used: ${resolved.error.code}`,
+    );
+  }
+  const signals = resolved.value?.writer ?? null;
   const credentials = getCredentialService();
   if (!signals || !credentials || !push.itemId || !push.signer) {
     log.warn({
