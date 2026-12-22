@@ -4,7 +4,7 @@
  *
  * The portal BFF sends the session's offline refresh token in
  * `x-job-refresh-token` on a job-submit call. The token is stored only when it
- * belongs to the caller: an offline token (`typ: Offline`) of an allowed client
+ * belongs to the caller: an offline token (`typ: Offline`) of `JOB_TOKEN_CLIENT_ID`
  * whose `sub` is the verified access token's subject. An owner acting as its
  * coordinator account sends no usable token (its login has no org), so its
  * jobs keep the service token (aggregator-dpg#1280).
@@ -121,13 +121,6 @@ function checkToken(req: FastifyRequest, submitter: JobSubmitter): Checked {
   if (!claims) return { ok: false, reason: 'malformed' };
   if (claims.typ !== OFFLINE_TOKEN_TYPE) return { ok: false, reason: 'not_offline' };
   if (claims.sub !== submitter.subject) return { ok: false, reason: 'subject_mismatch' };
-  if (!allowedClients().includes(claims.azp)) return { ok: false, reason: 'client_not_allowed' };
+  if (claims.azp !== config.JOB_TOKEN_CLIENT_ID) return { ok: false, reason: 'client_not_allowed' };
   return { ok: true, token: { clientId: claims.azp, subject: claims.sub, refreshToken } };
-}
-
-/** `JOB_TOKEN_CLIENTS` as a list. */
-function allowedClients(): string[] {
-  return config.JOB_TOKEN_CLIENTS.split(',')
-    .map((c) => c.trim())
-    .filter(Boolean);
 }

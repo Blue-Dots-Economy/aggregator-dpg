@@ -129,12 +129,12 @@ describe('POST /v1/campaign/export', () => {
     _setJobTokenStore(tokens);
     try {
       const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
-      const offline = `${b64({})}.${b64({ sub: 'u1', azp: 'campaign-manager', typ: 'Offline' })}.s`;
+      const offline = `${b64({})}.${b64({ sub: 'u1', azp: 'aggregator-portal', typ: 'Offline' })}.s`;
       const res = await post({ item_ids: [VALID_UUID] }, { 'x-job-refresh-token': offline });
       expect(res.statusCode).toBe(202);
       const { job_id } = res.json();
       expect(tokens.tokens.get(`cj:${job_id}:token`)).toEqual({
-        clientId: 'campaign-manager',
+        clientId: 'aggregator-portal',
         subject: 'u1',
         refreshToken: offline,
       });

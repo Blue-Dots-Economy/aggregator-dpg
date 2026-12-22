@@ -125,8 +125,11 @@ const ConfigSchema = z.object({
     .refine((v) => v === undefined || parseJobTokenKey(v).success, {
       message: 'JOB_TOKEN_KEY must be 32 bytes in base64',
     }),
-  /** Clients whose offline tokens may be stored with a job (the token's `azp`). */
-  JOB_TOKEN_CLIENTS: z.string().default('aggregator-portal,campaign-manager'),
+  /**
+   * The client whose offline tokens may be stored with a job (the token's
+   * `azp`). The worker refreshes them as this client, so it holds its secret.
+   */
+  JOB_TOKEN_CLIENT_ID: z.string().min(1).default('aggregator-portal'),
   /**
    * How long a stored job token lives if the job never removes it. Matches
    * the realm's offline session maximum (30 days), after which the token is
