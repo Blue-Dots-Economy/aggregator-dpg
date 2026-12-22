@@ -52,11 +52,6 @@ export function bulkTokenKey(uploadId: string): string {
   return `bu:${uploadId}:token`;
 }
 
-/** Redis key of a campaign job's token. */
-export function campaignTokenKey(jobId: string): string {
-  return `cj:${jobId}:token`;
-}
-
 /**
  * Parses `JOB_TOKEN_KEY` (32 random bytes, base64).
  *
@@ -176,6 +171,15 @@ export function readRefreshTokenClaims(token: string): RefreshTokenClaims | null
 export abstract class JobTokenStoreBase {
   /** Stores (or replaces) the token under `key` for `ttlSeconds`. */
   abstract put(key: string, token: JobToken, ttlSeconds: number): Promise<Result<void, BaseError>>;
+  /**
+   * Replaces the token under `key` only while the key still exists (a job that
+   * ended keeps no token). Resolves `true` when it replaced one.
+   */
+  abstract replace(
+    key: string,
+    token: JobToken,
+    ttlSeconds: number,
+  ): Promise<Result<boolean, BaseError>>;
   /** Reads the token under `key`; `null` when there is none. */
   abstract get(key: string): Promise<Result<JobToken | null, BaseError>>;
   /** Removes the token under `key`; a missing key is not an error. */
