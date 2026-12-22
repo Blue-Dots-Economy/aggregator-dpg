@@ -16,6 +16,7 @@
  * @module @aggregator-dpg/worker
  */
 
+import { createHash } from 'node:crypto';
 import type { BaseError } from '@aggregator-dpg/shared-primitives/errors';
 import { err, ok, type Result } from '@aggregator-dpg/shared-primitives/result';
 import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
@@ -57,7 +58,24 @@ const MAX_CACHED_JOB_WRITERS = 100;
  */
 const JOB_WRITER_IDLE_MS = 10 * 60 * 1000;
 
-const cache = new Map<string, { entry: JobWriter; usedAt: number }>();
+/**
+ * A cached writer, with the stored refresh token it was built from (as a
+ * SHA-256 fingerprint). The store is read on every call: a different stored
+ * token (the upload was started again, maybe on another worker) builds a new
+ * writer instead of reusing an old or refused one.
+ */
+interface CachedWriter {
+  entry: JobWriter;
+  usedAt: number;
+  version: string;
+}
+
+const cache = new Map<string, CachedWriter>();
+
+/** Fingerprint of a refresh token, so the cache never holds a second copy. */
+function versionOf(refreshToken: string): string {
+  return createHash('sha256').update(refreshToken).digest('base64url');
+}
 
 /** Drops cached writers idle longer than {@link JOB_WRITER_IDLE_MS}. */
 function sweepIdle(now: number): void {
@@ -92,7 +110,8 @@ function coordinatorWriter(
     clientSecret: config.JOB_TOKEN_CLIENT_SECRET ?? '',
     refreshToken: token.refreshToken,
     onRotate: async (refreshToken) => {
-      const put = await target.put(
+      // Only while the key exists: a job that ended keeps no token.
+      const put = await target.replace(
         tokenKey,
         { ...token, refreshToken },
         config.BULK_UPLOAD_REDIS_TTL_SECONDS,
@@ -104,7 +123,11 @@ function coordinatorWriter(
           token_key: tokenKey,
           code: put.error.code,
         });
+        return;
       }
+      // The stored token is now the rotated one; this writer stays current.
+      const cached = cache.get(tokenKey);
+      if (put.value && cached) cached.version = versionOf(refreshToken);
     },
   });
   return {
@@ -139,15 +162,10 @@ export async function getJobWriter(tokenKey: string): Promise<Result<JobWriter |
 
   const now = Date.now();
   sweepIdle(now);
-  const cached = cache.get(tokenKey);
-  if (cached) {
-    cached.usedAt = now;
-    return ok(cached.entry);
-  }
-
   const token = await target.get(tokenKey);
   if (!token.success) return token;
   if (!token.value) {
+    cache.delete(tokenKey);
     if (!config.JOB_TOKEN_REQUIRED) return ok(asService);
     return err(
       new UpstreamError('no coordinator token was stored with this job', {
@@ -159,12 +177,19 @@ export async function getJobWriter(tokenKey: string): Promise<Result<JobWriter |
   const baseUrl = config.SIGNALSTACK_BASE_URL;
   if (!baseUrl) return ok(asService);
 
+  const version = versionOf(token.value.refreshToken);
+  const cached = cache.get(tokenKey);
+  if (cached?.version === version) {
+    cached.usedAt = now;
+    return ok(cached.entry);
+  }
   const built = coordinatorWriter(target, tokenKey, token.value, baseUrl);
   if (cache.size >= MAX_CACHED_JOB_WRITERS) {
     const oldest = cache.keys().next().value;
     if (oldest !== undefined) cache.delete(oldest);
   }
-  cache.set(tokenKey, { entry: built, usedAt: now });
+  cache.delete(tokenKey);
+  cache.set(tokenKey, { entry: built, usedAt: now, version });
   return ok(built);
 }
 
