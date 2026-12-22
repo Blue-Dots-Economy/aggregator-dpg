@@ -32,7 +32,7 @@ beforeAll(() => {
 vi.mock('@/components/forms/RjsfThemed', () => ({ RjsfThemedForm: RjsfShim }));
 
 // Config drives showConsent/showBirthYear via the domain's go_live_required /
-// guardian_consent_required — same shape as PublicRegistrationView.lookup.test.tsx.
+// guardian_consent_required.
 const cfgMock = vi.hoisted(() => ({
   value: undefined as Record<string, unknown> | undefined,
   fallback: { brand: { short_name: 'Blue Dots' }, domains: [] },

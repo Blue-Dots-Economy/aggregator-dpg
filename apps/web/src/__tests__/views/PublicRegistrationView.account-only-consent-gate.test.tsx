@@ -7,7 +7,7 @@
  * the surviving call-permission checkbox). The accept → resubmit round trip
  * that proves the consent-recording bug fix lives in
  * `PublicRegistrationView.account-only-consent-submit.test.tsx`, which mocks
- * `ConsentGate` the same way `PublicRegistrationView.lookup.test.tsx` does —
+ * `ConsentGate` —
  * jsdom never lays out the real gate's scrollable reader, so its checkbox
  * cannot be unlocked without stubbing scroll geometry (see
  * `read-progress.ts`'s "unmeasured is not evidence of anything" guard).

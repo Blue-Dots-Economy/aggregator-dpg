@@ -165,7 +165,6 @@ export default async function PublicRegistrationPage({ params }: Readonly<PagePr
   const viewProps: PublicRegistrationViewProps = {
     org,
     slug,
-    network: resolved.network ?? '',
     domain: resolved.domain,
     context: resolved.context,
     schema,

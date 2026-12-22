@@ -110,16 +110,33 @@ describe('<PublicRegistrationView /> field errors (#903)', () => {
     );
   });
 
+  it('submits once, with no identity check before it', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { code: 'INTERNAL', detail: 'x' } }), {
+          status: 500,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    renderView();
+    fill(/Name/, 'Asha');
+    fill(/Mobile/, '9876543210');
+    fireEvent.click(submitButton());
+    await screen.findByRole('alert');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/\/submit$/);
+  });
+
   it('shows one readable banner for a non-field failure and keeps the input', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string) =>
-        url.includes('/lookup')
-          ? new Response('{}', { status: 200 })
-          : new Response(JSON.stringify({ error: { code: 'INTERNAL', detail: 'stack trace' } }), {
-              status: 500,
-              headers: { 'content-type': 'application/json' },
-            }),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: { code: 'INTERNAL', detail: 'stack trace' } }), {
+            status: 500,
+            headers: { 'content-type': 'application/json' },
+          }),
       ),
     );
     renderView();

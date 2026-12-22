@@ -43,11 +43,6 @@ const PAGE_BACKGROUND =
 export interface PublicRegistrationViewProps {
   org: string;
   slug: string;
-  /**
-   * Signalstack network id (e.g. 'blue_dot'), used by the pre-submit identity
-   * probe. An empty string disables the probe.
-   */
-  network?: string;
   domain: string;
   context: Record<string, unknown>;
   schema: RJSFSchema;
@@ -106,15 +101,6 @@ const SIGNALS_REDIRECT_SECONDS = 4;
  */
 type SignalsHandoff =
   { phase: 'counting'; url: string; seconds: number } | { phase: 'navigating'; url: string };
-
-/**
- * Outcome of the pre-submit identity probe: submit normally, or the identity
- * belongs to a different aggregator.
- */
-type LookupOutcome = { kind: 'allow' } | { kind: 'owned_elsewhere' };
-
-/** `GET /api/:org/:slug/lookup`: the field the probe reads. */
-const LookupResponseSchema = z.object({ owned_elsewhere: z.boolean() });
 
 /**
  * `POST /api/:org/:slug/submit`, both the 201 body and the 409 body.
@@ -313,7 +299,6 @@ function identityPhonePattern(schema: unknown, key: string | undefined): string 
 export function PublicRegistrationView({
   org,
   slug,
-  network = '',
   domain,
   context,
   schema,
@@ -341,11 +326,6 @@ export function PublicRegistrationView({
   const [state, setState] = useState<SubmitState>({ status: 'idle' });
   // Post-submit hand-off. `null` means no countdown is running.
   const [handoff, setHandoff] = useState<SignalsHandoff | null>(null);
-  /**
-   * Pre-submit probe outcome. `null` until the probe runs (or after "allow");
-   * `owned_elsewhere` stops the submit and shows its banner.
-   */
-  const [lookup, setLookup] = useState<LookupOutcome | null>(null);
   // Server messages for the account-only form, keyed by payload key.
   const [accountOnlyServerErrors, setAccountOnlyServerErrors] = useState<Record<
     string,
@@ -601,59 +581,6 @@ export function PublicRegistrationView({
   }, [schema, uiSchema]);
 
   /**
-   * Checks, before submit, whether the email or phone belongs to another aggregator.
-   *
-   * Returns `allow` when no identity is given, the network is unknown, the
-   * BFF errors, or the contact is not owned elsewhere. A contact with profiles
-   * under this aggregator is allowed; a participant may have more than one.
-   *
-   * @param values - Current RJSF formData.
-   * @returns Branching outcome consumed by `handleSubmit`.
-   */
-  const runIdentityProbe = async (values: Record<string, unknown>): Promise<LookupOutcome> => {
-    if (!network) return { kind: 'allow' };
-    // Read identity using the network's field names, falling back to common keys.
-    const emailKey = identity?.email;
-    const phoneKey = identity?.phone;
-    const emailRaw = emailKey ? values[emailKey] : values['email'];
-    const phoneRaw = phoneKey
-      ? values[phoneKey]
-      : (values['phone'] ?? values['phone_number'] ?? values['mobile']);
-    const email = typeof emailRaw === 'string' && emailRaw.trim().length > 0 ? emailRaw.trim() : '';
-    const phone = typeof phoneRaw === 'string' && phoneRaw.trim().length > 0 ? phoneRaw.trim() : '';
-    if (!email && !phone) return { kind: 'allow' };
-    const qs = new URLSearchParams();
-    if (email) qs.set('email', email);
-    if (phone) qs.set('phone_number', phone);
-    qs.set('network', network);
-    qs.set('domain', domain);
-    const lookupPath = `/api/${encodeURIComponent(org)}/${encodeURIComponent(slug)}/lookup`;
-    let res: Response;
-    try {
-      res = await fetch(`${lookupPath}?${qs.toString()}`, {
-        method: 'GET',
-        headers: { accept: 'application/json' },
-      });
-    } catch {
-      // Network error: submit normally; the API handles duplicates.
-      return { kind: 'allow' };
-    }
-    if (!res.ok) return { kind: 'allow' };
-    // A body that does not match is treated like a failed probe: submit normally.
-    const body: unknown = await res.json().catch(() => null);
-    const parsed = LookupResponseSchema.safeParse(body);
-    if (!parsed.success) {
-      logShapeError(lookupPath, body, parsed.error.issues);
-      return { kind: 'allow' };
-    }
-    if (parsed.data.owned_elsewhere) return { kind: 'owned_elsewhere' };
-    // Existing profiles under this aggregator (live, draft, or paused) do not
-    // block: the submit creates another profile. Signals enforces the profile
-    // limit and returns `PROFILE_LIMIT_REACHED`. `lifecycle_summary` is not read.
-    return { kind: 'allow' };
-  };
-
-  /**
    * Identity-only submit for `account_only` links.
    *
    * Passes the payload to {@link handleSubmit} as an RJSF-style event.
@@ -680,7 +607,6 @@ export function PublicRegistrationView({
     consentGiven: boolean,
     birthYear: string,
   ): Promise<void> => {
-    setLookup(null);
     setState({ status: 'submitting' });
     const submitPath = `/api/${encodeURIComponent(org)}/${encodeURIComponent(slug)}/submit`;
     try {
@@ -812,15 +738,6 @@ export function PublicRegistrationView({
     // Open the consent gate unless the registrant is a minor, the domain has
     // no consent step, or consent was already accepted this session.
     const needsConsentNow = showConsent && !isMinorForSubmit && !consentAccepted;
-    // Pre-submit probe; always runs.
-    setState({ status: 'submitting' });
-    const outcome = await runIdentityProbe(values);
-    if (outcome.kind !== 'allow') {
-      setLookup(outcome);
-      setState({ status: 'idle' });
-      return;
-    }
-    setLookup(null);
 
     if (needsConsentNow) {
       // Consent content failed to load; show an error instead of an empty gate.
@@ -1043,16 +960,6 @@ export function PublicRegistrationView({
             <>
               {backToChooser}
               {errorBanner}
-              {lookup?.kind === 'owned_elsewhere' ? (
-                <div
-                  role="alert"
-                  data-testid="lookup-owned-elsewhere"
-                  className="mb-5 rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-800"
-                >
-                  <div className="font-semibold">{t('lookup.owned_elsewhere_title')}</div>
-                  <div className="mt-1 text-amber-700">{t('lookup.owned_elsewhere_body')}</div>
-                </div>
-              ) : null}
               {/* `busy` is the form's only in-flight flag. */}
               <MinimalIdentityForm
                 serverErrors={accountOnlyServerErrors}
@@ -1083,42 +990,6 @@ export function PublicRegistrationView({
           <>
             {backToChooser}
             {errorBanner}
-
-            {lookup?.kind === 'owned_elsewhere' ? (
-              <div
-                role="alert"
-                data-testid="lookup-owned-elsewhere"
-                className="mb-5 rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-800"
-              >
-                <div className="font-semibold">{t('lookup.owned_elsewhere_title')}</div>
-                <div className="mt-1 text-amber-700">{t('lookup.owned_elsewhere_body')}</div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLookup(null);
-                    // Clear the identity fields so the user can retry.
-                    // Other field values stay.
-                    setFormData((prev) => {
-                      const next = { ...prev };
-                      for (const key of [
-                        identity?.email,
-                        identity?.phone,
-                        'email',
-                        'phone',
-                        'phone_number',
-                        'mobile',
-                      ]) {
-                        if (key) delete next[key];
-                      }
-                      return next;
-                    });
-                  }}
-                  className="mt-3 text-[12px] font-semibold underline text-amber-900 hover:text-amber-700"
-                >
-                  {t('lookup.owned_elsewhere_cta')}
-                </button>
-              </div>
-            ) : null}
 
             {!isAccountOnly && (
               <RjsfThemedForm

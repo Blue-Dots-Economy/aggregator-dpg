@@ -9,8 +9,7 @@
  * `consentAccepted` state that nothing on this path ever set `true`. A
  * registrant who genuinely consented was recorded as `consent_terms: false`.
  *
- * `ConsentGate` is mocked exactly the way `PublicRegistrationView.lookup.test.tsx`
- * mocks it (capture the props, reach in and fire `onAccept` directly) — its
+ * `ConsentGate` is mocked (capture the props, reach in and fire `onAccept` directly) — its
  * own scroll-to-unlock mechanics are covered by `ConsentGate.test.tsx` and by
  * the real-gate structural assertions in
  * `PublicRegistrationView.account-only-consent-gate.test.tsx`; this file only
@@ -27,7 +26,7 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 
-// Shim ConsentGate exactly as PublicRegistrationView.lookup.test.tsx does:
+// Shim ConsentGate:
 // capture the props and let the test fire `onAccept` directly, bypassing the
 // real gate's scroll-to-unlock mechanics.
 let capturedGateProps: { open: boolean; onAccept: () => void; onCancel?: () => void } | undefined;

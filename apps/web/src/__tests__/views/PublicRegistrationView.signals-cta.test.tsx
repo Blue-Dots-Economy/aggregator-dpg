@@ -9,8 +9,8 @@
  *
  * Covers the two config gates (per-mode `signals_cta`, per-domain
  * `signals_ui_urls`) across both form surfaces — the full-profile RJSF form
- * and the account-only MinimalIdentityForm. RJSF is mocked to the same thin
- * shim used by PublicRegistrationView.lookup.test.tsx.
+ * and the account-only MinimalIdentityForm. RJSF is mocked to a thin
+ * shim.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -122,7 +122,6 @@ function renderView(opts: {
         <PublicRegistrationView
           org="acme"
           slug="winter25"
-          network="blue_dot"
           domain={opts.domain}
           context={{ title: 'Winter 2025 Registration', org_name: 'Acme' }}
           schema={{
