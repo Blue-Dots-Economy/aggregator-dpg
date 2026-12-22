@@ -12,6 +12,13 @@ import { JobTokenStoreBase, openJobToken, sealJobToken, type JobToken } from './
 /** The Redis commands the store uses; an ioredis client satisfies it. */
 export interface JobTokenRedis {
   set(key: string, value: string, mode: 'EX', ttlSeconds: number): Promise<unknown>;
+  set(
+    key: string,
+    value: string,
+    mode: 'EX',
+    ttlSeconds: number,
+    condition: 'XX',
+  ): Promise<unknown>;
   get(key: string): Promise<string | null>;
   del(key: string): Promise<number>;
 }
@@ -35,6 +42,26 @@ export class RedisJobTokenStore extends JobTokenStoreBase {
       return ok(undefined);
     } catch (e) {
       return err(unavailable('put', e));
+    }
+  }
+
+  override async replace(
+    key: string,
+    token: JobToken,
+    ttlSeconds: number,
+  ): Promise<Result<boolean, BaseError>> {
+    try {
+      // XX: only when the key exists, so a token is never revived after its job.
+      const reply = await this.redis.set(
+        key,
+        sealJobToken(token, this.key, key),
+        'EX',
+        ttlSeconds,
+        'XX',
+      );
+      return ok(reply !== null);
+    } catch (e) {
+      return err(unavailable('replace', e));
     }
   }
 

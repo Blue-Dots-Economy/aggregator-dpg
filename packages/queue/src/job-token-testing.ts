@@ -35,6 +35,16 @@ export class InMemoryJobTokenStore extends JobTokenStoreBase {
     return ok(undefined);
   }
 
+  override async replace(
+    key: string,
+    token: JobToken,
+    ttlSeconds: number,
+  ): Promise<Result<boolean, BaseError>> {
+    if (!this.tokens.has(key)) return ok(false);
+    const put = await this.put(key, token, ttlSeconds);
+    return put.success ? ok(true) : put;
+  }
+
   override async get(key: string): Promise<Result<JobToken | null, BaseError>> {
     return ok(this.tokens.get(key) ?? null);
   }
