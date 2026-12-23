@@ -20,6 +20,8 @@ import { ACTING_NOT_READY, errorKey, startActing } from '@/lib/console-client';
 export const CONSOLE_DASHBOARD_HREF = '/console/dashboard';
 /** The caller's own organisation. */
 export const CONSOLE_PROFILE_HREF = '/console/profile';
+/** The Exchange pages. */
+export const CONSOLE_EXCHANGE_HREF = '/console/exchange';
 /** Keys the "Onboard participants" entry; the acting route answers with the page to open. */
 const OWN_ONBOARDING_KEY = '/onboarding';
 
@@ -29,6 +31,7 @@ const OWN_ONBOARDING_KEY = '/onboarding';
  * @param props.teamHref - The caller's team page, or `null` when it has no team to manage.
  * @param props.showProfile - The caller owns one organisation to show as its profile.
  * @param props.account - The account card: the admin's name and role.
+ * @param props.showExchange - The caller may operate exchanges and the Exchange feature is on.
  * @param props.ownCoordinatorAccountId - The owner's own coordinator account, from `read/me`; none hides "Onboard participants".
  */
 export function ConsoleSidebar({
@@ -36,9 +39,11 @@ export function ConsoleSidebar({
   showProfile,
   account,
   ownCoordinatorAccountId = null,
+  showExchange = false,
 }: Readonly<{
   teamHref: string | null;
   showProfile: boolean;
+  showExchange?: boolean;
   account: SidebarAccount;
   ownCoordinatorAccountId?: string | null;
 }>) {
@@ -75,6 +80,9 @@ export function ConsoleSidebar({
         ]
       : []),
     { to: '/console/orgs', label: t('nav.organisations'), icon: 'briefcase' as const },
+    ...(showExchange
+      ? [{ to: CONSOLE_EXCHANGE_HREF, label: t('nav.exchange'), icon: 'link' as const }]
+      : []),
     ...(showProfile
       ? [{ to: CONSOLE_PROFILE_HREF, label: t('nav.profile'), icon: 'user' as const }]
       : []),

@@ -35,6 +35,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('next-intl/server', () => ({ getTranslations: vi.fn(async () => (k: string) => k) }));
 vi.mock('@/lib/support-enabled.server', () => ({ fetchSupportEnabled: async () => false }));
+vi.mock('@/lib/features.server', () => ({ exchangeEnabled: async () => false }));
 vi.mock('@/lib/signals-roles', () => ({ resolveSignalsRealmRoles: async () => [] }));
 vi.mock('@/components/shell/Sidebar', () => ({ Sidebar: () => <nav /> }));
 vi.mock('@/components/console/ConsoleSidebar', () => ({ ConsoleSidebar: () => <nav /> }));

@@ -2,7 +2,7 @@
  * Server-side read of the aggregator's deploy-time capability flags.
  *
  * Flags come from `GET /v1/aggregator-config` (`features.custom_roles`,
- * `features.owner_self_add`). The console layout, roles page, role-mutation BFF
+ * `features.owner_self_add`, `features.exchange`). The console layout, roles page, role-mutation BFF
  * routes, team pages and organisation registration read them here. Fails safe
  * to `false` and `owner`, so an api problem hides the admin screens and keeps
  * the console's "Add myself to My Team" step.
@@ -26,6 +26,8 @@ export interface AggregatorFeatures {
   owner_self_add: OwnerSelfAddMode;
   /** The role an invited organisation is shown with; `null` when the api does not say. */
   invite_role_label: string | null;
+  /** The Exchange pages are on (the api has an Exchange Adapter configured). */
+  exchange: boolean;
 }
 
 const FETCH_TIMEOUT_MS = 5000;
@@ -35,6 +37,7 @@ const DEFAULT_FEATURES: AggregatorFeatures = {
   custom_roles: false,
   owner_self_add: 'owner',
   invite_role_label: null,
+  exchange: false,
 };
 
 /** The `features` block of `/v1/aggregator-config`. A missing flag is off. */
@@ -42,6 +45,7 @@ const FeaturesConfigSchema = z.object({
   features: z
     .object({
       custom_roles: z.boolean().optional(),
+      exchange: z.boolean().optional(),
       // An unknown value reads as the default, so one new mode cannot turn every flag off.
       owner_self_add: OwnerSelfAddModeSchema.optional().catch(undefined),
     })
@@ -108,6 +112,7 @@ export const getAggregatorFeatures = cache(
         custom_roles: cfg.data.features?.custom_roles === true,
         owner_self_add: cfg.data.features?.owner_self_add ?? DEFAULT_FEATURES.owner_self_add,
         invite_role_label: label || null,
+        exchange: cfg.data.features?.exchange === true,
       };
     } catch (err) {
       warnSafe({
@@ -137,4 +142,13 @@ export async function customRolesEnabled(): Promise<boolean> {
  */
 export async function ownerSelfAddMode(): Promise<OwnerSelfAddMode> {
   return (await getAggregatorFeatures()).owner_self_add;
+}
+
+/**
+ * Whether the Exchange pages are on for this deployment.
+ *
+ * @returns True when the api reports `features.exchange === true`.
+ */
+export async function exchangeEnabled(): Promise<boolean> {
+  return (await getAggregatorFeatures()).exchange;
 }
