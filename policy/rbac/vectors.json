@@ -411,6 +411,67 @@
         "allow": true,
         "reasons": []
       }
+    },
+    {
+      "name": "network admin operates exchanges at the root",
+      "input": {
+        "capability": "exchange.operate",
+        "actor": {
+          "userId": "u-1",
+          "active": true,
+          "permissions": [
+            "agreement.manage",
+            "campaigns.run",
+            "contact.unmask",
+            "exchange.operate",
+            "network.administer",
+            "org.manage",
+            "orgs.block",
+            "orgs.onboard",
+            "profiles.export",
+            "profiles.move",
+            "profiles.onboard",
+            "profiles.retire",
+            "profiles.verify",
+            "profiles.view"
+          ]
+        },
+        "org": {
+          "id": "NF",
+          "orgType": "network_facilitator"
+        }
+      },
+      "expected": {
+        "allow": true,
+        "reasons": []
+      }
+    },
+    {
+      "name": "org admin cannot operate exchanges",
+      "input": {
+        "capability": "exchange.operate",
+        "actor": {
+          "userId": "u-1",
+          "active": true,
+          "permissions": [
+            "campaigns.run",
+            "contact.unmask",
+            "org.manage",
+            "profiles.export",
+            "profiles.onboard",
+            "profiles.retire",
+            "profiles.view"
+          ]
+        },
+        "org": {
+          "id": "A",
+          "orgType": "aggregator"
+        }
+      },
+      "expected": {
+        "allow": false,
+        "reasons": ["not_held"]
+      }
     }
   ]
 }

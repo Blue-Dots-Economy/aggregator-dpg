@@ -43,23 +43,24 @@ flowchart LR
 
 ## 2. Permissions
 
-| Key                      | Resource      | Action        | Meaning                                                                   | Sensitive            |
-| ------------------------ | ------------- | ------------- | ------------------------------------------------------------------------- | -------------------- |
-| `profiles.view`          | profiles      | view          | See masked profiles, dashboards, metrics                                  | -                    |
-| `profiles.export`        | profiles      | export        | Download masked lists                                                     | -                    |
-| `profiles.view_pii`      | profiles      | view_pii      | See and export decrypted details                                          | Audited              |
-| `profiles.onboard`       | profiles      | onboard       | Links, bulk uploads, forms; edit and pause profiles                       | -                    |
-| `profiles.verify`        | profiles      | verify        | Mark profiles verified                                                    | -                    |
-| `profiles.retire`        | profiles      | retire        | Retire a profile (irreversible)                                           | -                    |
-| `profiles.move`          | profiles      | move          | Move profiles to another aggregator                                       | -                    |
-| `profiles.act_on_behalf` | profiles      | act_on_behalf | Connect or apply for a profile's owner                                    | Service clients only |
-| `campaigns.run`          | campaigns     | run           | Email and voice campaigns                                                 | Audited              |
-| `orgs.onboard`           | organisations | onboard       | Invite and approve child organisations                                    | -                    |
-| `orgs.block`             | organisations | block         | Suspend or remove a child organisation                                    | -                    |
-| `org.manage`             | organisation  | manage        | Organisation profile; invite and approve coordinators; assign their roles | -                    |
-| `contact.unmask`         | contacts      | unmask        | See the full email and phone of users in reach                            | Audited              |
-| `agreement.manage`       | agreements    | manage        | Create and link agreements (terms, privacy, consent)                      | -                    |
-| `network.administer`     | network       | administer    | Network configuration, service clients, audit, bans; assign admin roles   | -                    |
+| Key                      | Resource      | Action        | Meaning                                                                             | Sensitive            |
+| ------------------------ | ------------- | ------------- | ----------------------------------------------------------------------------------- | -------------------- |
+| `profiles.view`          | profiles      | view          | See masked profiles, dashboards, metrics                                            | -                    |
+| `profiles.export`        | profiles      | export        | Download masked lists                                                               | -                    |
+| `profiles.view_pii`      | profiles      | view_pii      | See and export decrypted details                                                    | Audited              |
+| `profiles.onboard`       | profiles      | onboard       | Links, bulk uploads, forms; edit and pause profiles                                 | -                    |
+| `profiles.verify`        | profiles      | verify        | Mark profiles verified                                                              | -                    |
+| `profiles.retire`        | profiles      | retire        | Retire a profile (irreversible)                                                     | -                    |
+| `profiles.move`          | profiles      | move          | Move profiles to another aggregator                                                 | -                    |
+| `profiles.act_on_behalf` | profiles      | act_on_behalf | Connect or apply for a profile's owner                                              | Service clients only |
+| `campaigns.run`          | campaigns     | run           | Email and voice campaigns                                                           | Audited              |
+| `orgs.onboard`           | organisations | onboard       | Invite and approve child organisations                                              | -                    |
+| `orgs.block`             | organisations | block         | Suspend or remove a child organisation                                              | -                    |
+| `org.manage`             | organisation  | manage        | Organisation profile; invite and approve coordinators; assign their roles           | -                    |
+| `contact.unmask`         | contacts      | unmask        | See the full email and phone of users in reach                                      | Audited              |
+| `agreement.manage`       | agreements    | manage        | Create and link agreements (terms, privacy, consent)                                | -                    |
+| `network.administer`     | network       | administer    | Network configuration, service clients, audit, bans; assign admin roles             | -                    |
+| `exchange.operate`       | exchange      | operate       | Connect to other exchanges; approve, reject, suspend and remove exchange handshakes | -                    |
 
 ---
 
@@ -91,6 +92,7 @@ flowchart LR
 | `contact.unmask`         | ✓             | ✓         | -             | -           | -          | -           |
 | `agreement.manage`       | ✓             | -         | -             | -           | -          | -           |
 | `network.administer`     | ✓             | -         | -             | -           | -          | -           |
+| `exchange.operate`       | ✓             | -         | -             | -           | -          | -           |
 
 **Change from today's access, at `RBAC_MODE=enforce`.** No admin role holds `profiles.view_pii`, and PII Access is a coordinator role, so once an instance enforces, no admin (the network admin included) can export decrypted participant details (`POST /v1/campaign/export`, `POST /v1/dashboard/export/profiles`) or download a bulk upload's `errors.csv`. This is by design: decrypted data is reached only by a named coordinator holding PII Access for at most 90 days. Org Admin also no longer approves other organisations (`orgs.onboard`; assign Org Onboarder), and a coordinator no longer downloads masked lists (`profiles.export`; assign Data Export). The backfill (`scripts/sql/rbac-backfill-roles.sql`) restores the coordinator side only.
 

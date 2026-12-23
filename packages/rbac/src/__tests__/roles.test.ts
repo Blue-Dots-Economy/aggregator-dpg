@@ -15,6 +15,7 @@ const MATRIX: Record<string, string[]> = {
     'agreement.manage',
     'campaigns.run',
     'contact.unmask',
+    'exchange.operate',
     'network.administer',
     'orgs.block',
     'orgs.onboard',

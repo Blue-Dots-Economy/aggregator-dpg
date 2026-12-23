@@ -2907,7 +2907,7 @@ describe('console routes /v1/user, /v1/org', () => {
           'org_onboarder',
           'pii_access',
         ]);
-        expect((res.json() as { permissions: unknown[] }).permissions).toHaveLength(15);
+        expect((res.json() as { permissions: unknown[] }).permissions).toHaveLength(16);
         expect((await get('/v1/roles', 'coord')).statusCode).toBe(403);
       });
 

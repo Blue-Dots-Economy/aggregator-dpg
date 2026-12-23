@@ -6,6 +6,13 @@
   ],
   "routes": [
     {
+      "method": "DELETE",
+      "path": "/v1/exchange/exchanges/:id",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
       "method": "GET",
       "path": "/health/live",
       "access": {
@@ -136,6 +143,34 @@
       "path": "/v1/dashboard/export",
       "access": {
         "capability": "profiles.export"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/exchange/events",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/exchange/exchanges",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/exchange/exchanges/:id",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/exchange/requests",
+      "access": {
+        "capability": "exchange.operate"
       }
     },
     {
@@ -398,6 +433,55 @@
     },
     {
       "method": "POST",
+      "path": "/v1/exchange/exchanges",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/exchange/exchanges/:id/resume",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/exchange/exchanges/:id/suspend",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/exchange/exchanges/preview",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/exchange/requests/:requestId/approve",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/exchange/requests/:requestId/reject",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/exchange/requests/:requestId/resend",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "POST",
       "path": "/v1/links/:id/activate",
       "access": {
         "capability": "profiles.onboard"
@@ -549,6 +633,13 @@
       "path": "/v1/user/self/add",
       "access": {
         "capability": "org.manage"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/exchange/exchanges/:id/mappings",
+      "access": {
+        "capability": "exchange.operate"
       }
     }
   ]

@@ -2,6 +2,7 @@
 
 exports[`declared route table > declares every route of the app 1`] = `
 {
+  "DELETE /v1/exchange/exchanges/:id": "exchange.operate",
   "GET /health/live": "public",
   "GET /health/ready": "public",
   "GET /public/v1/aggregators/:orgSlug/links/:slug": "public",
@@ -21,6 +22,10 @@ exports[`declared route table > declares every route of the app 1`] = `
   "GET /v1/campaign/voice/:job_id": "profiles.view",
   "GET /v1/dashboard": "profiles.view",
   "GET /v1/dashboard/export": "profiles.export",
+  "GET /v1/exchange/events": "exchange.operate",
+  "GET /v1/exchange/exchanges": "exchange.operate",
+  "GET /v1/exchange/exchanges/:id": "exchange.operate",
+  "GET /v1/exchange/requests": "exchange.operate",
   "GET /v1/links": "profiles.view",
   "GET /v1/links/:id": "profiles.view",
   "GET /v1/links/voice-bots": "profiles.onboard",
@@ -56,6 +61,13 @@ exports[`declared route table > declares every route of the app 1`] = `
   "POST /v1/campaign/export": "profiles.view_pii",
   "POST /v1/campaign/voice": "campaigns.run",
   "POST /v1/dashboard/export/profiles": "profiles.view_pii",
+  "POST /v1/exchange/exchanges": "exchange.operate",
+  "POST /v1/exchange/exchanges/:id/resume": "exchange.operate",
+  "POST /v1/exchange/exchanges/:id/suspend": "exchange.operate",
+  "POST /v1/exchange/exchanges/preview": "exchange.operate",
+  "POST /v1/exchange/requests/:requestId/approve": "exchange.operate",
+  "POST /v1/exchange/requests/:requestId/reject": "exchange.operate",
+  "POST /v1/exchange/requests/:requestId/resend": "exchange.operate",
   "POST /v1/links/:id/activate": "profiles.onboard",
   "POST /v1/links/:id/deactivate": "profiles.onboard",
   "POST /v1/links/create": "profiles.onboard",
@@ -77,5 +89,6 @@ exports[`declared route table > declares every route of the app 1`] = `
   "POST /v1/user/role/revoke/:id": "signed_in",
   "POST /v1/user/search": "org.manage|network.administer",
   "POST /v1/user/self/add": "org.manage",
+  "PUT /v1/exchange/exchanges/:id/mappings": "exchange.operate",
 }
 `;

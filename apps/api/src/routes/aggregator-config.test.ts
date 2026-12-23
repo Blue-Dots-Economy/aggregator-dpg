@@ -13,6 +13,8 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { config } from '../config.js';
 import { _setNetworkConfig } from '../services/network-config.js';
+import { _setExchangeAdapterClient } from '../services/exchange-adapter.js';
+import { ExchangeAdapterClientFake } from '@aggregator-dpg/exchange-adapter-client/testing';
 import { buildBlueDotConfig } from '@aggregator-dpg/network-config/testing';
 import type { ResolvedNetworkConfig } from '@aggregator-dpg/network-config/interface';
 
@@ -318,7 +320,22 @@ describe('GET /v1/aggregator-config', () => {
   it('always exposes features.custom_roles, false by default (opt-in)', async () => {
     const res = await app.inject({ method: 'GET', url: '/v1/aggregator-config' });
     const body = res.json() as { features: { custom_roles: boolean } };
-    expect(body.features).toEqual({ custom_roles: false, owner_self_add: 'owner' });
+    expect(body.features).toEqual({
+      custom_roles: false,
+      owner_self_add: 'owner',
+      exchange: false,
+    });
+  });
+
+  it('reports features.exchange=true only when the Adapter client is configured', async () => {
+    _setExchangeAdapterClient(new ExchangeAdapterClientFake());
+    try {
+      const res = await app.inject({ method: 'GET', url: '/v1/aggregator-config' });
+      const body = res.json() as { features: { exchange: boolean } };
+      expect(body.features.exchange).toBe(true);
+    } finally {
+      _setExchangeAdapterClient(undefined);
+    }
   });
 
   it('exposes the bulk-upload size limit', async () => {

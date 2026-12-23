@@ -37,6 +37,8 @@ const MEANINGS: Record<Capability, string> = {
   'contact.unmask': 'See the full email and phone of users in reach',
   'agreement.manage': 'Create and link agreements (terms, privacy, consent)',
   'network.administer': 'Network configuration, service clients, audit, bans; assign admin roles',
+  'exchange.operate':
+    'Connect to other exchanges; approve, reject, suspend and remove exchange handshakes',
 };
 
 /** Resource names differ from the key prefix where the key is singular. */

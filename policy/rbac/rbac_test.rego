@@ -23,7 +23,7 @@ all_capabilities := [
 	"profiles.view", "profiles.export", "profiles.view_pii", "profiles.onboard",
 	"profiles.verify", "profiles.retire", "profiles.move", "profiles.act_on_behalf",
 	"campaigns.run", "orgs.onboard", "orgs.block", "org.manage",
-	"contact.unmask", "agreement.manage", "network.administer",
+	"contact.unmask", "agreement.manage", "network.administer", "exchange.operate",
 ]
 
 # For every vector's actor and organisation, the permission list equals

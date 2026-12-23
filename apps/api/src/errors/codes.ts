@@ -742,6 +742,56 @@ export const ERR = {
     detail: 'You must confirm that the details in this file have been verified.',
     hint: 'bulk_upload_confirmation is mandatory for this participant type and verification_confirmed was not true.',
   },
+  // ── Exchange Adapter (/v1/exchange/*) ───────────────────────────────────
+  EXCHANGE_ADAPTER_UNAVAILABLE: {
+    code: 'EXCHANGE_ADAPTER_UNAVAILABLE',
+    status: 502,
+    title: 'Exchange service unavailable',
+    detail: 'The exchange service did not answer. Please try again shortly.',
+    hint: 'The Exchange Adapter timed out, refused the connection, answered 5xx, or returned an unreadable body, after retries. Check EXCHANGE_ADAPTER_URL and the Adapter logs; the client error is in the log line.',
+  },
+  EXCHANGE_ADAPTER_AUTH_FAILED: {
+    code: 'EXCHANGE_ADAPTER_AUTH_FAILED',
+    status: 502,
+    title: 'Exchange service refused this server',
+    detail: 'The exchange service did not accept this server. Please contact support.',
+    hint: 'The Adapter answered 401 or 403 to the client-credentials token after one refresh. Check that the Keycloak client is on the Adapter operatorApi settings.clientIds and that issuer and jwksUrl match the realm.',
+  },
+  EXCHANGE_PEER_FAILED: {
+    code: 'EXCHANGE_PEER_FAILED',
+    status: 502,
+    title: 'Other exchange could not be verified',
+    detail: 'The other exchange could not be fetched or verified.',
+    hint: 'The Adapter answered 502 for a peer fetch or signature check; the Adapter message is in the detail.',
+  },
+  EXCHANGE_BAD_REQUEST: {
+    code: 'EXCHANGE_BAD_REQUEST',
+    status: 400,
+    title: 'Exchange request refused',
+    detail: 'The exchange service refused this request.',
+    hint: 'The Adapter answered 400; its message replaces the detail.',
+  },
+  EXCHANGE_NOT_FOUND: {
+    code: 'EXCHANGE_NOT_FOUND',
+    status: 404,
+    title: 'Exchange item not found',
+    detail: 'The exchange or request does not exist.',
+    hint: 'The Adapter answered 404; its message replaces the detail.',
+  },
+  EXCHANGE_CONFLICT: {
+    code: 'EXCHANGE_CONFLICT',
+    status: 409,
+    title: 'Exchange action not allowed',
+    detail: 'The action conflicts with the current state of the exchange or request.',
+    hint: 'The Adapter answered 409; its message replaces the detail.',
+  },
+  EXCHANGE_GONE: {
+    code: 'EXCHANGE_GONE',
+    status: 410,
+    title: 'Exchange request expired',
+    detail: 'The request has expired.',
+    hint: 'The Adapter answered 410; its message replaces the detail.',
+  },
 } as const satisfies Record<string, ErrorCatalogueEntry>;
 
 export type ErrorCode = keyof typeof ERR;

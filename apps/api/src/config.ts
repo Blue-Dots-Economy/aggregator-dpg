@@ -7,6 +7,7 @@
 
 import { z } from 'zod';
 import { storageConfigFields } from '@aggregator-dpg/object-storage/config';
+import { exchangeAdapterConfigFields } from '@aggregator-dpg/exchange-adapter-client/config';
 import { credentialServiceConfigFields } from '@aggregator-dpg/profile-verification/config';
 import { OwnerSelfAddModeSchema } from '@aggregator-dpg/shared-primitives/user-org';
 import { dumpFilesSchema } from './services/object-storage/dump-keys.js';
@@ -229,6 +230,10 @@ const ConfigSchema = z.object({
    */
   SIGNALSTACK_ACTING_ORG_ID: z.string().optional(),
   ...credentialServiceConfigFields,
+  // ─── Exchange Adapter ───────────────────────────────────────────────────
+  // Calls use the SIGNALSTACK_CLIENT_ID / SIGNALSTACK_CLIENT_SECRET client and the
+  // Keycloak settings. Without EXCHANGE_ADAPTER_URL the /v1/exchange routes answer 404.
+  ...exchangeAdapterConfigFields,
   /** Tries per sign or attach step on the Verify click; one quick retry keeps the coordinator from waiting long. */
   VERIFY_ATTEMPTS: z.coerce.number().int().min(1).default(2),
   /** Wait before each retry of a sign or attach step on the Verify click. */
