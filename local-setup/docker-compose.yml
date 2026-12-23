@@ -668,6 +668,10 @@ services:
       # aggregator-envoy, which refuses protected routes without a catalogue).
       RBAC_MODE: ${RBAC_MODE:-enforce}
       OPA_URL: http://opa:8181
+      EXCHANGE_ADAPTER_URL: ${EXCHANGE_ADAPTER_URL:-}
+      EXCHANGE_ADAPTER_TIMEOUT_MS: ${EXCHANGE_ADAPTER_TIMEOUT_MS:-30000}
+      EXCHANGE_ADAPTER_RETRIES: ${EXCHANGE_ADAPTER_RETRIES:-1}
+      EXCHANGE_ADAPTER_BACKOFF_MS: ${EXCHANGE_ADAPTER_BACKOFF_MS:-200}
     volumes:
       - ../config:/app/config:ro
     healthcheck:

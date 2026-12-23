@@ -577,6 +577,14 @@ services:
       # blocking anything.
       RBAC_MODE: ${RBAC_MODE:-log}
       OPA_URL: ${OPA_URL:-http://opa:8181}
+      # Exchange Adapter (/v1/exchange). Off while EXCHANGE_ADAPTER_URL is blank. Calls use
+      # this Keycloak client (it must be on the Adapter's operatorApi clientIds).
+      SIGNALSTACK_CLIENT_ID: ${SIGNALSTACK_CLIENT_ID:-}
+      SIGNALSTACK_CLIENT_SECRET: ${SIGNALSTACK_CLIENT_SECRET:-}
+      EXCHANGE_ADAPTER_URL: ${EXCHANGE_ADAPTER_URL:-}
+      EXCHANGE_ADAPTER_TIMEOUT_MS: ${EXCHANGE_ADAPTER_TIMEOUT_MS:-30000}
+      EXCHANGE_ADAPTER_RETRIES: ${EXCHANGE_ADAPTER_RETRIES:-1}
+      EXCHANGE_ADAPTER_BACKOFF_MS: ${EXCHANGE_ADAPTER_BACKOFF_MS:-200}
     # No host port mapping — reached only through `envoy` (nginx /backend/, web).
     # See `extra_hosts` rationale on the web service: api hits Keycloak via
     # the public URL for both admin REST + JWKS, so we short-circuit DNS to
