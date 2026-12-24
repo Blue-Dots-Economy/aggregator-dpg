@@ -1,10 +1,10 @@
-GET /v1/aggregator-config added the required property 'domains/items/verification/required_fields' to the response with the '200' status
-GET /v1/participants/{itemId}/verification added the required property 'fields' to the response with the '200' status
-GET /v1/participants/{itemId}/verification added the required property 'needs_review' to the response with the '200' status
-GET /v1/participants/{itemId}/verification added the required property 'required_total' to the response with the '200' status
-GET /v1/participants/{itemId}/verification added the required property 'required_verified' to the response with the '200' status
-GET /v1/participants/{itemId}/verification added the required property 'signed_at' to the response with the '200' status
-POST /v1/participants/{itemId}/verify added the new 'pending' enum value to the 'status' response property for the response status '200'
-POST /v1/participants/{itemId}/verify added the required property 'signed' to the response with the '200' status
-POST /v1/participants/{itemId}/verify added the required property 'signed_at' to the response with the '200' status
-POST /v1/participants/{itemId}/verify added the required property 'verified_fields' to the response with the '200' status
+GET /v1/aggregator-config added the required property `domains/items/verification/required_fields` to the response with the `200` status
+GET /v1/participants/{itemId}/verification added the required property `fields` to the response with the `200` status
+GET /v1/participants/{itemId}/verification added the required property `needs_review` to the response with the `200` status
+GET /v1/participants/{itemId}/verification added the required property `required_total` to the response with the `200` status
+GET /v1/participants/{itemId}/verification added the required property `required_verified` to the response with the `200` status
+GET /v1/participants/{itemId}/verification added the required property `signed_at` to the response with the `200` status
+POST /v1/participants/{itemId}/verify added the new `pending` enum value to the `status` response property for the response status `200`
+POST /v1/participants/{itemId}/verify added the required property `signed` to the response with the `200` status
+POST /v1/participants/{itemId}/verify added the required property `signed_at` to the response with the `200` status
+POST /v1/participants/{itemId}/verify added the required property `verified_fields` to the response with the `200` status
