@@ -828,9 +828,9 @@ interface ParticipantTableProps<R extends ParticipantBase> {
   verificationCounts?: VerificationCounts | null | undefined;
   verificationTab?: VerificationTab | undefined;
   onVerificationTabChange?: ((next: VerificationTab) => void) | undefined;
-  /** Joining filters; omit `onJoiningChange` to hide them. */
-  joining?: JoiningFilterValue | undefined;
-  onJoiningChange?: ((next: JoiningFilterValue) => void) | undefined;
+  /** The joining filters' values. */
+  joining: JoiningFilterValue;
+  onJoiningChange: (next: JoiningFilterValue) => void;
 }
 
 function ParticipantTable<R extends ParticipantBase>({
@@ -852,7 +852,7 @@ function ParticipantTable<R extends ParticipantBase>({
   verificationCounts = null,
   verificationTab = 'all',
   onVerificationTabChange,
-  joining = NO_JOINING_FILTER,
+  joining,
   onJoiningChange,
 }: ParticipantTableProps<R>) {
   const t = useTranslations('dashboard');
@@ -1043,7 +1043,7 @@ function ParticipantTable<R extends ParticipantBase>({
               ]}
             />
           ) : null}
-          {onJoiningChange ? <JoiningFilter value={joining} onChange={onJoiningChange} /> : null}
+          <JoiningFilter value={joining} onChange={onJoiningChange} />
           <div ref={filterRef} className="relative ml-auto sm:ml-0">
             <Button
               kind={filterActive ? 'primary' : 'ghost'}
