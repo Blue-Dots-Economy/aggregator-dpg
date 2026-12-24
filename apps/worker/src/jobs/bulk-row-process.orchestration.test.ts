@@ -522,6 +522,7 @@ describe('processBulkRow — signalstack push outcomes', () => {
     ['DOMAIN_LOCKED', 'duplicate'],
     ['USER_ALREADY_EXISTS', 'duplicate'],
     ['IDENTITY_CONFLICT', 'duplicate'],
+    ['IDENTITY_MISMATCH', 'duplicate'],
     ['PROFILE_LIMIT_REACHED', 'limit_reached'],
     ['UNSERVED_DOMAIN', 'system_error'],
     ['ONBOARD_FAILED', 'system_error'],
