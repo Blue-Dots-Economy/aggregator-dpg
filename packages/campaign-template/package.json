@@ -15,6 +15,10 @@
     "./content": {
       "import": "./dist/content.js",
       "types": "./dist/content.d.ts"
+    },
+    "./plain-text": {
+      "import": "./dist/plain-text.js",
+      "types": "./dist/plain-text.d.ts"
     }
   },
   "scripts": {

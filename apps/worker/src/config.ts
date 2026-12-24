@@ -7,6 +7,7 @@
 import { credentialServiceConfigFields } from '@aggregator-dpg/profile-verification/config';
 import { z } from 'zod';
 import { storageConfigFields } from '@aggregator-dpg/object-storage/config';
+import { notifyConfigFields } from '@aggregator-dpg/notification-client/config';
 import {
   assertSignalStackClientIdentity,
   assertTlsPosture,
@@ -127,6 +128,10 @@ const ConfigSchema = z.object({
    * treated as stalled by the watchdog and failed. Default 900 (15 min).
    */
   CAMPAIGN_STALL_SECONDS: z.coerce.number().int().positive().default(900),
+
+  // ─── Campaign and export email transport ───────────────────────────────
+  // Shared with the api via @aggregator-dpg/notification-client/config.
+  ...notifyConfigFields,
 
   // ─── Campaign voice channel ────────────────────────────────────────────
   /** Voice campaign provider (currently only `raya` is supported). */
