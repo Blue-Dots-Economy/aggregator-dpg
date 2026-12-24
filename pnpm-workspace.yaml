@@ -2,6 +2,7 @@ packages:
   - 'apps/*'
   - 'services/*'
   - 'packages/*'
+  - 'tools/*'
 
 # Every override belongs in THIS block. pnpm 10 reads overrides from exactly one
 # source: adding a `pnpm.overrides` block to the root `package.json` does not merge

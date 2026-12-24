@@ -5,9 +5,9 @@ import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..');
 
-/** Workspaces with TypeScript sources: every `apps/*` and `packages/*` with a `src/` folder. */
+/** Workspaces with TypeScript sources: every `apps/*`, `packages/*` and `tools/*` with a `src/` folder. */
 function sourceWorkspaces() {
-  return ['apps', 'packages'].flatMap((group) =>
+  return ['apps', 'packages', 'tools'].flatMap((group) =>
     readdirSync(join(root, group), { withFileTypes: true })
       .filter((d) => d.isDirectory() && existsSync(join(root, group, d.name, 'src')))
       .map((d) => `${group}/${d.name}`),
@@ -19,6 +19,7 @@ test('finds the workspaces to check', () => {
   assert.ok(found.includes('apps/api'));
   assert.ok(found.includes('apps/worker'));
   assert.ok(found.includes('packages/shared-primitives'));
+  assert.ok(found.includes('tools/ns-catalogue'));
 });
 
 test('every workspace with sources has a lint script, so turbo lints it', () => {
