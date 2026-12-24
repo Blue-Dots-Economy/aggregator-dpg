@@ -648,6 +648,7 @@
       "error_u18": "A child's profile is created by a parent or guardian from their own account in the Signals app.",
       "error_consent_required": "Please accept the terms and privacy policy to continue.",
       "error_profile_limit": "This phone or email already has the maximum number of profiles.",
+      "error_identity_mismatch": "The email and phone number belong to two different users. Check both and try again.",
       "voice_done_new_title": "You're all set",
       "voice_done_existing_title": "You already have an account",
       "voice_call_cta": "Call {phone}",

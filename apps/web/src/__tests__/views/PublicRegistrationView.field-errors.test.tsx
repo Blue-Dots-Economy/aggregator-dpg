@@ -132,6 +132,26 @@ describe('<PublicRegistrationView /> field errors (#903)', () => {
     expect(screen.getByLabelText(/Name/)).toHaveValue('Asha');
   });
 
+  it('says the email and phone belong to two different users', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.includes('/lookup')
+          ? new Response('{}', { status: 200 })
+          : new Response(JSON.stringify({ error: { code: 'IDENTITY_MISMATCH' } }), {
+              status: 400,
+              headers: { 'content-type': 'application/json' },
+            }),
+      ),
+    );
+    renderView();
+    fill(/Name/, 'Asha');
+    fill(/Mobile/, '9876543210');
+    fireEvent.click(submitButton());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The email and phone number belong to two different users.');
+  });
+
   it('marks the field the server rejected', async () => {
     const fetchMock = vi.fn(
       async () =>
