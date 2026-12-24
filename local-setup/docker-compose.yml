@@ -278,6 +278,7 @@ services:
       AGGREGATOR_API_SECRET: ${OIDC_API_CLIENT_SECRET:-aggregator-api-local-dev-secret}
       AGGREGATOR_PORTAL_SECRET: ${OIDC_PORTAL_CLIENT_SECRET:-aggregator-portal-local-dev-secret}
       AGGREGATOR_BFF_SECRET: ${OIDC_BFF_CLIENT_SECRET:-aggregator-bff-local-dev-secret}
+      AGGREGATOR_NOTIFY_SECRET: ${NOTIFY_CLIENT_SECRET:-aggregator-notify-local-dev-secret}
       # Signals-side client secrets (Phase B realm merge). signals-api's must
       # match KEYCLOAK_API_CLIENT_SECRET below; aggregator-dpg's must match
       # SIGNALSTACK_CLIENT_SECRET on aggregator-api/worker (same var).
