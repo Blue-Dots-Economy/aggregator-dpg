@@ -1034,7 +1034,7 @@ describe('console routes /v1/user, /v1/org', () => {
       _setConsentLedger(null);
     });
 
-    it('adds the owner as an active coordinator of its org, with no Keycloak write', async () => {
+    it("adds the owner as an active coordinator of its org, writing only the login's Signals org", async () => {
       const spies = spyUserWrites();
 
       const res = await selfAdd('a', { org_id: ORG_A });
@@ -1042,7 +1042,13 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(201);
       const body = res.json() as { id: string; status: string; serves: string[] };
       expect(body).toMatchObject({ status: 'active', serves: ['seeker'] });
-      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+      // #1280: only `signalstack_org_id`, so the owner's token names the org to Signals.
+      for (const spy of spies) {
+        for (const call of spy.mock.calls) {
+          expect(spy.getMockName()).toBe('setAttributes');
+          expect(Object.keys(call[1] as object)).toEqual(['signalstack_org_id']);
+        }
+      }
       expect(await getIdentityStore().accountsOf('keycloak', 'sub-a')).toEqual({
         ok: true,
         value: { admin: OWNER_A, coordinator: body.id },

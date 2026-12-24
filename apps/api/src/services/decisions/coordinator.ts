@@ -20,6 +20,7 @@ import { getIdpAdmin, KC_ATTR } from '../idp-admin/index.js';
 import { IDP_PROVIDER } from '../idp-admin/provider.js';
 import { getIdentityStore } from '../identity-store/index.js';
 import { isSharedLogin } from '../auth/shared-login.js';
+import { syncLoginOrg } from '../auth/login-org.js';
 import { getSignalStackWriter } from '../signalstack.js';
 import { getNetworkConfig } from '../network-config.js';
 import { servedDomains } from '../user-store/serves.js';
@@ -214,6 +215,11 @@ async function approve( // NOSONAR typescript:S3776 — inherently branchy decis
   }
   // RBAC edge: the coordinator now holds its base role; refresh its token claim.
   requestTokenRolesSync([aggregator.id], 'coordinator_approved');
+  // The owner's login acts for this account's Signals org (#1280); a login
+  // holds one coordinator account, so it is the only org. Written after the
+  // commit point so a lost approval leaves the login alone. Soft-fail: the
+  // first acting call repairs it.
+  if (sharedLogin && signalstackOrgId) await syncLoginOrg(kcUserId, signalstackOrgId, undefined);
   if (signalstackOrgId) {
     const db = await store.updateSignalstackOrgId(aggregator.id, signalstackOrgId, input.decidedBy);
     if (!db.ok)
