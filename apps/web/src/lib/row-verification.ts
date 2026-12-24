@@ -12,6 +12,10 @@ export const RowVerificationSchema = z.object({
   can_verify: z.boolean(),
   changed_fields: z.array(z.string()),
   fields_to_check_again: z.array(z.string()),
+  required_verified: z.number().int().min(0),
+  has_check_again: z.boolean(),
+  needs_review: z.boolean(),
+  verified_fields: z.array(z.string()),
   verified_at: z.string().nullable().optional(),
   verified_by: z.string().nullable().optional(),
   verified_by_name: z.string().nullable().optional(),
@@ -45,15 +49,50 @@ export function parseVerificationCounts(rollup: unknown): VerificationCounts | n
   return parsed.success ? parsed.data.verification : null;
 }
 
+/** The note under a row's verification pill, worked out from the row alone. */
+export type RowNote =
+  'not_checked_yet' | 'check_again' | 'new_detail' | 'to_check' | 'required_missing' | 'draft';
+
+/** Message keys (`dashboard.verify.*`) for each {@link RowNote}. */
+export const ROW_NOTE_KEYS: Record<RowNote, string> = {
+  not_checked_yet: 'note_not_checked_yet',
+  check_again: 'note_check_again',
+  new_detail: 'note_new_detail',
+  to_check: 'note_to_check',
+  required_missing: 'note_required_missing',
+  draft: 'note_draft',
+};
+
+/**
+ * Picks a row's note; a Verified row with nothing new to check has none.
+ *
+ * A Pending row with every required detail ticked reads as to check, since one save verifies it.
+ *
+ * @param verification - The row's verification block.
+ * @param lifecycle - The profile's lifecycle status.
+ * @param requiredFields - The profile type's required details, from the verification config.
+ */
+export function rowNote(
+  verification: RowVerification,
+  lifecycle: string | undefined,
+  requiredFields: readonly string[],
+): RowNote | null {
+  if (lifecycle === 'draft') return 'draft';
+  if (verification.has_check_again) return 'check_again';
+  if (verification.status === 'verified') return verification.needs_review ? 'new_detail' : null;
+  if (verification.verified_fields.length === 0) return 'not_checked_yet';
+  if (verification.needs_review) return 'to_check';
+  const missing = requiredFields.some((field) => !verification.verified_fields.includes(field));
+  return missing ? 'required_missing' : 'to_check';
+}
+
 /** Why the Verify action is unavailable for the current selection, or `null` when it is available. */
-export type VerifyBlock =
-  'none_selected' | 'many_selected' | 'nothing_new' | 'draft' | 'not_verifiable';
+export type VerifyBlock = 'none_selected' | 'many_selected' | 'draft' | 'not_verifiable';
 
 /** Message keys (`dashboard.verify.*`) explaining each {@link VerifyBlock}. */
 export const VERIFY_BLOCK_KEYS: Record<VerifyBlock, string> = {
   none_selected: 'block_none_selected',
   many_selected: 'block_many_selected',
-  nothing_new: 'error_nothing_to_check',
   draft: 'not_verifiable_draft',
   not_verifiable: 'error_not_verifiable',
 };
@@ -65,7 +104,9 @@ export interface VerifyCandidate {
 }
 
 /**
- * Decides whether Verify can run on the selection; exactly one Verify-able profile is required.
+ * Decides whether the verify popup can open for the selection: exactly one live profile with verification on.
+ *
+ * A Verified profile opens too, so a coordinator can remove a tick.
  *
  * @param selected - The selected rows.
  */
@@ -73,7 +114,8 @@ export function verifyBlock(selected: readonly VerifyCandidate[]): VerifyBlock |
   if (selected.length === 0) return 'none_selected';
   if (selected.length > 1) return 'many_selected';
   const only = selected[0];
-  if (only?.verification?.can_verify) return null;
-  if (only?.verification?.status === 'verified') return 'nothing_new';
-  return only?.lifecycle_status === 'draft' ? 'draft' : 'not_verifiable';
+  if (only?.lifecycle_status === 'draft') return 'draft';
+  return only?.verification && (only.lifecycle_status ?? 'live') === 'live'
+    ? null
+    : 'not_verifiable';
 }

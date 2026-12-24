@@ -3,7 +3,7 @@
  *   POST /api/participants/:itemId/verify → API POST /v1/participants/:itemId/verify
  *
  * The browser sends the screen's `review_version` in the body; the API takes it
- * as the If-Match header (a strong ETag).
+ * as the If-Match header (a strong ETag). An Idempotency-Key header is passed on.
  */
 
 import { type NextRequest, type NextResponse } from 'next/server';
@@ -17,12 +17,17 @@ export const runtime = 'nodejs';
 /** A `review_version` field of the body, which becomes the If-Match header. */
 const ReviewVersionBodySchema = z.object({ review_version: z.string().min(1).max(128) }).loose();
 
-/** Moves a `review_version` from the body to If-Match; any other body is forwarded as is. */
-function asIfMatch(body: unknown): UpstreamCallOptions {
+/** The browser's Idempotency-Key, as the API accepts it. */
+const IdempotencyKeySchema = z.string().min(1).max(255);
+
+/** Moves a `review_version` from the body to If-Match and passes on a valid Idempotency-Key. */
+function upstreamCall(body: unknown, idempotencyKey: string | null): UpstreamCallOptions {
+  const key = IdempotencyKeySchema.safeParse(idempotencyKey);
+  const keyHeader: Record<string, string> = key.success ? { 'Idempotency-Key': key.data } : {};
   const parsed = ReviewVersionBodySchema.safeParse(body);
-  if (!parsed.success) return { method: 'POST', body };
+  if (!parsed.success) return { method: 'POST', headers: keyHeader, body };
   const { review_version: version, ...rest } = parsed.data;
-  return { method: 'POST', headers: { 'If-Match': `"${version}"` }, body: rest };
+  return { method: 'POST', headers: { ...keyHeader, 'If-Match': `"${version}"` }, body: rest };
 }
 
 export async function POST(
@@ -36,7 +41,7 @@ export async function POST(
   try {
     const upstream = await callApi(
       `/v1/participants/${encodeURIComponent(itemId)}/verify`,
-      asIfMatch(parsed.body),
+      upstreamCall(parsed.body, req.headers.get('idempotency-key')),
     );
     return await passthrough(upstream);
   } catch (err) {

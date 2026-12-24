@@ -1,22 +1,56 @@
 'use client';
 
-/** A row's verification pill, with what changed or what is new to check underneath. */
+/** A row's verification pill, its required-detail progress while Pending, and its note. */
 
 import { useTranslations } from 'next-intl';
 import { ShieldCheck } from 'lucide-react';
-import type { RowVerification } from '../../lib/row-verification';
-import { fieldLabelList, type FieldLabels } from '../../lib/verification-fields';
+import {
+  ROW_NOTE_KEYS,
+  rowNote,
+  type RowNote,
+  type RowVerification,
+} from '../../lib/row-verification';
+
+/** Notes in the brand colour, as they ask the coordinator to look again. */
+const BRAND_NOTES: ReadonlySet<RowNote> = new Set(['check_again', 'new_detail']);
 
 export function VerificationStatus({
   verification,
-  fieldLabels,
-}: Readonly<{ verification: RowVerification; fieldLabels?: FieldLabels | undefined }>) {
+  lifecycle,
+  requiredFields,
+}: Readonly<{
+  verification: RowVerification;
+  lifecycle: string | undefined;
+  /** The profile type's required details, from the verification config. */
+  requiredFields: readonly string[];
+}>) {
   const t = useTranslations('dashboard.verify');
-  const note = rowNote(verification, fieldLabels, (key, fields) => t(key, { fields }));
+  const note = rowNote(verification, lifecycle, requiredFields);
+  const requiredTotal = requiredFields.length;
+  const showProgress =
+    verification.status === 'pending' && lifecycle !== 'draft' && requiredTotal > 0;
+  const done = Math.min(verification.required_verified, requiredTotal);
+  let noteClass = 'text-ink-500';
+  if (note === 'required_missing') noteClass = 'font-semibold text-rose-600';
+  else if (note && BRAND_NOTES.has(note)) noteClass = 'font-semibold text-primary-600';
+  else if (note === 'not_checked_yet' || note === 'draft') noteClass = 'text-ink-400';
   return (
-    <div className="flex flex-col items-start gap-0.5">
+    <div className="flex flex-col items-start gap-1">
       <VerificationPill status={verification.status} />
-      {note && <span className="text-[11.5px] text-ink-500">{note}</span>}
+      {showProgress && (
+        <div className="flex items-center gap-2">
+          <div className="h-1.5 w-14 rounded-full bg-ink-100" aria-hidden="true">
+            <div
+              className="h-1.5 rounded-full bg-amber-500"
+              style={{ width: `${Math.round((done / requiredTotal) * 100)}%` }}
+            />
+          </div>
+          <span className="text-[11.5px] font-semibold text-ink-600">
+            {t('progress', { done, total: requiredTotal })}
+          </span>
+        </div>
+      )}
+      {note && <span className={`text-[11.5px] ${noteClass}`}>{t(ROW_NOTE_KEYS[note])}</span>}
     </div>
   );
 }
@@ -39,19 +73,4 @@ export function VerificationPill({ status }: Readonly<{ status: RowVerification[
       {verified ? t('status_verified') : t('status_pending')}
     </span>
   );
-}
-
-/** The row's note: changed fields first, else the new details to check, else nothing. */
-function rowNote(
-  verification: RowVerification,
-  labels: FieldLabels | undefined,
-  text: (key: 'row_changed' | 'row_new_detail', fields: string) => string,
-): string | null {
-  if (verification.changed_fields.length > 0) {
-    return text('row_changed', fieldLabelList(verification.changed_fields, labels));
-  }
-  if (verification.fields_to_check_again.length > 0) {
-    return text('row_new_detail', fieldLabelList(verification.fields_to_check_again, labels));
-  }
-  return null;
 }
