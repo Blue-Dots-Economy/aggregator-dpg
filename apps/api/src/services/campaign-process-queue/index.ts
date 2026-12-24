@@ -50,16 +50,20 @@ function getProcessQueue(): Queue<CampaignProcessJob> {
  * @param payload - `{ jobId }` — the campaign_job row to process.
  * @param opts.attempts - Retry count for this channel
  *   (`CAMPAIGN_<CHANNEL>_ATTEMPTS`). Falls back to the shared default.
+ * @param opts.backoffMs - Exponential backoff base for this channel. Falls back to the shared default.
  */
 export async function enqueueCampaignProcess(
   payload: CampaignProcessJob,
-  opts: { attempts?: number } = {},
+  opts: { attempts?: number; backoffMs?: number } = {},
 ): Promise<void> {
   const start = Date.now();
   try {
     await getProcessQueue().add(QueueName.CampaignProcess, payload, {
       jobId: payload.jobId,
       ...(opts.attempts !== undefined ? { attempts: opts.attempts } : {}),
+      ...(opts.backoffMs !== undefined
+        ? { backoff: { type: 'exponential', delay: opts.backoffMs } }
+        : {}),
     });
     logger.info({
       operation: 'campaignProcessQueue.enqueue',

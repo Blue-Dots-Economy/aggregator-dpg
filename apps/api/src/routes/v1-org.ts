@@ -54,9 +54,9 @@ import type { OrganisationConfig } from '@aggregator-dpg/network-config/interfac
 import { treeRules } from '../services/known-as.js';
 import { newChildRefusal } from '../services/organisation-store/tree.js';
 import { mintInviteBatch } from '../services/invites/mint.js';
+import { getEmailTransport } from '../services/notify/transport.js';
 import { searchOpenInvites } from './invite-shared.js';
 import { getRegistrationInvitesStore } from '../services/registration-invites-store/index.js';
-import { getMailer } from '@aggregator-dpg/mailer';
 import { config } from '../config.js';
 import {
   getOrganisationStore,
@@ -665,7 +665,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
         target_id: org.id,
         parent_id: org.parentId,
       });
-      await notifyOwnerOfParentAction(actor, updated.value, req.log);
+      await notifyOwnerOfParentAction(actor, updated.value, { log: req.log, requestId: req.id });
       return reply.status(200).send(toWireOrg(updated.value));
     },
   );
@@ -716,7 +716,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
           actor,
           org,
           `moved it under ${org.parentName ?? 'the network'}`,
-          req.log,
+          { log: req.log, requestId: req.id },
         );
       }
       return reply.status(200).send(toWireOrg(org));
@@ -794,7 +794,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
       const summary = await mintInviteBatch({
         invites: getRegistrationInvitesStore(),
         role: 'org_owner',
-        mailer: getMailer(),
+        transport: getEmailTransport(),
         orgId: parent.id,
         orgName: parent.displayName,
         inviterEmail: parent.ownerEmail,
@@ -802,6 +802,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
         ttlSec: config.INVITE_TOKEN_TTL_SECONDS,
         createdBy: actor.userId,
         log,
+        requestId: req.id,
       });
       log.info({
         status: 'success',

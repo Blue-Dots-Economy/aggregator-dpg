@@ -10,10 +10,14 @@
  *
  * @module @aggregator-dpg/api
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyBaseLogger } from 'fastify';
 import pino from 'pino';
 import { FakeMailer } from '@aggregator-dpg/mailer';
+import { NotifyTransportError } from '@aggregator-dpg/notification-client';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { err, ok } from '@aggregator-dpg/shared-primitives/result';
+import { MailerEmailTransport, NotifyEmailTransport } from '../notify/transport.js';
 import { UserStoreFake, buildCoordinator, _setUserStore } from '../user-store/index.js';
 import {
   OrganisationStoreFake,
@@ -55,7 +59,7 @@ describe('mintInviteBatch', () => {
   const run = (recipients: InviteRecipient[], over: Partial<MintBatchDeps> = {}) =>
     mintInviteBatch({
       invites,
-      mailer,
+      transport: new MailerEmailTransport(() => mailer),
       role: 'coordinator',
       orgId: ORG_ID,
       orgName: 'Enable India',
@@ -64,6 +68,7 @@ describe('mintInviteBatch', () => {
       ttlSec: 14 * 24 * 3600,
       createdBy: `grant:${ORG_ID}`,
       log,
+      requestId: 'req-1',
       ...over,
     });
 
@@ -274,6 +279,87 @@ describe('mintInviteBatch', () => {
       });
       const s = await run([{ email: 'race2@x.org' }]);
       expect(s.invalid).toEqual([{ email: 'race2@x.org', reason: 'store_error' }]);
+    });
+  });
+  describe('through notification-service', () => {
+    let notify: NotificationClientFake;
+    const runNs = (recipients: InviteRecipient[], over: Partial<MintBatchDeps> = {}) =>
+      run(recipients, { transport: new NotifyEmailTransport(notify, 15_000), ...over });
+    const transportDown = () => err(new NotifyTransportError('network down'));
+
+    beforeEach(() => {
+      notify = new NotificationClientFake();
+      // Only Date is faked, so the send's own timers still run.
+      vi.useFakeTimers({ now: new Date('2026-10-01T10:00:00Z'), toFake: ['Date'] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('sends a named coordinator invite with every variable in its contract format', async () => {
+      const s = await runNs([{ email: 'New@X.org', name: 'Nina' }]);
+      expect(s.sent).toBe(1);
+      expect(notify.sent).toHaveLength(1);
+      const event = notify.sent[0]!;
+      expect(event).toMatchObject({
+        event_type: 'aggregator.invite.coordinator.named',
+        to: { email: 'new@x.org' },
+        priority: 'normal',
+        correlation_id: 'req-1',
+        variables: {
+          orgName: 'Enable India',
+          inviterEmail: 'owner@enable.org',
+          expiresOn: '15 Oct 2026',
+          recipientName: 'Nina',
+        },
+      });
+      expect(Object.keys(event.variables).sort()).toEqual(
+        ['expiresOn', 'inviteUrl', 'inviterEmail', 'orgName', 'recipientName'].sort(),
+      );
+      expect(event.variables.inviteUrl).toMatch(
+        /^http:\/\/localhost:3000\/register\/coordinator\?invite=.+/,
+      );
+      expect(event.idempotency_key).toMatch(
+        /^aggregator:aggregator\.invite\.coordinator\.named:[0-9a-f-]{36}$/,
+      );
+      expect(mailer.outbox).toHaveLength(0);
+    });
+
+    it('sends an unnamed org invite, and an empty org name as a dash', async () => {
+      await runNs([{ email: 'child@x.org' }], { role: 'org_owner', orgName: ' ' });
+      const event = notify.sent[0]!;
+      expect(event.event_type).toBe('aggregator.invite.org');
+      expect(event.variables).not.toHaveProperty('recipientName');
+      expect(event.variables.orgName).toBe('—');
+      expect(event.variables.inviteUrl).toMatch(/\/register\/owner\?invite=/);
+    });
+
+    it('sends the existing-account note to an address that already has an account', async () => {
+      orgStore.seed([buildOrganisation({ id: 'o1', slug: 'o1', ownerEmail: 'owner2@x.org' })]);
+      await runNs([{ email: 'owner2@x.org' }]);
+      expect(notify.sent).toEqual([
+        expect.objectContaining({
+          event_type: 'aggregator.invite.existing_account',
+          to: { email: 'owner2@x.org' },
+          variables: { orgName: 'Enable India', signInUrl: 'http://localhost:3000/login' },
+        }),
+      ]);
+    });
+
+    it('stops sending the rest of the batch after an email gets no answer, and counts every invite', async () => {
+      notify.enqueue(transportDown(), transportDown());
+      const s = await runNs([{ email: 'a@x.org' }, { email: 'b@x.org' }, { email: 'c@x.org' }]);
+      expect(s.sent).toBe(3);
+      // The first address was tried twice (one retry); the others not at all.
+      expect(notify.sent.map((e) => e.to.email)).toEqual(['a@x.org', 'a@x.org']);
+    });
+
+    it('keeps sending the batch after a refusal', async () => {
+      notify.enqueue(ok({ ok: false, status: 400, error: 'invalid_request', kind: 'caller' }));
+      const s = await runNs([{ email: 'a@x.org' }, { email: 'b@x.org' }]);
+      expect(s.sent).toBe(2);
+      expect(notify.sent.map((e) => e.to.email)).toEqual(['a@x.org', 'b@x.org']);
     });
   });
 });

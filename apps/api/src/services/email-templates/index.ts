@@ -15,6 +15,9 @@ export { renderOrgKnownAs, type OrgKnownAsVars } from './org-known-as.js';
 export {
   renderSupportRequest,
   generateSupportReference,
+  formatAttachmentList,
+  formatSubmittedAt,
+  supportTypeLabel,
   type SupportRequestVars,
   type SupportRequestType,
 } from './support-request.js';
