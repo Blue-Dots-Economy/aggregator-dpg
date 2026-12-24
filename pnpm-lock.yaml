@@ -774,6 +774,9 @@ importers:
 
   packages/queue:
     dependencies:
+      '@aggregator-dpg/shared-primitives':
+        specifier: workspace:*
+        version: link:../shared-primitives
       ioredis:
         specifier: ^5.11.1
         version: 5.11.1

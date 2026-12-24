@@ -46,6 +46,15 @@ describe('api logger redaction', () => {
     expect(out).toContain('visible');
   });
 
+  it("masks a job submit's offline refresh token header", () => {
+    const out = capture(REDACT_PATHS, {
+      req: { headers: { 'x-job-refresh-token': 'FFF666' } },
+      headers: { 'x-job-refresh-token': 'GGG777' },
+    });
+    expect(out).not.toContain('FFF666');
+    expect(out).not.toContain('GGG777');
+  });
+
   it('masks secret-bearing fields', () => {
     // Use sentinel values that are not substrings of any redacted key name.
     const out = capture(REDACT_PATHS, {

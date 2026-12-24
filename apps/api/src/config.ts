@@ -5,6 +5,7 @@
  * stack; deployments override them through the environment.
  */
 
+import { parseJobTokenKey } from '@aggregator-dpg/queue/job-token';
 import { z } from 'zod';
 import { storageConfigFields } from '@aggregator-dpg/object-storage/config';
 import { credentialServiceConfigFields } from '@aggregator-dpg/profile-verification/config';
@@ -18,297 +19,342 @@ import {
   signalStackConfigFields,
 } from '@aggregator-dpg/shared-primitives/config';
 
-const ConfigSchema = z.object({
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  /** Deployment environment; falls back to NODE_ENV when unset. */
-  INSTANCE_ENV: z.enum(['development', 'staging', 'production']).optional(),
-  /**
-   * Read only so the startup guard can reject `0` in production. Node reads it
-   * from process.env itself; do not re-derive TLS posture from this field
-   * elsewhere. A free string, because only the exact value `'0'` disables
-   * verification.
-   */
-  NODE_TLS_REJECT_UNAUTHORIZED: z.string().optional(),
-  PORT: z.coerce.number().int().positive().default(4000),
-  HOST: z.string().default('0.0.0.0'),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  /** Comma-separated allowed CORS origins. Use `*` only in dev. */
-  CORS_ORIGINS: z.string().default('http://localhost:3000,http://localhost:3100'),
-  /** Postgres connection string. No default because it carries credentials; startup fails when unset. */
-  DATABASE_URL: z.string().min(1, 'DATABASE_URL must be set'),
-  /** Run pending DB migrations on startup. Disable in CI/test to avoid races. */
-  RUN_MIGRATIONS_ON_BOOT: z
-    .enum(['true', 'false'])
-    .default('true')
-    .transform((v) => v === 'true'),
-  /**
-   * Serve the OpenAPI spec and Scalar UI at /api/reference. Ignored in
-   * production unless API_REFERENCE_FORCE is set (see {@link apiReferenceEnabled}).
-   */
-  API_REFERENCE_ENABLED: z
-    .enum(['true', 'false'])
-    .default('true')
-    .transform((v) => v === 'true'),
-  /** Serve the API reference even in production. Off by default. */
-  API_REFERENCE_FORCE: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((v) => v === 'true'),
-  /** Public origin of the API; used in admin email links and as the OpenAPI `servers[0].url`. */
-  PUBLIC_API_URL: z.string().default('http://localhost:4000'),
-  /** Public origin of the portal (BFF web app); used in welcome emails. */
-  PUBLIC_PORTAL_URL: z.string().default('http://localhost:3000'),
-  /** Comma-separated list of admin recipient email addresses. */
-  ADMIN_EMAILS: z.string().default(''),
-  /**
-   * Per-domain Signals UI login URLs, as comma-separated `domain=url` pairs:
-   *
-   *   SIGNALS_UI_URLS=seeker=https://signals-seeker.example/auth/login,provider=https://...
-   *
-   * Each network domain has its own Signals UI. Unset means the public form
-   * shows no Signals hand-off.
-   *
-   * Use the Signals UI URL (normally `<origin>/auth/login`), never a Keycloak
-   * authorization URL: those carry one-time PKCE/state values and fail for other users.
-   */
-  SIGNALS_UI_URLS: z.string().default(''),
-  /**
-   * Comma-separated onboarding capabilities offered when creating a registration
-   * link. Values are the network's `registration_modes` keys (`form`, `voice`);
-   * `bulk` is reserved and gates nothing yet.
-   *
-   * Unset enables every capability. Set but blank enables none and logs a
-   * warning, so this is `.optional()`, not `.default('')`. Deploy config must
-   * omit the key when unconfigured.
-   *
-   * An env var, not YAML, so it can differ per instance.
-   *
-   * Gates link creation only; existing links keep working in their own mode,
-   * which is why `routes/public-registration-links.ts` reads the unfiltered
-   * network config.
-   */
-  AGGREGATOR_ONBOARDING_ENABLED: z.string().optional(),
-  /**
-   * Comma-separated recipients for contact-support submissions.
-   * Unset means the endpoint returns 503 and the web button is hidden.
-   */
-  SUPPORT_EMAIL: z.string().optional(),
-  /** Optional comma-separated CC recipients for contact-support submissions. */
-  SUPPORT_CC_EMAIL: z.string().optional(),
-  /**
-   * Contact-support attachment limits: total decoded bytes and file count per submission.
-   * Served to the web form by `GET /v1/support/config`. SES caps a message at
-   * 10MB after base64, so about 7MB of files is the real ceiling.
-   */
-  SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES: z.coerce
-    .number()
-    .int()
-    .positive()
-    .default(5 * 1024 * 1024),
-  SUPPORT_ATTACHMENT_MAX_FILES: z.coerce.number().int().positive().default(3),
+const ConfigSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+    /** Deployment environment; falls back to NODE_ENV when unset. */
+    INSTANCE_ENV: z.enum(['development', 'staging', 'production']).optional(),
+    /**
+     * Read only so the startup guard can reject `0` in production. Node reads it
+     * from process.env itself; do not re-derive TLS posture from this field
+     * elsewhere. A free string, because only the exact value `'0'` disables
+     * verification.
+     */
+    NODE_TLS_REJECT_UNAUTHORIZED: z.string().optional(),
+    PORT: z.coerce.number().int().positive().default(4000),
+    HOST: z.string().default('0.0.0.0'),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+    /** Comma-separated allowed CORS origins. Use `*` only in dev. */
+    CORS_ORIGINS: z.string().default('http://localhost:3000,http://localhost:3100'),
+    /** Postgres connection string. No default because it carries credentials; startup fails when unset. */
+    DATABASE_URL: z.string().min(1, 'DATABASE_URL must be set'),
+    /** Run pending DB migrations on startup. Disable in CI/test to avoid races. */
+    RUN_MIGRATIONS_ON_BOOT: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+    /**
+     * Serve the OpenAPI spec and Scalar UI at /api/reference. Ignored in
+     * production unless API_REFERENCE_FORCE is set (see {@link apiReferenceEnabled}).
+     */
+    API_REFERENCE_ENABLED: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+    /** Serve the API reference even in production. Off by default. */
+    API_REFERENCE_FORCE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    /** Public origin of the API; used in admin email links and as the OpenAPI `servers[0].url`. */
+    PUBLIC_API_URL: z.string().default('http://localhost:4000'),
+    /** Public origin of the portal (BFF web app); used in welcome emails. */
+    PUBLIC_PORTAL_URL: z.string().default('http://localhost:3000'),
+    /** Comma-separated list of admin recipient email addresses. */
+    ADMIN_EMAILS: z.string().default(''),
+    /**
+     * Per-domain Signals UI login URLs, as comma-separated `domain=url` pairs:
+     *
+     *   SIGNALS_UI_URLS=seeker=https://signals-seeker.example/auth/login,provider=https://...
+     *
+     * Each network domain has its own Signals UI. Unset means the public form
+     * shows no Signals hand-off.
+     *
+     * Use the Signals UI URL (normally `<origin>/auth/login`), never a Keycloak
+     * authorization URL: those carry one-time PKCE/state values and fail for other users.
+     */
+    SIGNALS_UI_URLS: z.string().default(''),
+    /**
+     * Comma-separated onboarding capabilities offered when creating a registration
+     * link. Values are the network's `registration_modes` keys (`form`, `voice`);
+     * `bulk` is reserved and gates nothing yet.
+     *
+     * Unset enables every capability. Set but blank enables none and logs a
+     * warning, so this is `.optional()`, not `.default('')`. Deploy config must
+     * omit the key when unconfigured.
+     *
+     * An env var, not YAML, so it can differ per instance.
+     *
+     * Gates link creation only; existing links keep working in their own mode,
+     * which is why `routes/public-registration-links.ts` reads the unfiltered
+     * network config.
+     */
+    AGGREGATOR_ONBOARDING_ENABLED: z.string().optional(),
+    /**
+     * Comma-separated recipients for contact-support submissions.
+     * Unset means the endpoint returns 503 and the web button is hidden.
+     */
+    SUPPORT_EMAIL: z.string().optional(),
+    /** Optional comma-separated CC recipients for contact-support submissions. */
+    SUPPORT_CC_EMAIL: z.string().optional(),
+    /**
+     * Contact-support attachment limits: total decoded bytes and file count per submission.
+     * Served to the web form by `GET /v1/support/config`. SES caps a message at
+     * 10MB after base64, so about 7MB of files is the real ceiling.
+     */
+    SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(5 * 1024 * 1024),
+    SUPPORT_ATTACHMENT_MAX_FILES: z.coerce.number().int().positive().default(3),
 
-  ...storageConfigFields,
-  /** Redis connection URL used by BullMQ queues. */
-  REDIS_URL: z.string().default('redis://localhost:6379'),
-  /** Signed upload URL TTL for bulk uploads (seconds). */
-  BULK_UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(900),
-  /** Maximum CSV file size for the signed upload (bytes). */
-  BULK_UPLOAD_MAX_BYTES: z.coerce
-    .number()
-    .int()
-    .positive()
-    .default(10 * 1024 * 1024),
+    ...storageConfigFields,
+    /** Redis connection URL used by BullMQ queues. */
+    REDIS_URL: z.string().default('redis://localhost:6379'),
+    // ─── Job tokens (aggregator-dpg#1278) ───────────────────────────────────
+    /**
+     * 32 random bytes, base64. When set, a coordinator's offline refresh token
+     * sent with a bulk upload or campaign (`x-job-refresh-token`) is stored
+     * encrypted with the job, and the worker calls Signals as that coordinator.
+     * Unset: no token is stored and jobs keep the service token. The worker
+     * needs the same key.
+     */
+    JOB_TOKEN_KEY: z
+      .string()
+      .optional()
+      .refine((v) => v === undefined || parseJobTokenKey(v).success, {
+        message: 'JOB_TOKEN_KEY must be 32 bytes in base64',
+      }),
+    /**
+     * The client whose offline tokens may be stored with a job (the token's
+     * `azp`). The worker refreshes them as this client, so it holds its secret.
+     */
+    JOB_TOKEN_CLIENT_ID: z.string().min(1).default('aggregator-portal'),
+    /**
+     * When true, a bulk upload cannot start without a usable coordinator token
+     * (400 JOB_TOKEN_REQUIRED, or 503 JOB_TOKEN_STORE_UNAVAILABLE when Redis
+     * refuses the write). False (the rollout default): the upload runs on the
+     * service token and a warning names the upload. Needs JOB_TOKEN_KEY.
+     */
+    JOB_TOKEN_REQUIRED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    /**
+     * Lifetime of a bulk upload's Redis keys (seconds). The stored job token uses
+     * it too, so it never outlives the upload's other keys. Same value as the
+     * worker's.
+     */
+    BULK_UPLOAD_REDIS_TTL_SECONDS: z.coerce.number().int().positive().default(86_400),
+    /** Signed upload URL TTL for bulk uploads (seconds). */
+    BULK_UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(900),
+    /** Maximum CSV file size for the signed upload (bytes). */
+    BULK_UPLOAD_MAX_BYTES: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(10 * 1024 * 1024),
 
-  // ─── Registration links ─────────────────────────────────────────────────
-  /**
-   * Base URL of the public registration-link page. A link is
-   * `${PUBLIC_LINK_BASE_URL}/${org_slug}/${slug}`; the QR encodes it.
-   */
-  PUBLIC_LINK_BASE_URL: z.string().default('http://localhost:3000'),
-  // ─── Campaign export channel ────────────────────────────────────────────
-  /** Max `item_ids` accepted per export request body (after de-dup). */
-  CAMPAIGN_EXPORT_MAX_ITEMS: z.coerce.number().int().positive().default(500),
-  /** Ingress rate-limit window (seconds) for export submits, per org. */
-  CAMPAIGN_EXPORT_SUBMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
-  /** Max export submits allowed per window, per org. */
-  CAMPAIGN_EXPORT_SUBMIT_MAX: z.coerce.number().int().positive().default(10),
-  /** Max active (queued|processing) export jobs allowed per org at once. */
-  CAMPAIGN_EXPORT_MAX_ACTIVE_PER_ORG: z.coerce.number().int().positive().default(3),
-  /** BullMQ attempts for an export campaign-process job (retry count on transient failure). */
-  CAMPAIGN_EXPORT_ATTEMPTS: z.coerce.number().int().positive().default(3),
-  // Shared with the worker. The API reads it only to record audit `piiFields`.
-  ...campaignExportConfigFields,
+    // ─── Registration links ─────────────────────────────────────────────────
+    /**
+     * Base URL of the public registration-link page. A link is
+     * `${PUBLIC_LINK_BASE_URL}/${org_slug}/${slug}`; the QR encodes it.
+     */
+    PUBLIC_LINK_BASE_URL: z.string().default('http://localhost:3000'),
+    // ─── Campaign export channel ────────────────────────────────────────────
+    /** Max `item_ids` accepted per export request body (after de-dup). */
+    CAMPAIGN_EXPORT_MAX_ITEMS: z.coerce.number().int().positive().default(500),
+    /** Ingress rate-limit window (seconds) for export submits, per org. */
+    CAMPAIGN_EXPORT_SUBMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+    /** Max export submits allowed per window, per org. */
+    CAMPAIGN_EXPORT_SUBMIT_MAX: z.coerce.number().int().positive().default(10),
+    /** Max active (queued|processing) export jobs allowed per org at once. */
+    CAMPAIGN_EXPORT_MAX_ACTIVE_PER_ORG: z.coerce.number().int().positive().default(3),
+    /** BullMQ attempts for an export campaign-process job (retry count on transient failure). */
+    CAMPAIGN_EXPORT_ATTEMPTS: z.coerce.number().int().positive().default(3),
+    // Shared with the worker. The API reads it only to record audit `piiFields`.
+    ...campaignExportConfigFields,
 
-  // ─── Campaign voice channel ─────────────────────────────────────────────
-  /** Max `participant_ids` accepted per voice campaign request body (after de-dup). */
-  CAMPAIGN_VOICE_MAX_ITEMS: z.coerce.number().int().positive().default(500),
-  /** Ingress rate-limit window (seconds) for voice campaign submits, per org. */
-  CAMPAIGN_VOICE_SUBMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
-  /** Max voice campaign submits allowed per window, per org. */
-  CAMPAIGN_VOICE_SUBMIT_MAX: z.coerce.number().int().positive().default(10),
-  /** Max active (queued|processing) voice campaign jobs allowed per org at once. */
-  CAMPAIGN_VOICE_MAX_ACTIVE_PER_ORG: z.coerce.number().int().positive().default(3),
-  /** BullMQ attempts for a voice campaign job (retry count on transient failure). */
-  CAMPAIGN_VOICE_ATTEMPTS: z.coerce.number().int().positive().default(3),
-  /** Key prefix of the non-PII dump in `S3_BUCKET`. */
-  CAMPAIGN_DUMP_PREFIX: z.string().default(''),
-  /** Signals instance whose dump this deployment serves; unset returns 503. */
-  CAMPAIGN_DUMP_INSTANCE_ID: z.string().optional(),
-  /** Lifetime of the pre-signed dump URLs. */
-  CAMPAIGN_DUMP_URL_TTL_SECONDS: z.coerce.number().int().positive().default(600),
-  /** Dump files to serve, comma-separated. */
-  CAMPAIGN_DUMP_FILES: dumpFilesSchema,
-  // ─── Campaign email channel ─────────────────────────────────────────────
-  /** Max `item_ids` (recipients) accepted per email request body (after de-dup). */
-  CAMPAIGN_EMAIL_MAX_ITEMS: z.coerce.number().int().positive().default(200),
-  /** Ingress rate-limit window (seconds) for email submits, per org. */
-  CAMPAIGN_EMAIL_SUBMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
-  /** Max email submits allowed per window, per org. */
-  CAMPAIGN_EMAIL_SUBMIT_MAX: z.coerce.number().int().positive().default(10),
-  /** Max active (queued|processing) email jobs allowed per org at once. */
-  CAMPAIGN_EMAIL_MAX_ACTIVE_PER_ORG: z.coerce.number().int().positive().default(3),
-  /** BullMQ attempts for an email job. Retries never re-send an item already marked `sent`. */
-  CAMPAIGN_EMAIL_ATTEMPTS: z.coerce.number().int().positive().default(3),
+    // ─── Campaign voice channel ─────────────────────────────────────────────
+    /** Max `participant_ids` accepted per voice campaign request body (after de-dup). */
+    CAMPAIGN_VOICE_MAX_ITEMS: z.coerce.number().int().positive().default(500),
+    /** Ingress rate-limit window (seconds) for voice campaign submits, per org. */
+    CAMPAIGN_VOICE_SUBMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+    /** Max voice campaign submits allowed per window, per org. */
+    CAMPAIGN_VOICE_SUBMIT_MAX: z.coerce.number().int().positive().default(10),
+    /** Max active (queued|processing) voice campaign jobs allowed per org at once. */
+    CAMPAIGN_VOICE_MAX_ACTIVE_PER_ORG: z.coerce.number().int().positive().default(3),
+    /** BullMQ attempts for a voice campaign job (retry count on transient failure). */
+    CAMPAIGN_VOICE_ATTEMPTS: z.coerce.number().int().positive().default(3),
+    /** Key prefix of the non-PII dump in `S3_BUCKET`. */
+    CAMPAIGN_DUMP_PREFIX: z.string().default(''),
+    /** Signals instance whose dump this deployment serves; unset returns 503. */
+    CAMPAIGN_DUMP_INSTANCE_ID: z.string().optional(),
+    /** Lifetime of the pre-signed dump URLs. */
+    CAMPAIGN_DUMP_URL_TTL_SECONDS: z.coerce.number().int().positive().default(600),
+    /** Dump files to serve, comma-separated. */
+    CAMPAIGN_DUMP_FILES: dumpFilesSchema,
+    // ─── Campaign email channel ─────────────────────────────────────────────
+    /** Max `item_ids` (recipients) accepted per email request body (after de-dup). */
+    CAMPAIGN_EMAIL_MAX_ITEMS: z.coerce.number().int().positive().default(200),
+    /** Ingress rate-limit window (seconds) for email submits, per org. */
+    CAMPAIGN_EMAIL_SUBMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+    /** Max email submits allowed per window, per org. */
+    CAMPAIGN_EMAIL_SUBMIT_MAX: z.coerce.number().int().positive().default(10),
+    /** Max active (queued|processing) email jobs allowed per org at once. */
+    CAMPAIGN_EMAIL_MAX_ACTIVE_PER_ORG: z.coerce.number().int().positive().default(3),
+    /** BullMQ attempts for an email job. Retries never re-send an item already marked `sent`. */
+    CAMPAIGN_EMAIL_ATTEMPTS: z.coerce.number().int().positive().default(3),
 
-  // ─── Stale registrations ──────────────────────────────────────────────────
-  /**
-   * How long, in seconds, a registration may stay pending before the stale-registration
-   * prune removes it, with `REGISTRATION_PENDING_GRACE_MS` added. Default 7 days.
-   */
-  APPROVAL_TOKEN_TTL_SECONDS: z.coerce
-    .number()
-    .int()
-    .positive()
-    .default(7 * 24 * 60 * 60),
+    // ─── Stale registrations ──────────────────────────────────────────────────
+    /**
+     * How long, in seconds, a registration may stay pending before the stale-registration
+     * prune removes it, with `REGISTRATION_PENDING_GRACE_MS` added. Default 7 days.
+     */
+    APPROVAL_TOKEN_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(7 * 24 * 60 * 60),
 
-  /** Coordinator-invite token lifetime. Default 14 days. */
-  INVITE_TOKEN_TTL_SECONDS: z.coerce
-    .number()
-    .int()
-    .positive()
-    .default(14 * 24 * 60 * 60),
+    /** Coordinator-invite token lifetime. Default 14 days. */
+    INVITE_TOKEN_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(14 * 24 * 60 * 60),
 
-  // Per-actor limit on console decisions and edits. Fails open.
-  CONSOLE_WRITE_RATE_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
-  CONSOLE_WRITE_RATE_MAX_PER_WINDOW: z.coerce.number().int().positive().default(60),
-  /** Max recipients per mint request. Default 10. */
-  INVITE_MINT_MAX_RECIPIENTS: z.coerce.number().int().positive().default(10),
+    // Per-actor limit on console decisions and edits. Fails open.
+    CONSOLE_WRITE_RATE_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+    CONSOLE_WRITE_RATE_MAX_PER_WINDOW: z.coerce.number().int().positive().default(60),
+    /** Max recipients per mint request. Default 10. */
+    INVITE_MINT_MAX_RECIPIENTS: z.coerce.number().int().positive().default(10),
 
-  /**
-   * Extra grace beyond the approval-token TTL before a still-pending
-   * registration is eligible for cleanup. Default 24h.
-   */
-  REGISTRATION_PENDING_GRACE_MS: z.coerce
-    .number()
-    .int()
-    .positive()
-    .default(24 * 60 * 60 * 1000),
+    /**
+     * Extra grace beyond the approval-token TTL before a still-pending
+     * registration is eligible for cleanup. Default 24h.
+     */
+    REGISTRATION_PENDING_GRACE_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(24 * 60 * 60 * 1000),
 
-  // ─── Schema loader ──────────────────────────────────────────────────────
-  /** Absolute or relative path to `config/schemas/`. Used by link-submit Ajv. */
-  SCHEMA_ROOT_DIR: z.string().default('./config/schemas'),
+    // ─── Schema loader ──────────────────────────────────────────────────────
+    /** Absolute or relative path to `config/schemas/`. Used by link-submit Ajv. */
+    SCHEMA_ROOT_DIR: z.string().default('./config/schemas'),
 
-  // ─── Rate limit (public link submit) ────────────────────────────────────
-  PUBLIC_SUBMIT_RATE_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
-  PUBLIC_SUBMIT_RATE_MAX_PER_WINDOW: z.coerce.number().int().positive().default(20),
+    // ─── Rate limit (public link submit) ────────────────────────────────────
+    PUBLIC_SUBMIT_RATE_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+    PUBLIC_SUBMIT_RATE_MAX_PER_WINDOW: z.coerce.number().int().positive().default(20),
 
-  /**
-   * Proxies allowed to set `X-Forwarded-For`, which decides `req.ip` for the rate limiter.
-   * Comma-separated IPs, CIDRs or Fastify groups. Production must set the BFF
-   * subnet. The default trusts private ranges only.
-   */
-  TRUST_PROXY: z.string().default('loopback,linklocal,uniquelocal'),
+    /**
+     * Proxies allowed to set `X-Forwarded-For`, which decides `req.ip` for the rate limiter.
+     * Comma-separated IPs, CIDRs or Fastify groups. Production must set the BFF
+     * subnet. The default trusts private ranges only.
+     */
+    TRUST_PROXY: z.string().default('loopback,linklocal,uniquelocal'),
 
-  // ─── SignalStack outward push ───────────────────────────────────────────
-  // Shared with the worker; the acting org id below is api-only.
-  ...signalStackConfigFields,
-  ...phoneConfigFields,
-  /**
-   * Signals org id sent as `x-acting-org-id` for admin upserts. Required when
-   * SIGNALSTACK_BASE_URL is set, so approval can register the aggregator in Signals.
-   */
-  SIGNALSTACK_ACTING_ORG_ID: z.string().optional(),
-  ...credentialServiceConfigFields,
-  /** Tries per sign or attach step on the Verify click; one quick retry keeps the coordinator from waiting long. */
-  VERIFY_ATTEMPTS: z.coerce.number().int().min(1).default(2),
-  /** Wait before each retry of a sign or attach step on the Verify click. */
-  VERIFY_RETRY_DELAY_MS: z.coerce.number().int().nonnegative().default(300),
-  // ─── RBAC (docs/rbac/rbac-design-aggregator.md) ─────────────────────────
-  /**
-   * The one RBAC switch, for the API and its edge (Envoy + OPA in front of it,
-   * docs/rbac/rbac-edge-enforcement.md). `off`: nothing is loaded, no check
-   * runs, nothing is published to the edge (deploy no edge). `log`: the API
-   * publishes its role catalogue to OPA and keeps the token `roles` claim in
-   * step; the edge records what it would refuse and the API's per-organisation
-   * checks log a would-deny, but nothing is refused. `enforce`: the edge
-   * refuses a missing route permission (403) and the API's per-organisation
-   * checks refuse. The API itself no longer checks route permissions, so an
-   * instance with `enforce` must run the edge in front of it.
-   */
-  RBAC_MODE: z.enum(['off', 'log', 'enforce']).default('off'),
-  /**
-   * Enables custom-role authoring by the network admin. When false (default),
-   * only built-in roles load, custom-role assignments grant nothing, and the
-   * authoring routes are not registered. No effect when `RBAC_MODE=off`.
-   * Only the edge limits the authoring routes to the network admin, so an
-   * instance that turns this on must run the edge (decision E8,
-   * docs/rbac/rbac-edge-enforcement.md).
-   */
-  RBAC_CUSTOM_ROLES_ENABLED: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((v) => v === 'true'),
-  /**
-   * How an organisation owner joins their own team. `owner` (default): the
-   * owner adds themselves from the console. `auto`: organisation registration
-   * also creates the owner's coordinator account, with the coordinator Terms
-   * and Privacy the owner accepted there, and activation approves it. `off`:
-   * `POST /v1/user/self/add` is refused with `403 SELF_ADD_DISABLED`.
-   */
-  OWNER_SELF_ADD_MODE: OwnerSelfAddModeSchema.default('owner'),
-  /** Base URL of the OPA sidecar. Validated at boot. */
-  OPA_URL: z.url().default('http://localhost:8181'),
-  /** Per-attempt timeout for an OPA decision. */
-  OPA_TIMEOUT_MS: z.coerce.number().int().positive().default(500),
-  /** Retries after the first OPA attempt, for transient failures. */
-  OPA_RETRIES: z.coerce.number().int().min(0).max(3).default(1),
-  /** Base backoff between OPA retries; doubles per retry. */
-  OPA_BACKOFF_MS: z.coerce.number().int().positive().default(50),
-  /** How often each replica checks the RBAC catalogue version and reloads on change. `0` disables it. */
-  RBAC_CATALOGUE_REFRESH_MS: z.coerce.number().int().min(0).default(30000),
-  /**
-   * With RBAC on: how often the API retries failed `roles`-claim writes and
-   * re-syncs users whose timed role expired (`0` disables). A role that expired
-   * stays in the claim until this sweep plus the user's next token refresh.
-   */
-  RBAC_TOKEN_ROLES_SWEEP_MS: z.coerce.number().int().min(0).default(60_000),
-  /**
-   * With RBAC on: how often every user's `roles` claim is rewritten from the
-   * database to repair drift (`0` disables). It also runs once at boot.
-   */
-  RBAC_TOKEN_ROLES_RECONCILE_MS: z.coerce.number().int().min(0).default(86_400_000),
-  /**
-   * Keycloak clients (`azp`, comma-separated) whose client-credentials token
-   * may fetch the Signals OPA bundle (`GET /v1/opa/bundles/signals.tar.gz`).
-   */
-  SIGNALS_BUNDLE_ALLOWED_AZP: z
-    .string()
-    .default('signals-api')
-    .transform((v) =>
-      v
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-    )
-    .refine((list) => list.length > 0, 'SIGNALS_BUNDLE_ALLOWED_AZP must name at least one client'),
-  /**
-   * How long a built Signals OPA bundle is served before it is rebuilt. A role,
-   * permission or org change reaches the bundle's ETag within this time (plus
-   * `RBAC_CATALOGUE_REFRESH_MS` for a role change made on another replica).
-   * Keep it well under Signals' OPA polling interval (5 to 10 minutes).
-   */
-  SIGNALS_BUNDLE_CACHE_MS: z.coerce.number().int().min(0).default(60_000),
-});
+    // ─── SignalStack outward push ───────────────────────────────────────────
+    // Shared with the worker; the acting org id below is api-only.
+    ...signalStackConfigFields,
+    ...phoneConfigFields,
+    /**
+     * Signals org id sent as `x-acting-org-id` for admin upserts. Required when
+     * SIGNALSTACK_BASE_URL is set, so approval can register the aggregator in Signals.
+     */
+    SIGNALSTACK_ACTING_ORG_ID: z.string().optional(),
+    ...credentialServiceConfigFields,
+    /** Tries per sign or attach step on the Verify click; one quick retry keeps the coordinator from waiting long. */
+    VERIFY_ATTEMPTS: z.coerce.number().int().min(1).default(2),
+    /** Wait before each retry of a sign or attach step on the Verify click. */
+    VERIFY_RETRY_DELAY_MS: z.coerce.number().int().nonnegative().default(300),
+    // ─── RBAC (docs/rbac/rbac-design-aggregator.md) ─────────────────────────
+    /**
+     * The one RBAC switch, for the API and its edge (Envoy + OPA in front of it,
+     * docs/rbac/rbac-edge-enforcement.md). `off`: nothing is loaded, no check
+     * runs, nothing is published to the edge (deploy no edge). `log`: the API
+     * publishes its role catalogue to OPA and keeps the token `roles` claim in
+     * step; the edge records what it would refuse and the API's per-organisation
+     * checks log a would-deny, but nothing is refused. `enforce`: the edge
+     * refuses a missing route permission (403) and the API's per-organisation
+     * checks refuse. The API itself no longer checks route permissions, so an
+     * instance with `enforce` must run the edge in front of it.
+     */
+    RBAC_MODE: z.enum(['off', 'log', 'enforce']).default('off'),
+    /**
+     * Enables custom-role authoring by the network admin. When false (default),
+     * only built-in roles load, custom-role assignments grant nothing, and the
+     * authoring routes are not registered. No effect when `RBAC_MODE=off`.
+     * Only the edge limits the authoring routes to the network admin, so an
+     * instance that turns this on must run the edge (decision E8,
+     * docs/rbac/rbac-edge-enforcement.md).
+     */
+    RBAC_CUSTOM_ROLES_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    /**
+     * How an organisation owner joins their own team. `owner` (default): the
+     * owner adds themselves from the console. `auto`: organisation registration
+     * also creates the owner's coordinator account, with the coordinator Terms
+     * and Privacy the owner accepted there, and activation approves it. `off`:
+     * `POST /v1/user/self/add` is refused with `403 SELF_ADD_DISABLED`.
+     */
+    OWNER_SELF_ADD_MODE: OwnerSelfAddModeSchema.default('owner'),
+    /** Base URL of the OPA sidecar. Validated at boot. */
+    OPA_URL: z.url().default('http://localhost:8181'),
+    /** Per-attempt timeout for an OPA decision. */
+    OPA_TIMEOUT_MS: z.coerce.number().int().positive().default(500),
+    /** Retries after the first OPA attempt, for transient failures. */
+    OPA_RETRIES: z.coerce.number().int().min(0).max(3).default(1),
+    /** Base backoff between OPA retries; doubles per retry. */
+    OPA_BACKOFF_MS: z.coerce.number().int().positive().default(50),
+    /** How often each replica checks the RBAC catalogue version and reloads on change. `0` disables it. */
+    RBAC_CATALOGUE_REFRESH_MS: z.coerce.number().int().min(0).default(30000),
+    /**
+     * With RBAC on: how often the API retries failed `roles`-claim writes and
+     * re-syncs users whose timed role expired (`0` disables). A role that expired
+     * stays in the claim until this sweep plus the user's next token refresh.
+     */
+    RBAC_TOKEN_ROLES_SWEEP_MS: z.coerce.number().int().min(0).default(60_000),
+    /**
+     * With RBAC on: how often every user's `roles` claim is rewritten from the
+     * database to repair drift (`0` disables). It also runs once at boot.
+     */
+    RBAC_TOKEN_ROLES_RECONCILE_MS: z.coerce.number().int().min(0).default(86_400_000),
+    /**
+     * Keycloak clients (`azp`, comma-separated) whose client-credentials token
+     * may fetch the Signals OPA bundle (`GET /v1/opa/bundles/signals.tar.gz`).
+     */
+    SIGNALS_BUNDLE_ALLOWED_AZP: z
+      .string()
+      .default('signals-api')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      )
+      .refine(
+        (list) => list.length > 0,
+        'SIGNALS_BUNDLE_ALLOWED_AZP must name at least one client',
+      ),
+    /**
+     * How long a built Signals OPA bundle is served before it is rebuilt. A role,
+     * permission or org change reaches the bundle's ETag within this time (plus
+     * `RBAC_CATALOGUE_REFRESH_MS` for a role change made on another replica).
+     * Keep it well under Signals' OPA polling interval (5 to 10 minutes).
+     */
+    SIGNALS_BUNDLE_CACHE_MS: z.coerce.number().int().min(0).default(60_000),
+  })
+  .refine((c) => !c.JOB_TOKEN_REQUIRED || c.JOB_TOKEN_KEY !== undefined, {
+    message: 'JOB_TOKEN_REQUIRED=true needs JOB_TOKEN_KEY',
+    path: ['JOB_TOKEN_REQUIRED'],
+  });
 
 export type Config = z.infer<typeof ConfigSchema>;
 

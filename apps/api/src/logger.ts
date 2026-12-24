@@ -13,6 +13,9 @@ export const REDACT_PATHS = [
   'req.headers.cookie',
   'headers.authorization',
   'headers.cookie',
+  // A coordinator's offline refresh token, sent with a job submit (aggregator-dpg#1278).
+  'req.headers["x-job-refresh-token"]',
+  'headers["x-job-refresh-token"]',
   '*.password',
   '*.token',
   '*.access_token',

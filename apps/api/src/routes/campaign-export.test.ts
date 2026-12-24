@@ -6,6 +6,8 @@ process.env.SIGNALSTACK_ACTING_ORG_ID = 'svc';
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { InMemoryJobTokenStore } from '@aggregator-dpg/queue/job-token/testing';
+import { _setJobTokenStore } from '../services/job-tokens/index.js';
 import { buildApp } from '../app.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import { UserStoreFake, buildCoordinator, _setUserStore } from '../services/user-store/index.js';
@@ -120,6 +122,20 @@ describe('POST /v1/campaign/export', () => {
 
     expect(enqueueCampaignProcessMock).toHaveBeenCalledTimes(1);
     expect(enqueueCampaignProcessMock.mock.calls[0]![0]).toEqual({ jobId: job_id });
+  });
+
+  it('stores no job token: campaign jobs run on the service token', async () => {
+    const tokens = new InMemoryJobTokenStore();
+    _setJobTokenStore(tokens);
+    try {
+      const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+      const offline = `${b64({})}.${b64({ sub: 'u1', azp: 'aggregator-portal', typ: 'Offline' })}.s`;
+      const res = await post({ item_ids: [VALID_UUID] }, { 'x-job-refresh-token': offline });
+      expect(res.statusCode).toBe(202);
+      expect(tokens.tokens.size).toBe(0);
+    } finally {
+      _setJobTokenStore(undefined);
+    }
   });
 
   it('stores the requesting token email as the job recipient over the DB contact_email', async () => {
