@@ -24,9 +24,11 @@ const VIA_KEYS: Record<OnboardedVia, string> = {
   self: 'joined_via_self',
 };
 
+const ONBOARDED_VIA_SET: ReadonlySet<string> = new Set(ONBOARDED_VIA);
+
 /** Whether a value is one of the ways of joining. */
 function isOnboardedVia(value: string): value is OnboardedVia {
-  return ONBOARDED_VIA.some((v) => v === value);
+  return ONBOARDED_VIA_SET.has(value);
 }
 
 export function JoiningFilter({
