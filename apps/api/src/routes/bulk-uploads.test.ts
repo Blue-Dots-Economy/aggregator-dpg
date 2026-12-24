@@ -1264,7 +1264,12 @@ describe('bulk-uploads routes', () => {
           features: {
             domains: {
               seeker: {
-                verification: { enabled: true, level: 'verification', bulk_upload_confirmation },
+                verification: {
+                  enabled: true,
+                  level: 'verification',
+                  bulk_upload_confirmation,
+                  fields: { required: [], optional: [] },
+                },
               },
             },
           },

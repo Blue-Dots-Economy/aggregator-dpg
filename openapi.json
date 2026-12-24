@@ -25660,7 +25660,7 @@
                           },
                           "not_verified_missing_fields": {
                             "type": "number",
-                            "description": "Rows onboarded but not verified because a required verification field was empty."
+                            "description": "Rows onboarded with their filled details verified, but left Pending because a required verification field was empty."
                           },
                           "verification_not_recorded": {
                             "type": "number",
@@ -26232,7 +26232,7 @@
                     },
                     "not_verified_missing_fields": {
                       "type": "number",
-                      "description": "Rows onboarded but not verified because a required verification field was empty."
+                      "description": "Rows onboarded with their filled details verified, but left Pending because a required verification field was empty."
                     },
                     "verification_not_recorded": {
                       "type": "number",
@@ -26862,7 +26862,7 @@
                     },
                     "not_verified_missing_fields": {
                       "type": "number",
-                      "description": "Rows onboarded but not verified because a required verification field was empty."
+                      "description": "Rows onboarded with their filled details verified, but left Pending because a required verification field was empty."
                     },
                     "verification_not_recorded": {
                       "type": "number",
@@ -36525,6 +36525,38 @@
           },
           {
             "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "joined_on_from",
+            "required": false,
+            "description": "First joining day, YYYY-MM-DD in India time, inclusive."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "joined_on_to",
+            "required": false,
+            "description": "Last joining day, YYYY-MM-DD in India time, inclusive."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(bulk|link|self)(,(bulk|link|self))*$"
+            },
+            "in": "query",
+            "name": "onboarded_via",
+            "required": false,
+            "description": "How the participants joined: a comma list of bulk, link, self."
+          },
+          {
+            "schema": {
               "default": false,
               "type": "boolean"
             },
@@ -38179,7 +38211,7 @@
         "tags": [
           "participants"
         ],
-        "description": "Returns the verification fields' values, the required and optional lists, what is missing or changed, and who verified and when. The ETag header (also in the deprecated review_version field) is the version to send back as If-Match with the Verify click. Only the coordinator who onboarded the profile can read it.",
+        "description": "Returns the verification details' values, each detail's state (verified, check_again, not_checked, not_added), how many required details are ticked, and when the current record was signed. The ETag header (also in the deprecated review_version field) covers each shown detail's value and state and the profile's status; send it back as If-Match with the save. Only the coordinator who onboarded the profile can read it.",
         "parameters": [
           {
             "schema": {
@@ -38243,13 +38275,17 @@
                       "type": "array",
                       "items": {
                         "type": "string"
-                      }
+                      },
+                      "deprecated": true,
+                      "description": "Deprecated: required details in check_again; read fields instead."
                     },
                     "fields_to_check_again": {
                       "type": "array",
                       "items": {
                         "type": "string"
-                      }
+                      },
+                      "deprecated": true,
+                      "description": "Deprecated: optional details in check_again, and not_checked details on a Verified profile; read fields instead."
                     },
                     "verified_by": {
                       "nullable": true,
@@ -38267,6 +38303,53 @@
                       "nullable": true,
                       "deprecated": true,
                       "type": "string"
+                    },
+                    "fields": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "verified",
+                              "check_again",
+                              "not_checked",
+                              "not_added"
+                            ]
+                          },
+                          "required": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "state",
+                          "required"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Each shown verification detail, by field name. Details hidden for this profile are left out."
+                    },
+                    "needs_review": {
+                      "type": "boolean",
+                      "description": "True when a filled detail is not ticked, or a ticked one changed."
+                    },
+                    "required_verified": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Required details ticked."
+                    },
+                    "required_total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Required details shown for this profile."
+                    },
+                    "signed_at": {
+                      "nullable": true,
+                      "description": "When the current record was signed; null while Pending.",
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -38281,7 +38364,12 @@
                     "verified_by",
                     "verified_by_name",
                     "verified_at",
-                    "review_version"
+                    "review_version",
+                    "fields",
+                    "needs_review",
+                    "required_verified",
+                    "required_total",
+                    "signed_at"
                   ],
                   "additionalProperties": false
                 }
@@ -38803,11 +38891,11 @@
     },
     "/v1/participants/{itemId}/verify": {
       "post": {
-        "summary": "Verify one participant profile",
+        "summary": "Save ticks on one participant profile",
         "tags": [
           "participants"
         ],
-        "description": "Signs the profile as checked by the coordinator's organisation and records it in Signals. Needs If-Match with the screen's ETag (428 without one); stops with 412 PRECONDITION_FAILED (409 DETAILS_CHANGED for the deprecated review_version field) when the profile no longer matches it, so a coordinator never verifies values they did not see.",
+        "description": "Saves the details the coordinator ticked and unticked. When every required detail is ticked after the save and either the ticked details changed or the profile is not Verified yet, a record of every ticked detail is signed in the coordinator's organisation's name; otherwise nothing is signed and the profile stays or goes back to Pending. Needs If-Match with the screen's ETag (428 without one); stops with 412 PRECONDITION_FAILED (409 DETAILS_CHANGED for the deprecated review_version field) when the profile no longer matches it, and with 409 DETAILS_CHANGED when the participant changed a detail during the save, so a coordinator never ticks values they did not see. A retry with the same Idempotency-Key and body gets the first answer; another body answers 422, and a retry while the first is running answers 409.",
         "requestBody": {
           "required": true,
           "content": {
@@ -38815,6 +38903,26 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "verify": {
+                    "description": "Details newly ticked in this save. With neither list, every filled detail not yet ticked is ticked.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "revoke": {
+                    "description": "Ticked details unticked in this save. A detail with no tick is ignored.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
                   "review_version": {
                     "deprecated": true,
                     "description": "Deprecated: send the ETag of the verification screen as If-Match instead.",
@@ -38847,6 +38955,17 @@
             "name": "if-match",
             "required": false,
             "description": "Strong ETag from GET …/verification; the profile must still match it."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "One per save; send the same key on a retry to get the first answer back."
           }
         ],
         "security": [
@@ -38865,16 +38984,37 @@
                     "status": {
                       "type": "string",
                       "enum": [
+                        "pending",
                         "verified"
                       ]
                     },
                     "verified_at": {
+                      "type": "string",
+                      "description": "When this save was made."
+                    },
+                    "signed": {
+                      "type": "boolean",
+                      "description": "Whether this save signed a new record."
+                    },
+                    "signed_at": {
+                      "nullable": true,
+                      "description": "When the current record was signed; null while Pending.",
                       "type": "string"
+                    },
+                    "verified_fields": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Details ticked after this save."
                     }
                   },
                   "required": [
                     "status",
-                    "verified_at"
+                    "verified_at",
+                    "signed",
+                    "signed_at",
+                    "verified_fields"
                   ],
                   "additionalProperties": false
                 }
@@ -40315,11 +40455,18 @@
                                 "additionalProperties": {
                                   "type": "string"
                                 }
+                              },
+                              "required_fields": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
                               }
                             },
                             "required": [
                               "enabled",
-                              "bulk_upload_confirmation"
+                              "bulk_upload_confirmation",
+                              "required_fields"
                             ],
                             "additionalProperties": false
                           }

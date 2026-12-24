@@ -1223,6 +1223,8 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
         name: { value: 'Asha', source: 'item' },
         phone: { value: null, source: null },
       },
+      verification_status: 'pending',
+      verified_fields: [],
       created_at: '2026-06-26T12:03:04.686Z',
       updated_at: '2026-06-26T12:03:04.686Z',
     };
@@ -1238,7 +1240,7 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
 
     expect(result.success).toBe(true);
     if (!result.success) return;
-    expect(result.value).toEqual({ profiles: [row], skipped: [] });
+    expect(result.value).toEqual({ profiles: [{ ...row, signed_at: null }], skipped: [] });
   });
 
   it('fetchDecryptedProfiles rejects a row whose item_state is not an object, without its values', async () => {
@@ -1251,6 +1253,9 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
             item_domain: 'seeker',
             item_type: 'profile_1.0',
             item_state: PARTICIPANT_PHONE,
+            verification_status: 'pending',
+            verified_fields: [],
+            signed_at: null,
             created_at: '2026-06-26T12:03:04.686Z',
             updated_at: '2026-06-26T12:03:04.686Z',
           },
@@ -1429,6 +1434,9 @@ describe('HttpSignalStackWriter — error bodies', () => {
             item_type: 'profile_1.0',
             item_state: {},
             contact: { phone: { value: PARTICIPANT_PHONE, source: PARTICIPANT_PHONE } },
+            verification_status: 'pending',
+            verified_fields: [],
+            signed_at: null,
             created_at: '2026-06-26T12:03:04.686Z',
             updated_at: '2026-06-26T12:03:04.686Z',
           },
