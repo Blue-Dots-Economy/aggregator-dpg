@@ -96,7 +96,18 @@ export interface UpstreamCallOptions {
    * account: the acting-account header is left out.
    */
   asSignedInAccount?: boolean;
+  /**
+   * Starts a background job: also send the session's refresh token in
+   * `x-job-refresh-token`, so the job can call Signals as this coordinator
+   * (aggregator-dpg#1278). The api keeps it only when it is the caller's own
+   * offline token (the login asked for `offline_access`, see `OIDC_SCOPE`)
+   * and the call does not act for another account.
+   */
+  withJobToken?: boolean;
 }
+
+/** Header that carries a job submitter's refresh token to the api. */
+const JOB_TOKEN_HEADER = 'x-job-refresh-token';
 
 /**
  * Calls the resource API with the active session's access token.
@@ -121,6 +132,12 @@ export async function callApi(path: string, opts: UpstreamCallOptions = {}): Pro
   headers.set('Authorization', `Bearer ${accessToken}`);
   headers.delete(ACTING_ACCOUNT_HEADER);
   if (actingAccountId) headers.set(ACTING_ACCOUNT_HEADER, actingAccountId);
+  headers.delete(JOB_TOKEN_HEADER);
+  if (opts.withJobToken && !actingAccountId) {
+    // Read again: the access-token refresh above may have rotated it.
+    const refreshToken = (await getSession())?.refreshToken;
+    if (refreshToken) headers.set(JOB_TOKEN_HEADER, refreshToken);
+  }
   if (opts.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }

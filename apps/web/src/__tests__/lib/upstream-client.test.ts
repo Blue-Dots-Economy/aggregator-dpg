@@ -242,6 +242,47 @@ describe('callApi', () => {
     },
   );
 
+  describe('withJobToken', () => {
+    async function headersFor(session: Record<string, unknown>, opts: Record<string, unknown>) {
+      getSessionMock.mockResolvedValue({
+        accessToken: 'AT-1',
+        accessTokenExp: FAR_FUTURE,
+        ...session,
+      });
+      const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      await callApi('/v1/bulk-uploads/x/start', { method: 'POST', ...opts });
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      return init.headers as Headers;
+    }
+
+    it("sends the session's refresh token for a job submit", async () => {
+      const h = await headersFor({ refreshToken: 'RT-1' }, { withJobToken: true });
+      expect(h.get('x-job-refresh-token')).toBe('RT-1');
+    });
+
+    it('sends none on an ordinary call, and drops a caller-supplied one', async () => {
+      const h = await headersFor(
+        { refreshToken: 'RT-1' },
+        { headers: { 'x-job-refresh-token': 'forged' } },
+      );
+      expect(h.has('x-job-refresh-token')).toBe(false);
+    });
+
+    it('sends none while acting for another account', async () => {
+      const h = await headersFor(
+        { refreshToken: 'RT-1', actingAccountId: ACCOUNT_ID },
+        { withJobToken: true },
+      );
+      expect(h.has('x-job-refresh-token')).toBe(false);
+    });
+
+    it('sends none when the session has no refresh token', async () => {
+      const h = await headersFor({}, { withJobToken: true });
+      expect(h.has('x-job-refresh-token')).toBe(false);
+    });
+  });
+
   it('drops a caller-supplied acting-account header', async () => {
     getSessionMock.mockResolvedValue({ accessToken: 'AT-1', accessTokenExp: FAR_FUTURE });
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));

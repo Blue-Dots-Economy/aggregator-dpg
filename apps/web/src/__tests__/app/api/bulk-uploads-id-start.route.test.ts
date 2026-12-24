@@ -45,6 +45,7 @@ describe('POST /api/bulk-uploads/[id]/start', () => {
       {
         method: 'POST',
         body: { attestation: true },
+        withJobToken: true,
       },
     );
   });
@@ -67,6 +68,7 @@ describe('POST /api/bulk-uploads/[id]/start', () => {
       {
         method: 'POST',
         body: {},
+        withJobToken: true,
       },
     );
   });
