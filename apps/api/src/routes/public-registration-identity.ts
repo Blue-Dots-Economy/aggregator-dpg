@@ -214,7 +214,8 @@ function missingConsents(consents: GivenConsents, withItem: boolean): string[] {
  *
  * `U18_NOT_ALLOWED` becomes the finish-in-the-app redirect. A Signals
  * `INVALID_ITEM_STATE` with per-field messages is the participant's input, so
- * it becomes a 400 naming each field. A profile-limit message is shown as is.
+ * it becomes a 400 naming each field. An email and phone that belong to two
+ * different people is a 400. A profile-limit message is shown as is.
  * Anything else is a 502 with a generic message.
  *
  * @param error - The writer's error.
@@ -236,6 +237,9 @@ export function onboardFailureError(error: BaseError, domainSchema: unknown): Ht
       detail: typeof signalsMessage === 'string' ? signalsMessage : 'phone must be a mobile number',
       cause: error,
     });
+  }
+  if (details?.upstreamCode === 'IDENTITY_MISMATCH') {
+    return httpError('IDENTITY_MISMATCH', { cause: error });
   }
   if (
     details?.upstreamCode === 'INVALID_ITEM_STATE' &&
