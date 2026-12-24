@@ -1,8 +1,9 @@
 /**
  * `campaign-process` job processor in `@aggregator-dpg/worker`.
  *
- * Builds the real collaborators (job DB client, Signals, object storage, mailer, voice
- * provider) and calls `runCampaignJob`. Throws if Signals is not configured.
+ * Builds the real collaborators (job DB client, Signals, object storage, email sender,
+ * voice provider) and calls `runCampaignJob`. Throws if Signals is not configured.
+ * The email sender is the mailer or notification-service, as `EMAIL_TRANSPORT` picks.
  */
 import type { CampaignProcessJob } from '@aggregator-dpg/queue';
 import { getMailer } from '@aggregator-dpg/mailer';
@@ -13,7 +14,8 @@ import { getSignalStackWriter } from '../services/signalstack.js';
 import { getVoiceProvider } from '../services/voice-provider.js';
 import { getCampaignAuditWriter } from '../services/campaign-audit.js';
 import * as jobClient from '../services/campaign-job-client.js';
-import { runCampaignJob } from '../services/campaign-process/index.js';
+import { getNotifyChannel } from '../services/notify.js';
+import { runCampaignJob, type EmailSender } from '../services/campaign-process/index.js';
 
 /** Where this run sits in BullMQ's retry sequence. */
 export interface CampaignAttempt {
@@ -65,13 +67,18 @@ export async function processCampaignJob(
     throw new Error('signalstack client not configured');
   }
 
+  const sender: EmailSender =
+    config.EMAIL_TRANSPORT === 'ns'
+      ? { notify: getNotifyChannel() }
+      : { sendMail: (input) => getMailer().send(input) };
+
   await runCampaignJob(data.jobId, {
     client: jobClient,
     export: {
       fetchDecryptedProfiles: (q) => ss.fetchDecryptedProfiles(q),
       putObject: putExport,
       signDownloadUrl: signExportDownloadUrl,
-      sendMail: (input) => getMailer().send(input),
+      ...sender,
     },
     voice: {
       fetchDecryptedProfiles: (q) => ss.fetchDecryptedProfiles(q),
@@ -83,7 +90,7 @@ export async function processCampaignJob(
     },
     email: {
       fetchDecryptedProfiles: (q) => ss.fetchDecryptedProfiles(q),
-      sendMail: (input) => getMailer().send(input),
+      ...sender,
     },
     config: {
       decryptChunk: config.CAMPAIGN_DECRYPT_CHUNK,
