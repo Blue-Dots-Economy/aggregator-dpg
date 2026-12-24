@@ -34,7 +34,7 @@ export const DEFAULT_SEND_BUDGET_MS = 15_000;
 const IN_PROGRESS_WAIT_MS = 1_000;
 
 /** NS's `to.email` rule; applied to `cc` and `reply_to` too, which is stricter than NS. */
-const AddressSchema = z.email().max(254);
+export const NotifyAddressSchema = z.email().max(254);
 
 type Step = { outcome: NotifyOutcome; retry?: 'now' | 'after_wait' };
 
@@ -67,12 +67,15 @@ export async function sendNotification(
   }
 }
 
-/** The fields a caller may log for a send. Never add an address, variable value or token. */
+/**
+ * The fields a caller may log for a send. Never add an address, variable value or token.
+ * NS's HTTP status is `http_status`, so it never clashes with the log's own `status` field.
+ */
 export function notifyLogFields(eventType: string, outcome: NotifyOutcome) {
   return {
     event_type: eventType,
     notify_result: outcome.result,
-    ...(outcome.status !== undefined ? { status: outcome.status } : {}),
+    ...(outcome.status !== undefined ? { http_status: outcome.status } : {}),
     ...(outcome.result === 'accepted'
       ? { notification_event_id: outcome.notification_event_id }
       : { error: outcome.code }),
@@ -86,7 +89,7 @@ function hasValidAddresses(event: SendNotificationEvent): boolean {
     ...(event.cc ?? []),
     ...(event.reply_to === undefined ? [] : [event.reply_to]),
   ];
-  return addresses.every((address) => AddressSchema.safeParse(address).success);
+  return addresses.every((address) => NotifyAddressSchema.safeParse(address).success);
 }
 
 async function attempt(
