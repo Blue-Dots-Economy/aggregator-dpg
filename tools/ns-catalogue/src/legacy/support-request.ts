@@ -57,7 +57,7 @@ export function renderSupportRequest(v: SupportRequestVars): {
   text: string;
 } {
   const label = v.type;
-  const link = v.link && v.link.trim() ? v.link.trim() : '';
+  const link = v.link?.trim() ?? '';
   const subject = oneLine(
     `Issue Number: ${v.reference} — ${label} from ${v.name}` + (link ? ` from ${link}` : ''),
   );

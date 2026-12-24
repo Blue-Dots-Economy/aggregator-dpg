@@ -100,7 +100,7 @@ export function findDirectories(schemasDir: string, configRoot: string): string[
       }
     }
   }
-  return found.sort();
+  return found.sort(byCodeUnit);
 }
 
 /**

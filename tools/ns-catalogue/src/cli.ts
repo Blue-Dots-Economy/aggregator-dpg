@@ -19,6 +19,9 @@ const USAGE = 'usage: pnpm --filter ns-catalogue generate <schemasRepoDir> [--ve
 /** Local `git` call; it never waits on the network. */
 const GIT_TIMEOUT_MS = 10_000;
 
+/** Root-owned directories `git` is looked up in, so a writable directory on the caller's PATH cannot supply it. */
+const GIT_SEARCH_PATH = '/usr/bin:/bin';
+
 /**
  * Builds the default version, `<schemas short sha>-<yyyymmdd>` (UTC date).
  *
@@ -30,6 +33,7 @@ export function defaultVersion(schemasDir: string, now: Date): string {
     encoding: 'utf8',
     timeout: GIT_TIMEOUT_MS,
     stdio: ['ignore', 'pipe', 'ignore'],
+    env: { ...process.env, PATH: GIT_SEARCH_PATH },
   }).trim();
   return `${sha}-${now.toISOString().slice(0, 10).replaceAll('-', '')}`;
 }
