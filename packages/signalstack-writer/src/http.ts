@@ -722,17 +722,10 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
         const parsed = ItemListResponseSchema.safeParse(json.value);
         if (!parsed.success) return err(badResponseError('profile read', parsed.error));
 
-        const returned = new Map(parsed.data.data.map((row) => [row.item_id, row]));
-        for (const id of chunk) {
-          const row = returned.get(id);
-          if (!row || row.reveal_failed) {
-            skipped.push(id);
-            continue;
-          }
-          const mapped = toDecryptedRow(row, query);
-          if (!mapped.success) return err(badResponseError('profile read', mapped.error));
-          profiles.push(mapped.data);
-        }
+        const mapped = mapChunk(chunk, parsed.data.data, query);
+        if (!mapped.success) return err(badResponseError('profile read', mapped.error));
+        profiles.push(...mapped.profiles);
+        skipped.push(...mapped.skipped);
       }
       return ok({ profiles, skipped });
     } catch (e) {
@@ -1011,6 +1004,34 @@ function itemReadParams(
   if (reveal.length > 0) params.set('reveal', reveal.join(','));
   params.set('include', 'verification');
   return params;
+}
+
+/**
+ * Maps one chunk's rows in the order of its ids.
+ *
+ * An id Signals did not return, or returned with `reveal_failed`, is skipped.
+ */
+function mapChunk(
+  chunk: string[],
+  rows: ItemReadRow[],
+  query: SignalStackFetchDecryptedProfilesQuery,
+):
+  | { success: true; profiles: SignalStackDecryptedProfileRow[]; skipped: string[] }
+  | { success: false; error: z.ZodError } {
+  const returned = new Map(rows.map((row) => [row.item_id, row]));
+  const profiles: SignalStackDecryptedProfileRow[] = [];
+  const skipped: string[] = [];
+  for (const id of chunk) {
+    const row = returned.get(id);
+    if (!row || row.reveal_failed) {
+      skipped.push(id);
+      continue;
+    }
+    const mapped = toDecryptedRow(row, query);
+    if (!mapped.success) return mapped;
+    profiles.push(mapped.data);
+  }
+  return { success: true, profiles, skipped };
 }
 
 /**
