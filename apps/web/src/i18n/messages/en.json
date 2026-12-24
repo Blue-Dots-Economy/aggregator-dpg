@@ -614,11 +614,6 @@
       "u18_notice": "As you are under 18, your account will be created without terms acceptance. Please sign in to the Signalstack app to review and accept the terms — a parent or guardian can help.",
       "privacy_note": "Your details are shared only with the aggregator who issued this link.",
       "error_submission_title": "Submission failed",
-      "lookup": {
-        "owned_elsewhere_title": "Contact already registered",
-        "owned_elsewhere_body": "This email or mobile is already registered with another [[org]]. Please use a different contact or sign in through that [[org]].",
-        "owned_elsewhere_cta": "Use a different contact"
-      },
       "account_only": {
         "title": "Quick sign-up",
         "helper": "Provide your name and a contact number or email. You can complete your profile later.",

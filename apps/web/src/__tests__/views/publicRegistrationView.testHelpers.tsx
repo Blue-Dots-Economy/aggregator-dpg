@@ -125,7 +125,6 @@ export function renderPublicRegistrationView(
         <View
           org="acme"
           slug="winter25"
-          network="blue_dot"
           domain={opts.domain}
           context={{ title: 'Winter 2025 Registration', org_name: 'Acme' }}
           schema={{

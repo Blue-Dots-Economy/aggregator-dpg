@@ -123,7 +123,6 @@ function renderView(
         <VoiceOrFormView
           org="acme"
           slug="winter25"
-          network="blue_dot"
           domain="seeker"
           context={{ title: 'Winter 2025 Registration', org_name: 'Acme', district: 'Agra' }}
           schema={opts.schema ?? { type: 'object', properties: { name: { type: 'string' } } }}

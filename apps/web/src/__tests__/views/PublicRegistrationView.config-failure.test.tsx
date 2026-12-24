@@ -53,7 +53,6 @@ function renderView() {
         <PublicRegistrationView
           org="acme"
           slug="winter25"
-          network="blue_dot"
           domain="seeker"
           context={{ title: 'Winter 2025 Registration', org_name: 'Acme' }}
           schema={{
