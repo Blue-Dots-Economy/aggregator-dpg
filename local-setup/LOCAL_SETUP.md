@@ -382,12 +382,14 @@ reuse them below:
 | `SIGNALS_REDIS_PASSWORD`               | signals redis URL            |
 | `APPROVAL_TOKEN_SECRET`, `SESSION_KEY` | aggregator api / web         |
 
-The three client secrets default to localhost-only dev values, rendered into
+The four client secrets default to localhost-only dev values, rendered into
 the realm import by `render-realm.sh` (override via `OIDC_API_CLIENT_SECRET`,
-`OIDC_PORTAL_CLIENT_SECRET`, `OIDC_BFF_CLIENT_SECRET`):
+`OIDC_PORTAL_CLIENT_SECRET`, `OIDC_BFF_CLIENT_SECRET`, `NOTIFY_CLIENT_SECRET`):
 `aggregator-api-local-dev-secret` (aggregator-api), `aggregator-portal-local-dev-secret`
-(aggregator-portal), and `aggregator-bff-local-dev-secret` (the dedicated
-minimal-scope `aggregator-bff` client the web BFF uses — never `aggregator-api`).
+(aggregator-portal), `aggregator-bff-local-dev-secret` (the dedicated
+minimal-scope `aggregator-bff` client the web BFF uses — never `aggregator-api`),
+and `aggregator-notify-local-dev-secret` (`aggregator-notify`, which can only
+send through the notification service).
 
 ### Step 2 — signals-dpg from source
 
