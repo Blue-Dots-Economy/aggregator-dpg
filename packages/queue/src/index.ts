@@ -37,6 +37,20 @@ export type QueueName = (typeof QueueName)[keyof typeof QueueName];
 
 // ─── Job payloads ────────────────────────────────────────────────────────────
 
+/**
+ * Participant consent versions current when a bulk upload started. The
+ * uploading org attests that consent was collected under these versions, so
+ * every row sends them. A version is absent when the consent document did not
+ * define it.
+ */
+export interface BulkConsentVersions {
+  terms?: number;
+  privacy?: number;
+  profile_creation?: number;
+  /** The deployment's brand, when it has one. */
+  brand?: string;
+}
+
 export interface BulkFileProcessJob {
   uploadId: string;
   /** The coordinator's `users.id`. */
@@ -45,6 +59,8 @@ export interface BulkFileProcessJob {
   participantType: string;
   schemaId: string;
   schemaVersion: string;
+  /** Consent versions read at upload start; absent on jobs queued before they were carried. */
+  consentVersions?: BulkConsentVersions;
 }
 
 export interface BulkRowProcessJob {
@@ -62,6 +78,8 @@ export interface BulkRowProcessJob {
   payload: Record<string, unknown>;
   /** The uploader confirmed the rows were checked; absent on jobs queued before verification existed. */
   verificationConfirmed?: boolean;
+  /** Consent versions from the file job; absent on jobs queued before they were carried. */
+  consentVersions?: BulkConsentVersions;
 }
 
 export interface BulkFinaliseJob {

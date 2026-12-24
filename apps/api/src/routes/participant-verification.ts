@@ -7,7 +7,7 @@
  * Both act only on the signed-in coordinator's own participants.
  */
 
-import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
+import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { VerificationScreenSchema } from '@aggregator-dpg/shared-primitives/profile-verification';
@@ -22,7 +22,7 @@ import { config } from '../config.js';
 import { errorResponses } from '../errors/openapi.js';
 import { httpError } from '../errors/http-error.js';
 import type { AuthContext } from '../services/auth/access-token.js';
-import { getSignalStackWriter } from '../services/signalstack.js';
+import { getRequestSignalStackWriter, getSignalStackWriter } from '../services/signalstack.js';
 import { getCredentialService } from '../services/credential-service.js';
 import { getUserStore } from '../services/user-store/index.js';
 import { getOrganisationStore } from '../services/organisation-store/index.js';
@@ -107,10 +107,10 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
       const { itemId } = req.params;
       const log = req.log.child({ operation: 'participantVerification.read', item_id: itemId });
       const start = Date.now();
-      const signals = requireSignals(log);
+      const reader = requireSignals(log, req);
       const signalstackOrgId = await coordinatorSignalstackOrgId(auth, log);
 
-      const lookup = await signals.fetchDecryptedProfiles({
+      const lookup = await reader.fetchDecryptedProfiles({
         actingOrgId: signalstackOrgId,
         itemIds: [itemId],
         verification: true,
@@ -177,6 +177,7 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
       const log = req.log.child({ operation: 'participantVerification.verify', item_id: itemId });
       const start = Date.now();
       const signals = requireSignals(log);
+      const reader = requireSignals(log, req);
       const credentials = getCredentialService();
       if (!credentials) {
         log.error({ status: 'failure', reason: 'credential_service_not_configured' });
@@ -187,7 +188,7 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
       const coordinator = await verifyingCoordinator(auth, log);
 
       const outcome = await verifyProfile(
-        { signals, credentials, retry: VERIFY_RETRY },
+        { signals, reader, credentials, retry: VERIFY_RETRY },
         {
           itemId,
           coordinator,
@@ -270,9 +271,14 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
   );
 }
 
-/** Returns the Signals writer, or answers 500 when this environment has none. */
-function requireSignals(log: FastifyBaseLogger): SignalStackWriterBase {
-  const signals = getSignalStackWriter();
+/**
+ * Returns the Signals writer, or answers 500 when this environment has none.
+ *
+ * With `req`, the writer sends that request's own bearer token (profile reads);
+ * without it, the service credential (the verification attach).
+ */
+function requireSignals(log: FastifyBaseLogger, req?: FastifyRequest): SignalStackWriterBase {
+  const signals = req ? getRequestSignalStackWriter(req) : getSignalStackWriter();
   if (signals) return signals;
   log.warn({ status: 'failure', sub: 'signalstack.disabled' });
   throw httpError('INTERNAL', { detail: 'Signalstack is not configured for this environment.' });

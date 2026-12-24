@@ -24,6 +24,10 @@
       "import": "./dist/memory.js",
       "types": "./dist/memory.d.ts"
     },
+    "./static-token-provider": {
+      "import": "./dist/static-token-provider.js",
+      "types": "./dist/static-token-provider.d.ts"
+    },
     "./testing": {
       "import": "./dist/testing.js",
       "types": "./dist/testing.d.ts"

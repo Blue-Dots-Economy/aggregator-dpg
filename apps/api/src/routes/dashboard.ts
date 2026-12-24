@@ -15,7 +15,7 @@ import { errorResponses } from '../errors/openapi.js';
 import { requireApproved, type AuthContext } from '../services/auth/access-token.js';
 import { throwIfActingError } from '../services/auth/acting.js';
 import { getUserStore } from '../services/user-store/index.js';
-import { getSignalStackWriter } from '../services/signalstack.js';
+import { getRequestSignalStackWriter, getSignalStackWriter } from '../services/signalstack.js';
 import type { SignalStackDecryptedProfileRow } from '@aggregator-dpg/signalstack-writer/interface';
 import { buildDecryptedProfilesCsv } from '@aggregator-dpg/profile-csv';
 import { httpError } from '../errors/http-error.js';
@@ -279,7 +279,8 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
       const { item_ids, domain: requestedDomain } = req.body;
       const domain = await resolveRequestedDomain(auth, requestedDomain);
 
-      const ss = getSignalStackWriter();
+      // The read runs with the coordinator's own token, so Signals checks its access.
+      const ss = getRequestSignalStackWriter(req);
       if (!ss) {
         log.warn({ status: 'failure', sub: 'signalstack.disabled' });
         throw httpError('INTERNAL', {

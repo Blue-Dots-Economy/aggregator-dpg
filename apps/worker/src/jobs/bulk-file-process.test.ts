@@ -129,6 +129,19 @@ describe('processBulkFile — job shape', () => {
     const noOldName = expect.not.objectContaining({ aggregatorId: expect.anything() });
     expect(enqueueRowProcessBulk).toHaveBeenCalledWith([noOldName, noOldName]);
   });
+
+  it('carries the consent versions to every row job, and none when the job has none', async () => {
+    const consentVersions = { terms: 2, privacy: 2, profile_creation: 1, brand: 'b' };
+    await processBulkFile({ ...JOB, consentVersions });
+    const withVersions = expect.objectContaining({ consentVersions });
+    expect(enqueueRowProcessBulk).toHaveBeenCalledWith([withVersions, withVersions]);
+
+    vi.clearAllMocks();
+    uploadRow.status = 'uploaded';
+    await processBulkFile(JOB);
+    const without = expect.not.objectContaining({ consentVersions: expect.anything() });
+    expect(enqueueRowProcessBulk).toHaveBeenCalledWith([without, without]);
+  });
 });
 
 describe('processBulkFile — success path', () => {

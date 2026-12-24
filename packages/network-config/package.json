@@ -39,6 +39,10 @@
     "./warnings": {
       "import": "./dist/warnings.js",
       "types": "./dist/warnings.d.ts"
+    },
+    "./consent-versions": {
+      "import": "./dist/consent-versions.js",
+      "types": "./dist/consent-versions.d.ts"
     }
   },
   "scripts": {

@@ -39,16 +39,36 @@ export interface SignalStackProfile {
   lifecycle_status?: 'draft' | 'live' | 'paused';
 }
 
-/** One participant compliance point forwarded to Signals `/admin/participant`. */
+/** One consent point the participant accepted. */
 export interface ComplianceEntry {
-  /** Compliance point key, e.g. `user_terms`, `user_privacy`, `profile_creation`. */
+  /** Consent point key: `user_terms`, `user_privacy` or `profile_creation`. */
   key: string;
-  /** Accept-only: `false` makes Signals reject with `CONSENT_DECLINED`. */
+  /** Accept-only: `false` makes the writer refuse with `SIGNALSTACK_CONSENT_DECLINED`. */
   value: boolean;
 }
 
 /**
- * Input for one participant onboard call to `POST /api/v1/admin/participant`.
+ * The consent document versions the participant was shown, sent with each
+ * accepted consent point. Signals refuses a version that is not current.
+ *
+ * Read from the participant consent document (`documents.<kind>.current_version`).
+ * A version is absent when the document does not define it.
+ */
+export interface SignalStackConsentVersions {
+  /** Terms version, sent with `user_terms`. */
+  terms?: number | undefined;
+  /** Privacy notice version, sent with `user_privacy`. */
+  privacy?: number | undefined;
+  /** Profile-creation statement version, sent with `profile_creation`. */
+  profile_creation?: number | undefined;
+  /** Brand whose consent text was shown; sent on the profile consent when set. */
+  brand?: string | undefined;
+}
+
+/**
+ * Input for one participant onboard: `POST /api/v1/accounts`, then the profile
+ * through `POST /api/v1/items` (or `PATCH /api/v1/items/{id}` for a bulk row
+ * whose account already holds the profile).
  *
  * `actingOrgId` is sent as the `x-acting-org-id` header. It is the
  * aggregator's own signalstack org id (`users.signalstack_org_id`),
@@ -73,12 +93,24 @@ export interface SignalStackOnboardParticipantInput {
   /** @deprecated See {@link SignalStackOnboardParticipantInput.terms_accepted}. */
   privacy_accepted?: boolean;
   /**
-   * Compliance points Signals records for the participant. Any `value: false`
-   * makes Signals return `CONSENT_DECLINED`. `user_terms` and `user_privacy`
-   * must be sent together, and on a guardian-gated domain they need
+   * Consent points the participant accepted. `user_terms` and `user_privacy`
+   * go on the account and must be sent together; `profile_creation` goes on
+   * the profile. On a guardian-gated domain the account consents need
    * {@link age}. Absent or empty means no consent is recorded.
    */
   compliance?: ComplianceEntry[];
+  /**
+   * Versions of the consent text the participant was shown. Each accepted
+   * point in {@link compliance} needs its version here, or the writer refuses
+   * with `SIGNALSTACK_CONSENT_VERSION_MISSING` without calling Signals.
+   */
+  consentVersions?: SignalStackConsentVersions;
+  /**
+   * Stable key for this submission (a bulk row or a link submission), sent as
+   * `Idempotency-Key` so a retried call does not create a second account or
+   * profile. Printable ASCII, at most 200 characters.
+   */
+  idempotencyKey: string;
   /**
    * Participant age. Required by Signals when recording `user_terms`/
    * `user_privacy` on a guardian-gated domain.
@@ -122,28 +154,26 @@ export interface SignalStackOnboardParticipantInput {
 }
 
 /**
- * Response from `POST /api/v1/admin/participant`.
+ * Result of an onboard.
  *
- * Holds only the ids signalstack created and the server timestamp. Use
+ * Holds the account id, the profile id and the profile's last write time. Use
  * `fetchDecryptedProfiles` to read the full row.
  */
 export interface SignalStackOnboardParticipantResult {
+  /** The Signals account id. */
   user_id: string;
+  /** The profile id; empty for `account_only`. */
   profile_item_id: string;
+  /** The profile's `updated_at`; empty for `account_only`. */
   onboarded_at: string;
   /**
-   * True when the user already exists under a different aggregator. No item
-   * is created or returned, so `profile_item_id` is empty. Callers treat this
-   * as `skipped`, not an error.
+   * True when a link submission finds that the account already holds this
+   * network and domain profile under this aggregator. Nothing is written;
+   * `profile_item_id` is the held profile. Callers treat this as `skipped`.
    */
   already_registered?: boolean;
-  /** Present only when an item was created (`submit_mode === 'with_item'`). */
+  /** Present only when a profile was written or found (`submit_mode === 'with_item'`). */
   lifecycle_status?: 'draft' | 'live' | 'paused';
-  /**
-   * Same meaning as {@link already_registered}; both are set. `true` when the
-   * user belongs to a different aggregator and no item is returned.
-   */
-  owned_elsewhere?: boolean;
 }
 
 /**
@@ -302,11 +332,11 @@ export interface SignalStackDashboardExport {
 }
 
 /**
- * Input for `POST /api/v1/admin/participant/decrypt`.
+ * Input for a decrypted profile read, `GET /api/v1/items?item_id=…&reveal=…`.
  *
  * `actingOrgId` is the aggregator's signalstack org id, sent as the
- * `x-acting-org-id` header. Signalstack only decrypts items this aggregator
- * onboarded.
+ * `x-acting-org-id` header. Signals returns only profiles in this
+ * aggregator's custody.
  */
 export interface SignalStackFetchDecryptedProfilesQuery {
   /** Correlation id (the x-request-id header) forwarded to Signals for tracing. */
@@ -314,8 +344,8 @@ export interface SignalStackFetchDecryptedProfilesQuery {
   actingOrgId: string;
   itemIds: string[];
   /**
-   * `item_state` field projection, sent as `fields`. `[]` returns an empty
-   * `item_state`; omit for the full `item_state`.
+   * `item_state` keys to keep. `[]` returns an empty `item_state`; omit for
+   * the full `item_state`. Applied by the writer after the read.
    */
   fields?: string[];
   /**
@@ -416,12 +446,12 @@ export interface SignalStackAttachVerificationResult {
 }
 
 /**
- * Input for the read-only identity probe, `GET /api/v1/admin/participant`.
+ * Input for the read-only identity probe, `POST /api/v1/accounts/search`.
  *
- * The probe never writes. Signalstack matches by email and/or phoneNumber
- * (at least one required). `actingOrgId` is sent as the `x-acting-org-id`
- * header so only this aggregator's items are returned. `network` and
- * `domain` select the primary item for the probed domain.
+ * The probe never writes. Signals matches by phoneNumber, else by email (at
+ * least one required). `actingOrgId` is sent as the `x-acting-org-id` header
+ * so only profiles in this aggregator's custody are returned. `network` and
+ * `domain` select the profile for the probed domain.
  */
 export interface SignalStackProbeUserInput {
   /** Correlation id (the x-request-id header) forwarded to Signals for tracing. */
@@ -442,21 +472,16 @@ export interface SignalStackProbeUserInput {
  * Response from {@link SignalStackWriterBase.probeUser}.
  *
  *   - `user_exists: false` — new identity.
- *   - `user_exists: true`, `owned_elsewhere: false`, `lifecycle_summary != null`
- *     — own user with a draft, live, or paused item in the probed domain.
- *   - `user_exists: true`, `owned_elsewhere: false`, `lifecycle_summary == null`
- *     — own user with no resumable item in the probed domain.
- *   - `user_exists: true`, `owned_elsewhere: true`, `lifecycle_summary == null`
- *     — user exists but this aggregator owns none of their items. No
- *     lifecycle state from another org is returned.
+ *   - `user_exists: true`, `lifecycle_summary != null` — the account holds a
+ *     draft, live, or paused profile in the probed domain under this aggregator.
+ *   - `user_exists: true`, `lifecycle_summary == null` — the account holds no
+ *     resumable profile in the probed domain under this aggregator, so this
+ *     aggregator may create one.
  *
- * When this org owns no items at all, a foreign user and an own account-only
- * user both read as `owned_elsewhere`. The probe is only a UX hint; the
- * `onboard` response decides the real outcome.
+ * The probe is only a UX hint; the `onboard` response decides the real outcome.
  */
 export type SignalStackProbeUserResult = {
   user_exists: boolean;
-  owned_elsewhere: boolean;
   lifecycle_summary: {
     primary_item: {
       item_id: string;
@@ -495,14 +520,15 @@ export abstract class SignalStackTokenProviderBase {
 }
 
 /**
- * Port for the signalstack admin endpoints.
+ * Port for the Signals endpoints the aggregator calls.
  *
  * Implementations:
  *   - Http: fetch-based adapter for
- *     `POST /api/v1/admin/participant`,
+ *     `POST /api/v1/accounts`, `POST /api/v1/accounts/search`,
+ *     `POST /api/v1/items`, `GET /api/v1/items`, `PATCH /api/v1/items/{id}`,
  *     `POST /api/v1/admin/aggregator/upsert`,
  *     `GET /api/v1/aggregator/dashboard[/export]`, and
- *     `POST /api/v1/admin/participant/decrypt`.
+ *     `POST /api/v1/aggregator/item/verification/attach`.
  *   - InMemory: Map-backed implementation for unit tests.
  *   - Fake: in-memory with a `seed()` helper for consumer tests.
  */
@@ -510,8 +536,10 @@ export abstract class SignalStackWriterBase {
   /**
    * Onboards one participant under the aggregator's signalstack organisation.
    *
-   * Sends `x-acting-org-id: {input.actingOrgId}`. Signalstack creates or finds
-   * the user by phone/email and writes the profile in one call.
+   * Sends `x-acting-org-id: {input.actingOrgId}`. Creates or finds the account
+   * by phone/email, then writes the profile. A link submission whose account
+   * already holds the profile returns `already_registered`; a bulk row updates
+   * the held profile instead.
    *
    * @param input - Participant payload, actingOrgId, and channel/source.
    * @returns ok(SignalStackOnboardParticipantResult) on 2xx; err(BaseError) otherwise.
@@ -560,8 +588,8 @@ export abstract class SignalStackWriterBase {
   ): Promise<Result<SignalStackDashboardExport, BaseError>>;
 
   /**
-   * Fetches decrypted profile data for the given item_ids.
-   * Server-side only. The admin API key must never reach a browser.
+   * Fetches decrypted profile data for the given item_ids, 100 per request.
+   * Server-side only. The result must never reach a browser unfiltered.
    *
    * @param query - actingOrgId (the aggregator's signalstack org) and itemIds.
    * @returns ok(SignalStackDecryptedProfiles) on 2xx; err(BaseError) otherwise.
@@ -585,10 +613,9 @@ export abstract class SignalStackWriterBase {
   /**
    * Looks up an identity without writing anything. Safe to retry.
    *
-   * Returns `user_exists: false` for new identities and `owned_elsewhere: true`
-   * when this aggregator owns none of the user's items. For this aggregator's
-   * users, `lifecycle_summary` holds the primary item in the probed domain, or
-   * null when there is none. See {@link SignalStackProbeUserResult}.
+   * Returns `user_exists: false` for new identities. For an existing account,
+   * `lifecycle_summary` holds the profile in the probed domain that this
+   * aggregator holds, or null when there is none. See {@link SignalStackProbeUserResult}.
    *
    * @param input - actingOrgId, email and/or phoneNumber, network, and domain.
    * @returns ok(SignalStackProbeUserResult) on 2xx; err(BaseError) on missing identifiers or failure.

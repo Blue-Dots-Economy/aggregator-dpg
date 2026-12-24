@@ -14,45 +14,57 @@ import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import { err, ok } from '@aggregator-dpg/shared-primitives/result';
 import type { Result } from '@aggregator-dpg/shared-primitives/result';
 
-/**
- * Response from `POST /api/v1/admin/participant` (onboard).
- *
- * Items are not checked here. Signals has already written the participant
- * when this reply arrives, and onboard is not safe to retry, so only the
- * item chosen for the request is checked, with {@link ChosenItemSchema}.
- */
-export const OnboardResponseSchema = z.object({
-  user_id: z.string(),
-  user_existed: z.boolean().optional(),
-  owned_elsewhere: z.boolean().optional(),
-  onboarded_at: z.string().nullish(),
-  items: z.array(z.unknown()).optional(),
+/** One profile an account holds, as `POST /accounts` and `/accounts/search` list it. */
+const HeldItemSchema = z
+  .object({
+    item_id: z.string().min(1),
+    item_network: z.string(),
+    item_domain: z.string(),
+    item_type: z.string(),
+    lifecycle_status: z.string(),
+  })
+  .loose();
+
+/** An account as `POST /api/v1/accounts` and `POST /api/v1/accounts/search` return it. */
+export const AccountSummarySchema = z
+  .object({
+    account_id: z.string().min(1),
+    held_items: z.array(HeldItemSchema),
+  })
+  .loose();
+
+/** Response from `POST /api/v1/accounts/search`: at most one account. */
+export const AccountSearchResponseSchema = z.object({
+  data: z.array(AccountSummarySchema),
 });
 
-/**
- * The fields used to pick the item that matches a request. An item without
- * them is never picked. `item_type` is compared by onboard only.
- */
-export const ItemIdentitySchema = z.object({
-  item_network: z.string(),
-  item_domain: z.string(),
-  item_type: z.unknown().optional(),
-});
+/** A profile as `POST /api/v1/items` and `PATCH /api/v1/items/{id}` return it. Other fields are ignored. */
+export const WrittenItemSchema = z
+  .object({
+    item_id: z.string().min(1),
+    lifecycle_status: z.string().nullish(),
+    updated_at: z.string().nullish(),
+  })
+  .loose();
 
-/** The onboard or probe item chosen for the request. Other fields are ignored. */
-export const ChosenItemSchema = z.object({
-  item_id: z.string().min(1),
-  lifecycle_status: z.string().nullish(),
-});
+/** One per-input entry of a problem+json body (`errors[]`). */
+export const ProblemErrorSchema = z
+  .object({
+    code: z.string(),
+    pointer: z.string().optional(),
+    detail: z.string().optional(),
+    item_id: z.string().optional(),
+  })
+  .loose();
 
-/**
- * Response from `GET /api/v1/admin/participant` (identity probe). As with
- * onboard, only the item for the probed domain is checked.
- */
-export const ProbeUserResponseSchema = z.object({
-  user_id: z.string().nullish(),
-  items: z.array(z.unknown()),
-});
+/** The parts of a problem+json (or older JSON) error body the writer reads. */
+export const ProblemBodySchema = z
+  .object({
+    code: z.string().optional(),
+    error: z.unknown().optional(),
+    errors: z.array(z.unknown()).optional(),
+  })
+  .loose();
 
 /**
  * Response from `POST /api/v1/admin/aggregator/upsert`. Signals returns
@@ -110,25 +122,17 @@ const ContactValueSchema = z.object({
 
 const AttributeHashSchema = z.object({ hash: z.string().min(1), required: z.boolean() });
 
-const ProfileVerificationSchema = z.object({
-  status: z.enum(['pending', 'verified', 'not_applicable']),
-  required: z.array(z.string()),
-  optional: z.array(z.string()),
-  missing_required: z.array(z.string()),
-  changed_fields: z.array(z.string()),
-  fields_to_check_again: z.array(z.string()),
-  verified_by: z.string().nullable(),
-  verified_at: z.string().nullable(),
-  to_sign: z.object({ attributes: z.record(z.string(), AttributeHashSchema) }).nullable(),
-});
-
-const DecryptedProfileRowSchema = z
+/**
+ * One profile from `GET /api/v1/items`. The verification lists are present
+ * only with `reveal=private_state`, so each defaults to empty.
+ */
+const ItemReadRowSchema = z
   .object({
     item_id: z.string(),
     item_network: z.string(),
     item_domain: z.string(),
     item_type: z.string(),
-    item_state: z.record(z.string(), z.unknown()),
+    item_state: z.record(z.string(), z.unknown()).nullish(),
     contact: z
       .object({
         name: ContactValueSchema.optional(),
@@ -136,16 +140,35 @@ const DecryptedProfileRowSchema = z
         phone: ContactValueSchema.optional(),
       })
       .optional(),
-    verification: ProfileVerificationSchema.optional(),
+    verification: z
+      .object({
+        status: z.enum(['pending', 'verified', 'not_applicable']),
+        required: z.array(z.string()).default([]),
+        optional: z.array(z.string()).default([]),
+        missing_required: z.array(z.string()).default([]),
+        changed_fields: z.array(z.string()).default([]),
+        fields_to_check_again: z.array(z.string()).default([]),
+        verified_by: z.string().nullable(),
+        verified_at: z.string().nullable(),
+        to_sign: z
+          .object({ attributes: z.record(z.string(), AttributeHashSchema) })
+          .nullable()
+          .default(null),
+      })
+      .optional(),
+    reveal_failed: z.literal(true).optional(),
     created_at: z.string(),
     updated_at: z.string(),
   })
   .loose();
 
-/** Response from `POST /api/v1/admin/participant/decrypt`. */
-export const DecryptProfilesResponseSchema = z.object({
-  profiles: z.array(DecryptedProfileRowSchema),
-  skipped: z.array(z.string()),
+/** One profile from `GET /api/v1/items`, after parsing. */
+export type ItemReadRow = z.output<typeof ItemReadRowSchema>;
+
+/** Response from `GET /api/v1/items`. */
+export const ItemListResponseSchema = z.object({
+  data: z.array(ItemReadRowSchema),
+  next_cursor: z.string().nullish(),
 });
 
 /** Response from `POST /api/v1/aggregator/item/verification/attach`. */

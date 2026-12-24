@@ -40,7 +40,7 @@ describe('HttpSignalStackWriter verification', () => {
     const verification = buildProfileVerification();
     const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse(200, {
-        profiles: [
+        data: [
           {
             item_id: 'item-1',
             item_network: 'blue_dot',
@@ -52,7 +52,6 @@ describe('HttpSignalStackWriter verification', () => {
             updated_at: 'x',
           },
         ],
-        skipped: [],
       }),
     );
     const result = await writerWith(fetchImpl).fetchDecryptedProfiles({
@@ -64,14 +63,17 @@ describe('HttpSignalStackWriter verification', () => {
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.value.profiles[0]?.verification).toEqual(verification);
-    const body = JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body));
-    expect(body).toEqual({ item_ids: ['item-1'], fields: [], verification: true });
+    const url = new URL(String(fetchImpl.mock.calls[0]?.[0]));
+    expect(url.pathname).toBe('/api/v1/items');
+    expect(url.searchParams.get('item_id')).toBe('item-1');
+    expect(url.searchParams.get('reveal')).toBe('private_state');
+    expect(url.searchParams.get('include')).toBe('verification');
   });
 
   it('rejects a verification block with an unknown status', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse(200, {
-        profiles: [
+        data: [
           {
             item_id: 'item-1',
             item_network: 'blue_dot',
@@ -83,7 +85,6 @@ describe('HttpSignalStackWriter verification', () => {
             updated_at: 'x',
           },
         ],
-        skipped: [],
       }),
     );
     const result = await writerWith(fetchImpl).fetchDecryptedProfiles({

@@ -35,6 +35,7 @@ let mockConfig: {
   SIGNALSTACK_ADMIN_KEY: string | undefined;
   SIGNALSTACK_ACTING_ORG_ID: string | undefined;
   SIGNALSTACK_TIMEOUT_MS: number;
+  SIGNALSTACK_FORWARD_USER_TOKEN?: boolean;
 };
 
 vi.mock('../config.js', () => ({
@@ -141,5 +142,63 @@ describe('getSignalStackWriter', () => {
     // Even though config now supports a real writer, the pinned null wins.
     expect(getSignalStackWriter()).toBeNull();
     expect(mockHttpWriterCtor).not.toHaveBeenCalled();
+  });
+});
+
+describe('getRequestSignalStackWriter', () => {
+  /** A request carrying the given Authorization header. */
+  const reqWith = (authorization?: string) =>
+    ({ headers: authorization === undefined ? {} : { authorization } }) as never;
+
+  beforeEach(() => {
+    vi.resetModules();
+    mockHttpWriterCtor.mockReset();
+    mockConfig = {
+      SIGNALSTACK_BASE_URL: 'http://signals',
+      SIGNALSTACK_ADMIN_KEY: 'key',
+      SIGNALSTACK_ACTING_ORG_ID: 'org',
+      SIGNALSTACK_TIMEOUT_MS: 5_000,
+      SIGNALSTACK_FORWARD_USER_TOKEN: true,
+    };
+  });
+
+  it('builds a writer that sends the request bearer token', async () => {
+    const { getRequestSignalStackWriter } = await import('./signalstack.js');
+    const w = getRequestSignalStackWriter(reqWith('Bearer user-jwt'));
+    expect(w).not.toBeNull();
+    const opts = mockHttpWriterCtor.mock.calls.at(-1)?.[0] as {
+      baseUrl: string;
+      timeoutMs: number;
+      tokenProvider: { getToken(): Promise<{ success: boolean; value?: string }> };
+      apiKey?: string;
+    };
+    expect(opts.baseUrl).toBe('http://signals');
+    expect(opts.timeoutMs).toBe(5_000);
+    expect(opts.apiKey).toBeUndefined();
+    expect(await opts.tokenProvider.getToken()).toEqual({ success: true, value: 'user-jwt' });
+  });
+
+  it('gives a writer whose token is missing when the request has no bearer', async () => {
+    const { getRequestSignalStackWriter } = await import('./signalstack.js');
+    getRequestSignalStackWriter(reqWith('Basic abc'));
+    const opts = mockHttpWriterCtor.mock.calls.at(-1)?.[0] as {
+      tokenProvider: { getToken(): Promise<{ success: boolean }> };
+    };
+    expect((await opts.tokenProvider.getToken()).success).toBe(false);
+  });
+
+  it('returns the service writer when forwarding is off', async () => {
+    mockConfig.SIGNALSTACK_FORWARD_USER_TOKEN = false;
+    const { getRequestSignalStackWriter, getSignalStackWriter } = await import('./signalstack.js');
+    expect(getRequestSignalStackWriter(reqWith('Bearer x'))).toBe(getSignalStackWriter());
+  });
+
+  it('returns null when Signals is not configured, and an injected writer as is', async () => {
+    mockConfig.SIGNALSTACK_BASE_URL = undefined;
+    const mod = await import('./signalstack.js');
+    expect(mod.getRequestSignalStackWriter(reqWith('Bearer x'))).toBeNull();
+    const fake = { fake: true } as never;
+    mod._setSignalStackWriter(fake);
+    expect(mod.getRequestSignalStackWriter(reqWith('Bearer x'))).toBe(fake);
   });
 });

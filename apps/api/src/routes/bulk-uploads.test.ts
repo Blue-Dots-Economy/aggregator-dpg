@@ -1113,6 +1113,32 @@ describe('bulk-uploads routes', () => {
       expect(store.get('upload-1')?.status).toBe('uploaded');
     });
 
+    it('carries the consent versions current at upload start in the file job', async () => {
+      _setNetworkConfig(
+        buildBlueDotConfig({
+          participantConsent: {
+            documents: {
+              terms: { current_version: 7, versions: [] },
+              privacy: { current_version: 6, versions: [] },
+              profile_creation: { current_version: 5, versions: [] },
+            },
+          },
+        }),
+      );
+      store.seed([buildUpload({ id: 'upload-1', userId: AGG_A })]);
+      storage.seed(UPLOAD_REF, Buffer.alloc(1000));
+      const res = await app.inject({
+        method: 'POST',
+        url: '/v1/bulk-uploads/upload-1/start',
+        headers: AUTH('seeker-approved'),
+        payload: { attestation: true },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(enqueueBulkFileProcessMock.mock.calls[0]?.[0]).toMatchObject({
+        consentVersions: { terms: 7, privacy: 6, profile_creation: 5 },
+      });
+    });
+
     it('200s and enqueues the file-process job on success', async () => {
       store.seed([buildUpload({ id: 'upload-1', userId: AGG_A })]);
       storage.seed(UPLOAD_REF, Buffer.alloc(1000));

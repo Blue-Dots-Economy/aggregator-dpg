@@ -228,6 +228,7 @@ async function validateAndEnqueue(job: BulkFileProcessJob): Promise<ProcessOutco
       participantType: job.participantType,
       payload: r.payload,
       verificationConfirmed: row.verificationConfirmed === true,
+      ...(job.consentVersions ? { consentVersions: job.consentVersions } : {}),
     }));
 
     // Save each row's cells as a JSON array for the finaliser.

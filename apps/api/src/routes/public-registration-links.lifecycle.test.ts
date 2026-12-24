@@ -16,7 +16,7 @@
  *
  * @module apps/api/routes/public-registration-links.lifecycle.test
  */
-import { describe, it, expect, beforeEach, afterAll } from 'vitest';
+import { describe, vi, it, expect, beforeEach, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { UserStoreFake, _setUserStore, buildCoordinator } from '../services/user-store/index.js';
@@ -271,34 +271,51 @@ describe('POST /public/v1/aggregators/:orgSlug/registrations/:slug — lifecycle
     expect(body.owned_elsewhere).toBe(false);
   });
 
-  it('flags owned_elsewhere=true when signals reports a foreign user', async () => {
-    signalstack.seedForeignUser({ email: 'shared@x.com' });
+  it('sends the consent versions the form showed and a per-submission idempotency key', async () => {
+    const cfg = buildBlueDotConfig({
+      participantConsent: {
+        documents: {
+          terms: { current_version: 5, versions: [] },
+          privacy: { current_version: 4, versions: [] },
+          profile_creation: { current_version: 3, versions: [] },
+        },
+      },
+    });
+    Object.values(cfg.domains).forEach((d) => {
+      d.goLiveRequired = ['schema_required', 'consent_required'];
+    });
+    _setNetworkConfig(cfg);
+    const onboard = vi.spyOn(signalstack, 'onboard');
     const r = await app.inject({
       method: 'POST',
       url: `/public/v1/aggregators/${ORG_SLUG}/registrations/${LINK_SLUG}`,
-      payload: { ...basePayload, phone: '+919876511111', email: 'shared@x.com' },
+      payload: { ...basePayload, phone: '+919876544444', email: 'versions@x.com' },
     });
-    // Existing-user path returns 409 with outcome=skipped per the route's
-    // legacy convention; lifecycle fields are null because signals creates
-    // no item for a foreign-owned identity.
-    expect(r.statusCode).toBe(409);
-    const body = r.json() as {
-      outcome: string;
-      owned_elsewhere: boolean;
-      lifecycle_status: string | null;
-    };
-    expect(body.outcome).toBe('skipped');
-    expect(body.owned_elsewhere).toBe(true);
-    expect(body.lifecycle_status).toBeNull();
+    expect(r.statusCode).toBe(201);
+    expect(onboard.mock.calls[0]?.[0]).toMatchObject({
+      idempotencyKey: `link-submission:${SUBMISSION_ID}`,
+      consentVersions: { terms: 5, privacy: 4, profile_creation: 3 },
+    });
   });
 
-  it('a repeat submission from the same participant passes, not skipped (#780)', async () => {
-    // Signals inserts a NEW profile on every onboard call without an `item_id`,
-    // so a repeat submission really did create a profile and must report
-    // `passed`. This was originally a #780 fix against the local `participants`
-    // mirror, which reported `skipped` while the profile was created anyway;
-    // that mirror has since been removed, and this test pins the behaviour so a
-    // future local dedup cannot silently reintroduce the wrong answer.
+  it('answers 422 CONSENT_VERSION_STALE when Signals refuses the consent version', async () => {
+    vi.spyOn(signalstack, 'onboard').mockResolvedValueOnce({
+      success: false,
+      error: new UpstreamError('stale', { code: 'SIGNALSTACK_CONSENT_VERSION_STALE' }),
+    });
+    const r = await app.inject({
+      method: 'POST',
+      url: `/public/v1/aggregators/${ORG_SLUG}/registrations/${LINK_SLUG}`,
+      payload: { ...basePayload, phone: '+919876555555', email: 'stale@x.com' },
+    });
+    expect(r.statusCode).toBe(422);
+    expect((r.json() as { code: string }).code).toBe('consent_version_stale');
+  });
+
+  it('a repeat submission for a profile this aggregator holds is skipped', async () => {
+    // Signals keeps one profile per person, network and domain for each
+    // aggregator, so the second submission writes nothing and reports `skipped`.
+    signalstack.setNextClassification({ lifecycle_status: 'draft' });
     const payload = { ...basePayload, phone: '+919876533333', email: 'repeat@x.com' };
     const first = await app.inject({
       method: 'POST',
@@ -313,15 +330,19 @@ describe('POST /public/v1/aggregators/:orgSlug/registrations/:slug — lifecycle
       url: `/public/v1/aggregators/${ORG_SLUG}/registrations/${LINK_SLUG}`,
       payload,
     });
-    expect(second.statusCode).toBe(201);
-    const body = second.json() as { outcome: string; owned_elsewhere: boolean };
-    expect(body.outcome).toBe('passed');
-    // Tenant isolation is untouched — only the same-aggregator repeat changed.
+    expect(second.statusCode).toBe(409);
+    const body = second.json() as {
+      outcome: string;
+      owned_elsewhere: boolean;
+      lifecycle_status: string | null;
+      message: string;
+    };
+    expect(body.outcome).toBe('skipped');
     expect(body.owned_elsewhere).toBe(false);
-    // And the STORED row agrees. The insert runs before the push, carrying the
-    // local writer's `skipped`; without the in-transaction correction the table
-    // would record a duplicate for a submission that created a profile.
-    expect(fakeDb.storedOutcome()).toBe('passed');
+    expect(body.lifecycle_status).toBe('draft');
+    expect(body.message).toContain('this aggregator');
+    // The stored row agrees with the response.
+    expect(fakeDb.storedOutcome()).toBe('skipped');
   });
 
   it('creates a minor without consent — age + compliance omitted (#522 §4.4)', async () => {

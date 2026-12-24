@@ -68,6 +68,35 @@ describe('verifyProfile', () => {
     expect(signals.attached[0]?.signedRecord['proof']).toBeDefined();
   });
 
+  it('reads the profile with the reader and attaches with the signals writer', async () => {
+    const { deps, signals } = setup();
+    const reader = new SignalStackWriterFake();
+    reader.seed({
+      profiles: [
+        {
+          item_id: 'item-1',
+          created_by: 'u',
+          item_network: 'blue_dot',
+          item_domain: 'seeker',
+          item_type: 'profile_1.0',
+          acting_org_id: 'org-sig-1',
+        },
+      ],
+      verifications: [{ item_id: 'item-1', verification: buildProfileVerification() }],
+    });
+    const lookups: string[] = [];
+    const read = reader.fetchDecryptedProfiles.bind(reader);
+    reader.fetchDecryptedProfiles = async (q) => {
+      lookups.push(q.itemIds.join(','));
+      return read(q);
+    };
+    const outcome = await verifyProfile({ ...deps, reader }, INPUT);
+    expect(outcome.kind).toBe('verified');
+    expect(lookups).toEqual(['item-1']);
+    expect(signals.attached).toHaveLength(1);
+    expect(reader.attached).toHaveLength(0);
+  });
+
   it('does not sign when a required field is missing', async () => {
     const { deps, credentials } = setup(
       buildProfileVerification({ missing_required: ['location'], to_sign: null }),

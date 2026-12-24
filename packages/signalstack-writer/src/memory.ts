@@ -35,6 +35,7 @@ import {
   type SignalStackProfileVerification,
   type SignalStackUpsertAggregatorInput,
 } from './interface.js';
+import { resolveConsents } from './consents.js';
 
 interface StoredUser {
   id: string;
@@ -84,12 +85,6 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
    * one use. Set via {@link setNextClassification}.
    */
   protected nextClassification: { lifecycle_status: 'draft' | 'live' | 'paused' } | undefined;
-  /**
-   * Keys (`email:...` / `phone:...`) of users owned by another aggregator.
-   * A matching `onboard()` returns `owned_elsewhere: true` with no item. Set
-   * via {@link seedForeignUser}.
-   */
-  protected readonly foreignUsers: Set<string> = new Set();
   /**
    * Own-user probe entries keyed by `email:...` / `phone:...`. On a match,
    * {@link probeUser} returns `user_exists: true`, with `lifecycle_summary`
@@ -148,22 +143,8 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
       );
     }
 
-    // User owned by another aggregator: return owned_elsewhere with no item.
-    const foreignEmailKey = email ? `email:${email}` : null;
-    const foreignPhoneKey = phone ? `phone:${phone}` : null;
-    const isForeign =
-      (foreignEmailKey !== null && this.foreignUsers.has(foreignEmailKey)) ||
-      (foreignPhoneKey !== null && this.foreignUsers.has(foreignPhoneKey));
-    if (isForeign) {
-      const foreignUserId = `mem-foreign-user-${this.nextUserSeq++}`;
-      return ok({
-        user_id: foreignUserId,
-        profile_item_id: '',
-        onboarded_at: ISO_FIXED,
-        already_registered: true,
-        owned_elsewhere: true,
-      });
-    }
+    const consents = resolveConsents(input);
+    if (!consents.success) return consents;
 
     const emailUser = email ? this.findByEmail(email) : undefined;
     const phoneUser = phone ? this.findByPhone(phone) : undefined;
@@ -190,11 +171,26 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
     // account_only: user row only, no item, so no lifecycle fields.
     const submitMode: 'with_item' | 'account_only' = input.submit_mode ?? 'with_item';
     if (submitMode === 'account_only') {
+      return ok({ user_id: userRow.id, profile_item_id: '', onboarded_at: '' });
+    }
+
+    // A profile this org already holds for the network and domain is not created again.
+    const userId = userRow.id;
+    const held = Array.from(this.profiles.values()).find(
+      (p) =>
+        p.created_by === userId &&
+        p.acting_org_id === input.actingOrgId &&
+        p.item_network === input.network &&
+        p.item_domain === input.domain,
+    );
+    if (held) {
+      if (input.channel === 'bulk') held.item_state = { ...held.item_state, ...input.profile };
       return ok({
-        user_id: userRow.id,
-        profile_item_id: '',
-        onboarded_at: ISO_FIXED,
-        owned_elsewhere: false,
+        user_id: userId,
+        profile_item_id: held.item_id,
+        onboarded_at: held.updated_at,
+        ...(input.channel === 'link' ? { already_registered: true } : {}),
+        ...(held.lifecycle_status ? { lifecycle_status: held.lifecycle_status } : {}),
       });
     }
 
@@ -225,7 +221,6 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
       profile_item_id: profileItemId,
       onboarded_at: ISO_FIXED,
       lifecycle_status: classification.lifecycle_status,
-      owned_elsewhere: false,
     });
   }
 
@@ -240,24 +235,9 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
   }
 
   /**
-   * Marks an email and/or phone as owned by another aggregator.
-   *
-   * Matching `onboard()` and `probeUser()` calls return `owned_elsewhere: true`.
-   *
-   * @param key - Email and/or phone; at least one is required.
-   */
-  seedForeignUser(key: { email?: string; phoneNumber?: string }): void {
-    const email = normalizeEmail(key.email);
-    const phone = normalizePhone(key.phoneNumber);
-    if (email) this.foreignUsers.add(`email:${email}`);
-    if (phone) this.foreignUsers.add(`phone:${phone}`);
-  }
-
-  /**
    * Registers a user of this aggregator for {@link probeUser}.
    *
-   * A matching probe returns `user_exists: true`, `owned_elsewhere: false`,
-   * and a `lifecycle_summary` when `item` is set. Seeding the same key again
+   * A matching probe returns `user_exists: true` and a `lifecycle_summary` when `item` is set. Seeding the same key again
    * overwrites the entry.
    *
    * @param seed - actingOrgId, at least one of email/phoneNumber, and an optional item.
@@ -310,20 +290,8 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
       );
     }
 
-    // A foreign-owned match wins over an own-user seed for the same identity.
     const emailKey = email ? `email:${email}` : null;
     const phoneKey = phone ? `phone:${phone}` : null;
-    const isForeign =
-      (emailKey !== null && this.foreignUsers.has(emailKey)) ||
-      (phoneKey !== null && this.foreignUsers.has(phoneKey));
-    if (isForeign) {
-      return ok({
-        user_exists: true,
-        owned_elsewhere: true,
-        lifecycle_summary: null,
-      });
-    }
-
     const ownEntry =
       (emailKey ? this.ownUserProbes.get(emailKey) : undefined) ??
       (phoneKey ? this.ownUserProbes.get(phoneKey) : undefined);
@@ -331,7 +299,6 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
       if (ownEntry.item) {
         return ok({
           user_exists: true,
-          owned_elsewhere: false,
           lifecycle_summary: {
             primary_item: {
               item_id: ownEntry.item.item_id,
@@ -342,14 +309,12 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
       }
       return ok({
         user_exists: true,
-        owned_elsewhere: false,
         lifecycle_summary: null,
       });
     }
 
     return ok({
       user_exists: false,
-      owned_elsewhere: false,
       lifecycle_summary: null,
     });
   }

@@ -48,6 +48,7 @@ import { httpError } from '../errors/http-error.js';
 import { errorResponses } from '../errors/openapi.js';
 import { consume } from '../services/rate-limiter/index.js';
 import { config } from '../config.js';
+import { consentVersionsFor } from '../services/consent-versions.js';
 import { buildSignalStackItemState } from '@aggregator-dpg/signalstack-writer/item-state';
 import {
   checkAccountOnlyBody,
@@ -140,11 +141,14 @@ const SubmitAcceptedResponseSchema = z
     registration_mode: z.string(),
     submission_shape: z.string(),
     lifecycle_status: z.enum(LIFECYCLE_STATUSES).nullable(),
-    owned_elsewhere: z.boolean(),
+    owned_elsewhere: z
+      .boolean()
+      .meta({ deprecated: true })
+      .describe('Always false. Each aggregator creates its own profile for a person.'),
   })
   .loose();
 
-/** 409 payload: the phone or email is already registered. */
+/** 409 payload: the phone or email already has a profile with this aggregator. */
 const SubmitSkippedResponseSchema = SubmitAcceptedResponseSchema.extend({
   outcome: z.string().describe("'skipped'"),
   message: z.string(),
@@ -280,7 +284,7 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
         response: {
           201: SubmitAcceptedResponseSchema,
           409: SubmitSkippedResponseSchema,
-          ...errorResponses(400, 404, 410, 429, 500, 502, 503),
+          ...errorResponses(400, 404, 410, 422, 429, 500, 502, 503),
         },
       },
     },
@@ -478,7 +482,8 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
       // a push failure rolls the row back, so a 2xx means signals has the profile.
       // Lifecycle fields are null when signals is disabled or the submit is account_only.
       let lifecycleStatusOut: LifecycleStatus | null = null;
-      let ownedElsewhere = false;
+      let alreadyRegistered = false;
+      const consentVersions = consentVersionsFor(networkCfg);
       const txResult = await getDb().transaction(async (tx) => {
         // Default outcome; signals overwrites it when configured.
         const insertedOutcome: 'passed' | 'skipped' = 'passed';
@@ -501,14 +506,17 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
           // Fallback only; the guard above rejects a blank name. The link id is an opaque UUID.
           const name = readString(body, nameSourceKey) ?? link.id;
           const pushPhone = phoneNormalised;
+          const submissionId = submission[0]?.id;
+          if (!submissionId) throw httpError('DB_UNAVAILABLE');
           const result = await ss.onboard({
             actingOrgId: signalstackOrgId,
             requestId: req.id,
+            idempotencyKey: `link-submission:${submissionId}`,
             name,
             ...(pushPhone ? { phoneNumber: pushPhone } : {}),
             ...(emailNormalised ? { email: emailNormalised } : {}),
             // Adult: send consent via `compliance`, plus age. Minor: send neither.
-            ...(compliance ? { compliance } : {}),
+            ...(compliance ? { compliance, consentVersions } : {}),
             ...(ageNum !== undefined ? { age: ageNum } : {}),
             channel: 'link',
             source_id: link.id,
@@ -541,13 +549,12 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
                     ? { lifecycle_status: result.value.lifecycle_status }
                     : {}),
                 });
-          ownedElsewhere = Boolean(result.value.owned_elsewhere);
+          alreadyRegistered = result.value.already_registered === true;
           lifecycleStatusOut = lifecycleStatus;
 
-          // Signals decides the outcome. Each submission creates a new profile; there
-          // is no dedup within an aggregator. Skip only when another aggregator owns
-          // the identity (tenant isolation).
-          outcome = ownedElsewhere ? 'skipped' : 'passed';
+          // Signals decides the outcome: skip when the person already has this
+          // profile with this aggregator.
+          outcome = alreadyRegistered ? 'skipped' : 'passed';
 
           log.info({
             status: 'success',
@@ -555,8 +562,7 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
             user_id: result.value.user_id,
             profile_item_id: result.value.profile_item_id,
             onboarded_at: result.value.onboarded_at,
-            already_registered: result.value.already_registered ?? false,
-            owned_elsewhere: ownedElsewhere,
+            already_registered: alreadyRegistered,
             lifecycle_status: lifecycleStatus,
             submit_mode: submitMode,
             link_id: link.id,
@@ -589,20 +595,19 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
         outcome,
         submission_id: submissionId,
         lifecycle_status: lifecycleStatusOut,
-        owned_elsewhere: ownedElsewhere,
         submit_mode: submitMode,
       });
 
       if (outcome === 'skipped') {
-        // Owned by another aggregator: 409 with no participant identifier.
+        // Already registered with this aggregator: 409 with no participant identifier.
         return reply.code(409).send({
           outcome,
           submission_id: submissionId,
-          message: 'This mobile number or email is already registered with another aggregator.',
+          message: 'This mobile number or email is already registered with this aggregator.',
           registration_mode: link.registrationMode,
           submission_shape: submissionShape,
           lifecycle_status: lifecycleStatusOut,
-          owned_elsewhere: ownedElsewhere,
+          owned_elsewhere: false,
         });
       }
 
@@ -612,7 +617,7 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
         registration_mode: link.registrationMode,
         submission_shape: submissionShape,
         lifecycle_status: lifecycleStatusOut,
-        owned_elsewhere: ownedElsewhere,
+        owned_elsewhere: false,
       });
     },
   );
@@ -630,7 +635,7 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
         body: VoiceRequestBodySchema,
         response: {
           200: VoiceRequestResponseSchema,
-          ...errorResponses(400, 404, 409, 410, 429, 502, 503),
+          ...errorResponses(400, 404, 409, 410, 422, 429, 502, 503),
         },
       },
     },
@@ -755,16 +760,20 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
         outcome = 'passed';
         // The row and the onboard commit together: an onboard failure rolls the row back.
         await getDb().transaction(async (tx) => {
-          await tx
+          const inserted = await tx
             .insert(linkSubmissions)
             .values({ ...submission, outcome })
             .returning({ id: linkSubmissions.id });
+          const submissionId = inserted[0]?.id;
+          if (!submissionId) throw httpError('DB_UNAVAILABLE');
+          const consentVersions = consentVersionsFor(networkCfg);
           const result = await ss.onboard({
             actingOrgId,
             requestId: req.id,
+            idempotencyKey: `link-submission:${submissionId}`,
             name: readString(body, domainCfg.identity.name) ?? link.id,
             phoneNumber,
-            ...(compliance ? { compliance } : {}),
+            ...(compliance ? { compliance, consentVersions } : {}),
             ...(age !== undefined ? { age } : {}),
             channel: 'link',
             source_id: link.id,

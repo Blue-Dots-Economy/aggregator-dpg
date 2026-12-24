@@ -267,6 +267,17 @@ const ConfigSchema = z
      * SIGNALSTACK_BASE_URL is set, so approval can register the aggregator in Signals.
      */
     SIGNALSTACK_ACTING_ORG_ID: z.string().optional(),
+    /**
+     * Send the signed-in user's own access token to Signals on profile reads made
+     * for that user (profile export, Verify). Off by default: turn it on per
+     * environment once its Signals lists aggregator-portal in
+     * KEYCLOAK_FORWARDED_CLIENTS and its realm has the #1279 mappers. Off, the
+     * service credential is used.
+     */
+    SIGNALSTACK_FORWARD_USER_TOKEN: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
     ...credentialServiceConfigFields,
     /** Tries per sign or attach step on the Verify click; one quick retry keeps the coordinator from waiting long. */
     VERIFY_ATTEMPTS: z.coerce.number().int().min(1).default(2),

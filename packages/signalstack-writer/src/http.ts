@@ -7,9 +7,8 @@
  * Every request goes through {@link HttpSignalStackWriter.requestWithRetry},
  * which applies the per-attempt timeout and retries transport errors,
  * timeouts, `429`, and `5xx` with exponential backoff. Probe, aggregator
- * upsert, and the reads are idempotent. `onboard` is not: each call inserts a
- * new profile, so a retry after a request that did succeed can create a
- * duplicate (limited by the per-user cap).
+ * upsert, and the reads are idempotent. `onboard` sends `Idempotency-Key` on
+ * the account and profile creates, so a retry returns the first result.
  */
 
 import type { z } from 'zod';
@@ -33,7 +32,9 @@ import {
   type SignalStackDashboardExport,
   type SignalStackDashboardExportQuery,
   type SignalStackDashboardPage,
+  type SignalStackContactCanonical,
   type SignalStackDashboardQuery,
+  type SignalStackDecryptedProfileRow,
   type SignalStackDecryptedProfiles,
   type SignalStackFetchDecryptedProfilesQuery,
   type SignalStackOnboardParticipantInput,
@@ -46,15 +47,18 @@ import {
   AttachVerificationErrorSchema,
   AttachVerificationResponseSchema,
   DashboardResponseSchema,
-  DecryptProfilesResponseSchema,
-  ChosenItemSchema,
-  ItemIdentitySchema,
-  OnboardResponseSchema,
-  ProbeUserResponseSchema,
+  AccountSearchResponseSchema,
+  AccountSummarySchema,
+  ItemListResponseSchema,
+  ProblemBodySchema,
+  ProblemErrorSchema,
+  WrittenItemSchema,
+  type ItemReadRow,
   UpsertAggregatorResponseSchema,
   readJsonBody,
   responseIssues,
 } from './signals-responses.js';
+import { resolveConsents, type AccountConsent, type ItemConsent } from './consents.js';
 import { isTimeout } from './thrown.js';
 
 export interface HttpSignalStackWriterConfig {
@@ -111,7 +115,6 @@ const MAX_FILENAME_STATUS_CHARS = 32;
 
 export class HttpSignalStackWriter extends SignalStackWriterBase {
   private readonly baseUrl: string;
-  private readonly endpoint: string;
   private readonly auth: SignalStackAuth;
   /**
    * Signalstack organisation id sent as `x-acting-org-id` on the aggregator
@@ -141,7 +144,6 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       throw new Error('HttpSignalStackWriter requires either apiKey or tokenProvider');
     }
     this.baseUrl = stripTrailingSlashes(config.baseUrl);
-    this.endpoint = `${this.baseUrl}/api/v1/admin/participant`;
     this.actingOrgId = config.actingOrgId;
     this.fetchImpl = config.fetchImpl ?? fetch;
     this.timeoutMs = config.timeoutMs;
@@ -258,36 +260,22 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
     });
   }
 
+  /**
+   * Onboards one participant: `POST /accounts`, then the profile.
+   *
+   * With an item, a profile this aggregator already holds for the network and
+   * domain is not created again: a link submission returns it as
+   * `already_registered`, and a bulk row updates it with `PATCH /items/{id}`.
+   * Account and profile creates carry `Idempotency-Key`, so a retry after a
+   * lost reply returns the first result.
+   */
   override async onboard(
     input: SignalStackOnboardParticipantInput,
   ): Promise<Result<SignalStackOnboardParticipantResult, BaseError>> {
     const guardErr = this.guardInput(input);
     if (guardErr) return err(guardErr);
-
-    const submitMode: 'with_item' | 'account_only' = input.submit_mode ?? 'with_item';
-    const body: Record<string, unknown> = {
-      name: input.name,
-      channel: input.channel,
-      source_id: input.source_id,
-      network: input.network,
-      domain: input.domain,
-      item_type: input.item_type,
-    };
-    // Consent goes only in `compliance`; `terms_accepted`/`privacy_accepted` are never sent.
-    if (input.compliance && input.compliance.length > 0) body.compliance = input.compliance;
-    if (typeof input.age === 'number') body.age = input.age;
-    // `profile` is sent as `item_state`. For account_only it is omitted, so
-    // signals creates only the user row.
-    if (submitMode !== 'account_only') {
-      body.item_state = input.profile;
-      // Omitted when empty so signalstack geocodes the address in item_state.
-      if (input.item_locations && input.item_locations.length > 0) {
-        body.item_locations = input.item_locations;
-      }
-    }
-    // Omit empty email/phone; signalstack rejects null for these fields with 400.
-    if (input.phoneNumber) body.phone_number = input.phoneNumber;
-    if (input.email) body.email = input.email;
+    const consents = resolveConsents(input);
+    if (!consents.success) return consents;
 
     const headersResult = await this.buildHeaders();
     if (!headersResult.success) return err(headersResult.error);
@@ -298,114 +286,158 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
     };
 
     try {
-      const res = await this.requestWithRetry(this.endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-      });
-
-      if (!res.ok) {
-        const bodyText = await safeReadText(res);
-        const upstreamMsg = extractUpstreamMessage(bodyText);
-        const upstreamCode = extractUpstreamCode(bodyText);
-        // Include signalstack's message when present; callers show it in errors.csv.
-        const message = upstreamMsg
-          ? `signalstack onboard returned ${res.status}: ${upstreamMsg}`
-          : `signalstack onboard returned ${res.status}`;
-        // Give the per-user profile cap (409) and an out-of-country coordinate
-        // (400) their own codes so callers treat them as data errors.
-        const code = this.onboardErrorCode(res.status, upstreamCode);
-        // `signalsMessage` is safe to show end users; `message` is for operators.
-        const signalsMessage = extractUpstreamMessageText(bodyText);
-        // Signals' per-field errors, so callers can point at the bad input.
-        const signalsFields = extractUpstreamFields(bodyText);
-        return err(
-          new UpstreamError(message, {
-            code,
-            details: {
-              status: res.status,
-              ...(signalsMessage ? { signalsMessage } : {}),
-              ...(upstreamCode ? { upstreamCode } : {}),
-              ...(signalsFields ? { signalsFields } : {}),
-            },
-          }),
-        );
+      const account = await this.createAccount(input, consents.value.account, headers);
+      if (!account.success) return account;
+      const accountId = account.value.account_id;
+      if ((input.submit_mode ?? 'with_item') === 'account_only') {
+        return ok({ user_id: accountId, profile_item_id: '', onboarded_at: '' });
       }
 
-      const json = await readJsonBody(res, 'signalstack onboard');
-      if (!json.success) return json;
-      const parsed = OnboardResponseSchema.safeParse(json.value);
-      if (!parsed.success) return err(badResponseError('onboard', parsed.error));
-      const raw = parsed.data;
-      const items = raw.items ?? [];
-      const ownedElsewhereSignal = raw.owned_elsewhere === true;
-      const onboardedAt = raw.onboarded_at ?? '';
-
-      // account_only: empty `items` is expected. A returning own user is a
-      // success, not `already_registered`; only an explicit `owned_elsewhere`
-      // marks a foreign user. Must run before the with-item check below.
-      if (submitMode === 'account_only') {
-        return ok({
-          user_id: raw.user_id,
-          profile_item_id: '',
-          onboarded_at: onboardedAt,
-          already_registered: false,
-          owned_elsewhere: ownedElsewhereSignal,
-        });
-      }
-      // with_item: an existing user with no items belongs to another
-      // aggregator. Return it as owned_elsewhere so the caller records `skipped`.
-      if ((raw.user_existed === true || ownedElsewhereSignal) && items.length === 0) {
-        return ok({
-          user_id: raw.user_id,
-          profile_item_id: '',
-          onboarded_at: onboardedAt,
-          already_registered: true,
-          owned_elsewhere: true,
-        });
-      }
-      // `profile_item_id` is the item matching network/domain/type, else the
-      // first item. Only that item is checked; see OnboardResponseSchema.
-      const matchedIndex = items.findIndex((it) => {
-        const identity = ItemIdentitySchema.safeParse(it);
-        return (
-          identity.success &&
-          identity.data.item_network === input.network &&
-          identity.data.item_domain === input.domain &&
-          identity.data.item_type === input.item_type
-        );
-      });
-      const chosenIndex = matchedIndex === -1 ? 0 : matchedIndex;
-      if (items.length === 0) {
-        return err(
-          new UpstreamError('signalstack onboard returned no item for the request', {
-            code: 'SIGNALSTACK_BAD_RESPONSE',
-            details: { item_count: 0 },
-          }),
+      const held = account.value.held_items.find(
+        (it) =>
+          it.item_network === input.network &&
+          it.item_domain === input.domain &&
+          it.lifecycle_status !== 'retired',
+      );
+      if (held) {
+        return await this.onHeldProfile(
+          input,
+          accountId,
+          held.item_id,
+          held.lifecycle_status,
+          headers,
         );
       }
-      const chosen = ChosenItemSchema.safeParse(items[chosenIndex]);
-      if (!chosen.success) {
-        return err(badResponseError('onboard', chosen.error, `items.${chosenIndex}`));
-      }
-      const matched = chosen.data;
-      const lifecycleStatus =
-        matched.lifecycle_status === 'draft' ||
-        matched.lifecycle_status === 'live' ||
-        matched.lifecycle_status === 'paused'
-          ? matched.lifecycle_status
-          : undefined;
-      const result: SignalStackOnboardParticipantResult = {
-        user_id: raw.user_id,
-        profile_item_id: matched.item_id,
-        onboarded_at: onboardedAt,
-        owned_elsewhere: false,
-        ...(lifecycleStatus !== undefined ? { lifecycle_status: lifecycleStatus } : {}),
-      };
-      return ok(result);
+      return await this.createProfile(input, accountId, consents.value.item, headers);
     } catch (e) {
       return err(this.transportError('onboard', e));
     }
+  }
+
+  /** `POST /accounts`: creates or finds the participant's account. */
+  private async createAccount(
+    input: SignalStackOnboardParticipantInput,
+    consents: AccountConsent[] | undefined,
+    headers: Record<string, string>,
+  ): Promise<Result<z.output<typeof AccountSummarySchema>, BaseError>> {
+    const body: Record<string, unknown> = {
+      name: input.name,
+      channel: input.channel,
+      source_id: input.source_id,
+      network: input.network,
+      domain: input.domain,
+    };
+    // Omit empty email/phone; Signals rejects null for these fields.
+    if (input.phoneNumber) body.phone_number = input.phoneNumber;
+    if (input.email) body.email = input.email;
+    if (typeof input.age === 'number') body.age = input.age;
+    if (consents) body.consents = consents;
+
+    const res = await this.requestWithRetry(`${this.baseUrl}/api/v1/accounts`, {
+      method: 'POST',
+      headers: { ...headers, 'idempotency-key': input.idempotencyKey },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) return err((await readRefusal(res)).toError('account create'));
+    const json = await readJsonBody(res, 'signalstack account create');
+    if (!json.success) return json;
+    const parsed = AccountSummarySchema.safeParse(json.value);
+    if (!parsed.success) return err(badResponseError('account create', parsed.error));
+    return ok(parsed.data);
+  }
+
+  /** `POST /items`: creates the profile on the account. */
+  private async createProfile(
+    input: SignalStackOnboardParticipantInput,
+    accountId: string,
+    consent: ItemConsent | undefined,
+    headers: Record<string, string>,
+  ): Promise<Result<SignalStackOnboardParticipantResult, BaseError>> {
+    const body: Record<string, unknown> = {
+      item_network: input.network,
+      item_domain: input.domain,
+      item_type: input.item_type,
+      item_state: input.profile,
+      account_id: accountId,
+      source_id: input.source_id,
+      channel: input.channel,
+    };
+    // Omitted when empty so Signals geocodes the address in item_state.
+    if (input.item_locations && input.item_locations.length > 0) {
+      body.item_locations = input.item_locations;
+    }
+    if (consent) body.consent = consent;
+
+    const res = await this.requestWithRetry(`${this.baseUrl}/api/v1/items`, {
+      method: 'POST',
+      headers: { ...headers, 'idempotency-key': input.idempotencyKey },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const refusal = await readRefusal(res);
+      // Another request created the profile between the account call and this one.
+      if (refusal.heldItemId) {
+        return this.onHeldProfile(input, accountId, refusal.heldItemId, null, headers);
+      }
+      return err(refusal.toError('profile create'));
+    }
+    return writtenProfile(res, accountId, 'profile create');
+  }
+
+  /**
+   * Handles a profile the account already holds: a link submission is told it
+   * is already registered; a bulk row updates the profile.
+   */
+  private async onHeldProfile(
+    input: SignalStackOnboardParticipantInput,
+    accountId: string,
+    itemId: string,
+    lifecycle: string | null,
+    headers: Record<string, string>,
+  ): Promise<Result<SignalStackOnboardParticipantResult, BaseError>> {
+    if (input.channel === 'link') {
+      const lifecycleStatus = resumableLifecycle(lifecycle);
+      return ok({
+        user_id: accountId,
+        profile_item_id: itemId,
+        onboarded_at: '',
+        already_registered: true,
+        ...(lifecycleStatus ? { lifecycle_status: lifecycleStatus } : {}),
+      });
+    }
+    return this.updateProfile(input, accountId, itemId, headers);
+  }
+
+  /** `GET /items/{id}` for the ETag, then `PATCH /items/{id}` with `If-Match`. */
+  private async updateProfile(
+    input: SignalStackOnboardParticipantInput,
+    accountId: string,
+    itemId: string,
+    headers: Record<string, string>,
+  ): Promise<Result<SignalStackOnboardParticipantResult, BaseError>> {
+    const url = `${this.baseUrl}/api/v1/items/${encodeURIComponent(itemId)}`;
+    const current = await this.requestWithRetry(url, { method: 'GET', headers });
+    if (!current.ok) return err((await readRefusal(current)).toError('profile read'));
+    const etag = current.headers.get('etag');
+    if (!etag) {
+      return err(
+        new UpstreamError('signalstack profile read returned no ETag', {
+          code: 'SIGNALSTACK_BAD_RESPONSE',
+        }),
+      );
+    }
+
+    const body: Record<string, unknown> = { item_state: input.profile };
+    if (input.item_locations && input.item_locations.length > 0) {
+      body.item_locations = input.item_locations;
+    }
+    const res = await this.requestWithRetry(url, {
+      method: 'PATCH',
+      headers: { ...headers, 'content-type': 'application/merge-patch+json', 'if-match': etag },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) return err((await readRefusal(res)).toError('profile update'));
+    return writtenProfile(res, accountId, 'profile update');
   }
 
   /**
@@ -637,6 +669,11 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
     }
   }
 
+  /**
+   * Reads decrypted profiles with `GET /items?item_id=…&reveal=…`, at most
+   * {@link ITEM_READ_CHUNK} ids per request. Ids Signals does not return, or
+   * returns with `reveal_failed`, are listed in `skipped`.
+   */
   override async fetchDecryptedProfiles(
     query: SignalStackFetchDecryptedProfilesQuery,
   ): Promise<Result<SignalStackDecryptedProfiles, BaseError>> {
@@ -655,7 +692,6 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       );
     }
 
-    const url = `${this.baseUrl}/api/v1/admin/participant/decrypt`;
     const headersResult = await this.buildHeaders();
     if (!headersResult.success) return err(headersResult.error);
     const headers = {
@@ -664,39 +700,32 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       ...(query.requestId ? { 'x-request-id': query.requestId } : {}),
     };
 
+    const ids = [...new Set(query.itemIds)];
+    const profiles: SignalStackDecryptedProfileRow[] = [];
+    const skipped: string[] = [];
     try {
-      const res = await this.requestWithRetry(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          item_ids: query.itemIds,
-          ...(query.fields !== undefined ? { fields: query.fields } : {}),
-          ...(query.contact !== undefined ? { contact: query.contact } : {}),
-          ...(query.verification ? { verification: true } : {}),
-        }),
-      });
-
-      if (!res.ok) {
-        const bodyText = await safeReadText(res);
-        const upstreamMsg = extractUpstreamMessage(bodyText);
-        const message = upstreamMsg
-          ? `signalstack decrypt returned ${res.status}: ${upstreamMsg}`
-          : `signalstack decrypt returned ${res.status}`;
-        return err(
-          new UpstreamError(message, {
-            code: this.codeForStatus(res.status),
-            details: { status: res.status },
-          }),
+      for (let start = 0; start < ids.length; start += ITEM_READ_CHUNK) {
+        const chunk = ids.slice(start, start + ITEM_READ_CHUNK);
+        const res = await this.requestWithRetry(
+          `${this.baseUrl}/api/v1/items?${itemReadParams(chunk, query).toString()}`,
+          { method: 'GET', headers },
         );
-      }
+        if (!res.ok) return err((await readRefusal(res)).toError('profile read'));
+        const json = await readJsonBody(res, 'signalstack profile read');
+        if (!json.success) return json;
+        const parsed = ItemListResponseSchema.safeParse(json.value);
+        if (!parsed.success) return err(badResponseError('profile read', parsed.error));
 
-      const json = await readJsonBody(res, 'signalstack decrypt');
-      if (!json.success) return json;
-      const parsed = DecryptProfilesResponseSchema.safeParse(json.value);
-      if (!parsed.success) return err(badResponseError('decrypt', parsed.error));
-      return ok(parsed.data);
+        const returned = new Map(parsed.data.data.map((row) => [row.item_id, row]));
+        for (const id of chunk) {
+          const row = returned.get(id);
+          if (!row || row.reveal_failed) skipped.push(id);
+          else profiles.push(toDecryptedRow(row, query));
+        }
+      }
+      return ok({ profiles, skipped });
     } catch (e) {
-      return err(this.transportError('decrypt', e));
+      return err(this.transportError('profile read', e));
     }
   }
 
@@ -756,13 +785,11 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
   }
 
   /**
-   * Read-only identity probe via `GET /admin/participant`. Safe to retry.
+   * Read-only identity probe via `POST /accounts/search`. Safe to retry.
    *
-   * Signalstack returns `{ user_id, items }`, with `items` limited to the
-   * acting org. The result is mapped to {@link SignalStackProbeUserResult}:
-   *   - `user_id` null             → new identity
-   *   - `user_id` + owned items     → own user (+ lifecycle summary)
-   *   - `user_id` + no owned items  → user exists under a different aggregator
+   * Signals returns at most one account, with only the profiles in this
+   * aggregator's custody. The result is mapped to {@link SignalStackProbeUserResult}.
+   * The phone number is matched when given, else the email.
    *
    * @param input - actingOrgId, email and/or phoneNumber, network, and domain.
    * @returns ok(SignalStackProbeUserResult) on 2xx; err(BaseError) otherwise.
@@ -792,13 +819,12 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       );
     }
 
-    // Email and phone are sent in the query string. The signals ingress must
-    // keep `/admin/participant` query strings out of its access log.
-    const params = new URLSearchParams();
-    if (input.email) params.set('email', input.email);
-    if (input.phoneNumber) params.set('phone_number', input.phoneNumber);
-    const url = `${this.endpoint}?${params.toString()}`;
-
+    // Signals takes exactly one identifier; the phone number is the primary one.
+    const body = {
+      ...(input.phoneNumber ? { phone_number: input.phoneNumber } : { email: input.email }),
+      network: input.network,
+      domain: input.domain,
+    };
     const headersResult = await this.buildHeaders();
     if (!headersResult.success) return err(headersResult.error);
     const headers = {
@@ -808,129 +834,49 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
     };
 
     try {
-      const res = await this.requestWithRetry(url, {
-        method: 'GET',
+      const res = await this.requestWithRetry(`${this.baseUrl}/api/v1/accounts/search`, {
+        method: 'POST',
         headers,
+        body: JSON.stringify(body),
       });
 
       if (!res.ok) {
-        const bodyText = await safeReadText(res);
-        const upstreamMsg = extractUpstreamMessage(bodyText);
-        const message = upstreamMsg
-          ? `signalstack probe returned ${res.status}: ${upstreamMsg}`
-          : `signalstack probe returned ${res.status}`;
-        if (res.status === 400) {
-          return err(
-            new ValidationError(message, {
-              code: this.codeForStatus(res.status),
-              details: { status: res.status },
-            }),
-          );
-        }
-        if (res.status === 401 || res.status === 403) {
-          return err(
-            new AuthError(message, {
-              code: this.codeForStatus(res.status),
-              details: { status: res.status },
-            }),
-          );
-        }
-        return err(
-          new UpstreamError(message, {
-            code: this.codeForStatus(res.status),
-            details: { status: res.status },
-          }),
-        );
+        const refusal = await readRefusal(res);
+        const message = refusal.message('probe');
+        const options = { code: this.codeForStatus(res.status), details: { status: res.status } };
+        if (res.status === 400 || res.status === 422)
+          return err(new ValidationError(message, options));
+        if (res.status === 401 || res.status === 403) return err(new AuthError(message, options));
+        return err(new UpstreamError(message, options));
       }
 
-      // `items` holds only this aggregator's items, across all domains. It is
-      // required, so a missing list fails instead of reading as owned elsewhere.
       const json = await readJsonBody(res, 'signalstack probe');
       if (!json.success) return json;
-      const parsed = ProbeUserResponseSchema.safeParse(json.value);
+      const parsed = AccountSearchResponseSchema.safeParse(json.value);
       if (!parsed.success) return err(badResponseError('probe', parsed.error));
-      const { user_id: userId, items } = parsed.data;
+      const account = parsed.data.data[0];
+      if (!account) return ok({ user_exists: false, lifecycle_summary: null });
 
-      // No matching identity: a new user.
-      if (!userId) {
-        return ok({
-          user_exists: false,
-          owned_elsewhere: false,
-          lifecycle_summary: null,
-        });
+      const held = account.held_items.find(
+        (it) => it.item_network === input.network && it.item_domain === input.domain,
+      );
+      // No profile here, or a retired one: this aggregator may create a profile.
+      if (!held || held.lifecycle_status === 'retired') {
+        return ok({ user_exists: true, lifecycle_summary: null });
       }
-
-      // No items owned by this aggregator: owned elsewhere.
-      if (items.length === 0) {
-        return ok({
-          user_exists: true,
-          owned_elsewhere: true,
-          lifecycle_summary: null,
-        });
-      }
-
-      // The primary item must match the probed network and domain, since
-      // `items` can include other domains. Only that item is checked.
-      const domainIndex = items.findIndex((it) => {
-        const identity = ItemIdentitySchema.safeParse(it);
-        return (
-          identity.success &&
-          identity.data.item_domain === input.domain &&
-          identity.data.item_network === input.network
-        );
-      });
-
-      // Own user with no item in this domain: no lifecycle summary.
-      if (domainIndex === -1) {
-        return ok({
-          user_exists: true,
-          owned_elsewhere: false,
-          lifecycle_summary: null,
-        });
-      }
-
-      const domainItem = ChosenItemSchema.safeParse(items[domainIndex]);
-      if (!domainItem.success) {
-        return err(badResponseError('probe', domainItem.error, `items.${domainIndex}`));
-      }
-      const itemId = domainItem.data.item_id;
-
-      // lifecycle_status mapping:
-      //   - absent/empty      → 'live' (older signals builds omit it).
-      //   - draft/live/paused → used as-is.
-      //   - retired           → no summary; not resumable.
-      //   - anything else     → SIGNALSTACK_BAD_RESPONSE.
-      const rawLifecycle = domainItem.data.lifecycle_status;
-      if (rawLifecycle === 'retired') {
-        return ok({
-          user_exists: true,
-          owned_elsewhere: false,
-          lifecycle_summary: null,
-        });
-      }
-      let lifecycleStatus: 'draft' | 'live' | 'paused';
-      if (!rawLifecycle) {
-        lifecycleStatus = 'live';
-      } else if (rawLifecycle === 'draft' || rawLifecycle === 'live' || rawLifecycle === 'paused') {
-        lifecycleStatus = rawLifecycle;
-      } else {
+      const lifecycleStatus = resumableLifecycle(held.lifecycle_status);
+      if (!lifecycleStatus) {
         return err(
           new UpstreamError(
-            `signalstack probe returned unknown lifecycle_status: ${rawLifecycle}`,
-            {
-              code: 'SIGNALSTACK_BAD_RESPONSE',
-            },
+            `signalstack probe returned unknown lifecycle_status: ${held.lifecycle_status}`,
+            { code: 'SIGNALSTACK_BAD_RESPONSE' },
           ),
         );
       }
       return ok({
         user_exists: true,
-        owned_elsewhere: false,
         lifecycle_summary: {
-          primary_item: {
-            item_id: itemId,
-            lifecycle_status: lifecycleStatus,
-          },
+          primary_item: { item_id: held.item_id, lifecycle_status: lifecycleStatus },
         },
       });
     } catch (e) {
@@ -975,29 +921,9 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
     return null;
   }
 
-  /**
-   * Picks the error code for a rejected onboard.
-   *
-   * The per-user profile cap and an out-of-country coordinate get their own
-   * codes; anything else uses the status-based code.
-   */
-  private onboardErrorCode(status: number, upstreamCode: string | null): string {
-    if (status === 409 && upstreamCode === 'PROFILE_LIMIT_REACHED') {
-      return 'SIGNALSTACK_PROFILE_LIMIT_REACHED';
-    }
-    if (status === 400 && upstreamCode === 'LOCATION_OUTSIDE_COUNTRY') {
-      return 'SIGNALSTACK_LOCATION_OUTSIDE_COUNTRY';
-    }
-    return this.codeForStatus(status);
-  }
-
+  /** The writer code for a non-2xx status. */
   private codeForStatus(status: number): string {
-    if (status === 400) return 'SIGNALSTACK_BAD_REQUEST';
-    if (status === 401 || status === 403) return 'SIGNALSTACK_FORBIDDEN';
-    if (status === 404) return 'SIGNALSTACK_NOT_FOUND';
-    if (status === 409) return 'SIGNALSTACK_CONFLICT';
-    if (status >= 500) return 'SIGNALSTACK_SERVER_ERROR';
-    return 'SIGNALSTACK_UPSTREAM_ERROR';
+    return codeForStatus(status);
   }
 
   /**
@@ -1016,6 +942,182 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       { cause, code: aborted ? 'SIGNALSTACK_TIMEOUT' : 'SIGNALSTACK_TRANSPORT_FAILED' },
     );
   }
+}
+
+/** Most item ids one `GET /items` request may name; Signals' limit. */
+const ITEM_READ_CHUNK = 100;
+
+/** Signals codes for a consent version that is no longer current; both mean the same. */
+const STALE_CONSENT_CODES: ReadonlySet<string> = new Set([
+  'CONSENT_VERSION_MISMATCH',
+  'CONSENT_VERSION_STALE',
+]);
+
+/** Lifecycle statuses a participant can resume; `null` for any other value. */
+function resumableLifecycle(status: string | null | undefined): 'draft' | 'live' | 'paused' | null {
+  return status === 'draft' || status === 'live' || status === 'paused' ? status : null;
+}
+
+/** Parses a written profile (`POST /items` or `PATCH /items/{id}`) into the onboard result. */
+async function writtenProfile(
+  res: Response,
+  accountId: string,
+  operation: string,
+): Promise<Result<SignalStackOnboardParticipantResult, BaseError>> {
+  const json = await readJsonBody(res, `signalstack ${operation}`);
+  if (!json.success) return json;
+  const parsed = WrittenItemSchema.safeParse(json.value);
+  if (!parsed.success) return err(badResponseError(operation, parsed.error));
+  const lifecycleStatus = resumableLifecycle(parsed.data.lifecycle_status);
+  return ok({
+    user_id: accountId,
+    profile_item_id: parsed.data.item_id,
+    onboarded_at: parsed.data.updated_at ?? '',
+    ...(lifecycleStatus ? { lifecycle_status: lifecycleStatus } : {}),
+  });
+}
+
+/** Query string for one `GET /items` chunk. */
+function itemReadParams(
+  itemIds: string[],
+  query: SignalStackFetchDecryptedProfilesQuery,
+): URLSearchParams {
+  const reveal: string[] = [];
+  // Private values are needed for any item_state field and for verification detail.
+  if (query.fields === undefined || query.fields.length > 0 || query.verification) {
+    reveal.push('private_state');
+  }
+  if (query.contact === true || (Array.isArray(query.contact) && query.contact.length > 0)) {
+    reveal.push('contact');
+  }
+  const params = new URLSearchParams({
+    item_id: itemIds.join(','),
+    limit: String(ITEM_READ_CHUNK),
+  });
+  if (reveal.length > 0) params.set('reveal', reveal.join(','));
+  if (query.verification) params.set('include', 'verification');
+  return params;
+}
+
+/**
+ * Maps one `GET /items` row to the decrypted-profile row.
+ *
+ * `item_state` keeps only `query.fields` when set; with verification and no
+ * `fields`, it keeps only the verification fields.
+ */
+function toDecryptedRow(
+  row: ItemReadRow,
+  query: SignalStackFetchDecryptedProfilesQuery,
+): SignalStackDecryptedProfileRow {
+  const state = row.item_state ?? {};
+  const verification = query.verification ? row.verification : undefined;
+  const keep =
+    query.fields ??
+    (verification ? [...verification.required, ...verification.optional] : undefined);
+  const itemState = keep
+    ? Object.fromEntries(Object.entries(state).filter(([key]) => keep.includes(key)))
+    : state;
+
+  let contact: SignalStackDecryptedProfileRow['contact'];
+  if (query.contact && row.contact) {
+    const wanted: SignalStackContactCanonical[] = Array.isArray(query.contact)
+      ? query.contact
+      : ['name', 'email', 'phone'];
+    const source = row.contact;
+    contact = Object.fromEntries(wanted.map((key) => [key, source[key]]));
+  }
+  return {
+    item_id: row.item_id,
+    item_network: row.item_network,
+    item_domain: row.item_domain,
+    item_type: row.item_type,
+    item_state: itemState,
+    ...(contact ? { contact } : {}),
+    ...(verification ? { verification } : {}),
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+/** A non-2xx Signals reply, read once. */
+interface Refusal {
+  /** The held profile id of a `409 profile_exists`, else `null`. */
+  heldItemId: string | null;
+  /** The operator message for this reply. */
+  message(operation: string): string;
+  /** The reply as an UpstreamError carrying Signals' code, message and per-field errors. */
+  toError(operation: string): UpstreamError;
+}
+
+/** Reads a non-2xx Signals reply (problem+json, or the older JSON error body). */
+async function readRefusal(res: Response): Promise<Refusal> {
+  const bodyText = await safeReadText(res);
+  const upstreamMsg = extractUpstreamMessage(bodyText);
+  const upstreamCode = extractUpstreamCode(bodyText);
+  const message = (operation: string): string =>
+    upstreamMsg
+      ? `signalstack ${operation} returned ${res.status}: ${upstreamMsg}`
+      : `signalstack ${operation} returned ${res.status}`;
+  return {
+    heldItemId: res.status === 409 ? extractHeldItemId(bodyText) : null,
+    message,
+    toError: (operation) => {
+      // `signalsMessage` is safe to show end users; `message` is for operators.
+      const signalsMessage = extractUpstreamMessageText(bodyText);
+      const signalsFields = extractUpstreamFields(bodyText);
+      return new UpstreamError(message(operation), {
+        code: refusalCode(res.status, upstreamCode),
+        details: {
+          status: res.status,
+          ...(signalsMessage ? { signalsMessage } : {}),
+          ...(upstreamCode ? { upstreamCode } : {}),
+          ...(signalsFields ? { signalsFields } : {}),
+        },
+      });
+    },
+  };
+}
+
+/**
+ * Picks the writer code for a refused write.
+ *
+ * The per-user profile cap, an out-of-country coordinate and a stale consent
+ * version get their own codes; anything else uses the status-based code.
+ */
+function refusalCode(status: number, upstreamCode: string | null): string {
+  if (upstreamCode === 'PROFILE_LIMIT_REACHED') return 'SIGNALSTACK_PROFILE_LIMIT_REACHED';
+  if (upstreamCode === 'LOCATION_OUTSIDE_COUNTRY') return 'SIGNALSTACK_LOCATION_OUTSIDE_COUNTRY';
+  if (upstreamCode && STALE_CONSENT_CODES.has(upstreamCode)) {
+    return 'SIGNALSTACK_CONSENT_VERSION_STALE';
+  }
+  return codeForStatus(status);
+}
+
+/** The writer code for a non-2xx status. */
+function codeForStatus(status: number): string {
+  if (status === 400 || status === 422) return 'SIGNALSTACK_BAD_REQUEST';
+  if (status === 401 || status === 403) return 'SIGNALSTACK_FORBIDDEN';
+  if (status === 404) return 'SIGNALSTACK_NOT_FOUND';
+  if (status === 409) return 'SIGNALSTACK_CONFLICT';
+  if (status === 412 || status === 428) return 'SIGNALSTACK_PRECONDITION_FAILED';
+  if (status >= 500) return 'SIGNALSTACK_SERVER_ERROR';
+  return 'SIGNALSTACK_UPSTREAM_ERROR';
+}
+
+/** The held profile id from a `409 profile_exists` body (problem `errors[]` or a top-level `item_id`). */
+function extractHeldItemId(bodyText: string): string | null {
+  const body = ProblemBodySchema.safeParse(parseJsonObject(bodyText));
+  if (!body.success) return null;
+  for (const entry of body.data.errors ?? []) {
+    const parsed = ProblemErrorSchema.safeParse(entry);
+    if (parsed.success && parsed.data.code === 'profile_exists' && parsed.data.item_id) {
+      return parsed.data.item_id;
+    }
+  }
+  const itemId = body.data['item_id'];
+  return extractUpstreamCode(bodyText) === 'PROFILE_EXISTS' && typeof itemId === 'string'
+    ? itemId
+    : null;
 }
 
 async function safeReadText(res: Response): Promise<string> {
@@ -1078,27 +1180,41 @@ function stringField(obj: Record<string, unknown>, key: string): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-/** Extracts signalstack's machine error code from a JSON error body, if any. */
+/**
+ * Extracts Signals' machine error code from a JSON error body, upper-cased.
+ *
+ * Reads the problem+json `code` (snake case) first, then the older `error`
+ * field, so `profile_exists` and `PROFILE_EXISTS` both read as `PROFILE_EXISTS`.
+ */
 function extractUpstreamCode(bodyText: string): string | null {
   const obj = parseJsonObject(bodyText);
   if (!obj) return null;
-  // Fastify validation errors put the code in `code`; signals puts it in `error`.
   const code = stringField(obj, 'code');
-  if (code && /^[A-Z][A-Z0-9_]+$/.test(code)) return code;
+  if (code) return code.toUpperCase();
   const errField = obj['error'];
   if (typeof errField === 'string') return errField;
   return isObject(errField) ? stringField(errField, 'code') : null;
 }
 
 /**
- * Extracts the per-field error map (`fields: { <field>: <message> }`) from a
- * JSON error body. Only string entries are kept.
+ * Extracts the per-field error map from a JSON error body: problem+json
+ * `errors[]` entries with a `pointer` and `detail` (the pointer's last part
+ * names the field), or the older `fields: { <field>: <message> }`. Only string
+ * entries are kept.
  */
 function extractUpstreamFields(bodyText: string): Record<string, string> | null {
-  const fields = parseJsonObject(bodyText)?.['fields'];
-  if (!isObject(fields)) return null;
+  const obj = parseJsonObject(bodyText);
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(fields)) if (typeof v === 'string') out[k] = v;
+  const fields = obj?.['fields'];
+  if (isObject(fields)) {
+    for (const [k, v] of Object.entries(fields)) if (typeof v === 'string') out[k] = v;
+  }
+  const errors = obj?.['errors'];
+  for (const entry of Array.isArray(errors) ? errors : []) {
+    const parsed = ProblemErrorSchema.safeParse(entry);
+    const field = parsed.success ? parsed.data.pointer?.split('/').pop() : undefined;
+    if (parsed.success && field && parsed.data.detail) out[field] = parsed.data.detail;
+  }
   return Object.keys(out).length > 0 ? out : null;
 }
 
@@ -1111,7 +1227,9 @@ function extractUpstreamMessageText(bodyText: string): string | null {
   if (!obj) return null;
   const errField = obj['error'];
   return (
-    stringField(obj, 'message') ?? (isObject(errField) ? stringField(errField, 'message') : null)
+    stringField(obj, 'message') ??
+    (isObject(errField) ? stringField(errField, 'message') : null) ??
+    stringField(obj, 'detail')
   );
 }
 

@@ -27,7 +27,6 @@ describe('SignalStackWriterFake.onboard — lifecycle response shape', () => {
     expect(res.success).toBe(true);
     if (res.success) {
       expect(res.value.lifecycle_status).toBe('live');
-      expect(res.value.owned_elsewhere ?? false).toBe(false);
     }
   });
 
@@ -38,18 +37,6 @@ describe('SignalStackWriterFake.onboard — lifecycle response shape', () => {
     expect(res.success).toBe(true);
     if (res.success) {
       expect(res.value.lifecycle_status).toBe('draft');
-    }
-  });
-
-  it('returns owned_elsewhere=true with empty profile_item_id when foreign-user is seeded by email', async () => {
-    const fake = new SignalStackWriterFake();
-    fake.seedForeignUser({ email: 'foreigner@example.com' });
-    const res = await fake.onboard(buildOnboardInput({ email: 'foreigner@example.com' }));
-    expect(res.success).toBe(true);
-    if (res.success) {
-      expect(res.value.owned_elsewhere).toBe(true);
-      expect(res.value.profile_item_id).toBe('');
-      expect(res.value.lifecycle_status).toBeUndefined();
     }
   });
 

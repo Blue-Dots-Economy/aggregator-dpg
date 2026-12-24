@@ -5,8 +5,8 @@
  *   GET /public/v1/aggregators/:orgSlug/lookup?email&phone_number&network&domain
  *
  * Anonymous. The probe runs under the `orgSlug` coordinator's signalstack org
- * and creates no item. The BFF uses the result to open a fresh form, resume a
- * profile, or show "already registered elsewhere".
+ * and creates no item. The BFF uses the result to open a fresh form or resume
+ * a profile.
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -40,7 +40,10 @@ const QuerySchema = z
 const LookupResponseSchema = z
   .object({
     user_exists: z.boolean(),
-    owned_elsewhere: z.boolean(),
+    owned_elsewhere: z
+      .boolean()
+      .meta({ deprecated: true })
+      .describe('Always false. Each aggregator creates its own profile for a person.'),
     lifecycle_summary: z
       .object({
         primary_item: z
@@ -74,7 +77,7 @@ export function registerPublicLookupRoute(base: FastifyInstance): void {
         tags: ['public-registration'],
         summary: 'Probe an identity before opening the registration form',
         description:
-          'Anonymous identity probe used by the public registration form. Classifies the supplied email/phone as new (user_exists=false), an own user with optional lifecycle summary, or owned by another aggregator (owned_elsewhere=true). Requires at least one of email or phone_number, plus the network and domain to scope the signalstack probe.',
+          'Anonymous identity probe used by the public registration form. Classifies the supplied email/phone as new (user_exists=false) or an existing person, with the lifecycle of the profile they hold with this aggregator, if any. Requires at least one of email or phone_number, plus the network and domain to scope the signalstack probe.',
         params: ParamsSchema,
         querystring: QuerySchema,
         response: {
@@ -168,10 +171,9 @@ export function registerPublicLookupRoute(base: FastifyInstance): void {
         status: 'success',
         latency_ms: Date.now() - start,
         user_exists: probe.value.user_exists,
-        owned_elsewhere: probe.value.owned_elsewhere,
         has_lifecycle: probe.value.lifecycle_summary !== null,
       });
-      return reply.send(probe.value);
+      return reply.send({ ...probe.value, owned_elsewhere: false });
     },
   );
 }
