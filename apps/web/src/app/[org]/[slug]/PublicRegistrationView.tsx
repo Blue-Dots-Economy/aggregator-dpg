@@ -794,6 +794,7 @@ export function PublicRegistrationView({
     if (code === 'LINK_NOT_LIVE') return t('error_link_not_live');
     if (code === 'U18_REGISTRATION_REDIRECT') return t('error_u18');
     if (code === 'CONSENT_REQUIRED') return t('error_consent_required');
+    if (code === 'IDENTITY_MISMATCH') return t('error_identity_mismatch');
     if (error?.fields?.['code'] === 'SIGNALSTACK_PROFILE_LIMIT_REACHED') {
       return t('error_profile_limit');
     }
