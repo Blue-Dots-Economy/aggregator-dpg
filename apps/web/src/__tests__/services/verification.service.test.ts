@@ -42,25 +42,42 @@ describe('verificationService', () => {
     await expect(verificationService.screen('x')).rejects.toBeInstanceOf(ResponseShapeError);
   });
 
-  it('posts the review version it was shown', async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(json({ status: 'verified', verified_at: '2026-12-09T00:00:00Z' }));
-    await expect(verificationService.verify('it-1', 'rv-1')).resolves.toEqual({
-      status: 'verified',
+  it('posts the ticks with the review version and the retry key', async () => {
+    const saved = {
+      status: 'pending',
       verified_at: '2026-12-09T00:00:00Z',
-    });
+      signed: false,
+      signed_at: null,
+      verified_fields: ['name'],
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(json(saved));
+    await expect(
+      verificationService.verify('it-1', {
+        verify: ['name'],
+        revoke: ['skills'],
+        reviewVersion: 'rv-1',
+        idempotencyKey: 'key-1',
+      }),
+    ).resolves.toEqual(saved);
     const [url, init] = fetchSpy.mock.calls[0] ?? [];
     expect(url).toBe('/api/participants/it-1/verify');
     expect(init?.method).toBe('POST');
-    expect(init?.body).toBe(JSON.stringify({ review_version: 'rv-1' }));
+    expect(new Headers(init?.headers).get('Idempotency-Key')).toBe('key-1');
+    expect(init?.body).toBe(
+      JSON.stringify({ verify: ['name'], revoke: ['skills'], review_version: 'rv-1' }),
+    );
   });
 
   it('throws the API error code on a refusal', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       json({ error: { code: 'DETAILS_CHANGED' } }, 409),
     );
-    const failure = verificationService.verify('it-1', 'rv-0');
+    const failure = verificationService.verify('it-1', {
+      verify: ['name'],
+      revoke: [],
+      reviewVersion: 'rv-0',
+      idempotencyKey: 'key-2',
+    });
     await expect(failure).rejects.toBeInstanceOf(HttpError);
     await expect(failure).rejects.toMatchObject({ status: 409, code: 'DETAILS_CHANGED' });
   });

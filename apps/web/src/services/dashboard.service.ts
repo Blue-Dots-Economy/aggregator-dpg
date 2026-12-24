@@ -14,6 +14,12 @@ import { jsonFetch } from './http';
 /** Verification tab of the participant list. */
 export type VerificationTab = 'all' | 'needs_review' | 'verified';
 
+/** How a participant joined: bulk upload, a registration link, or self sign-up. */
+export type OnboardedVia = 'bulk' | 'link' | 'self';
+
+/** Every {@link OnboardedVia} value, in the order the filter lists them. */
+export const ONBOARDED_VIA: readonly OnboardedVia[] = ['bulk', 'link', 'self'];
+
 /**
  * Query for the aggregator dashboard.
  *
@@ -32,6 +38,12 @@ export interface DashboardQuery {
   lifecycle?: 'draft' | 'live';
   /** Verification tab; omit it for every profile. */
   verification?: VerificationTab;
+  /** First joining day, `YYYY-MM-DD`, inclusive. */
+  joinedOnFrom?: string;
+  /** Last joining day, `YYYY-MM-DD`, inclusive. */
+  joinedOnTo?: string;
+  /** How the participants joined; empty or absent for every way. */
+  onboardedVia?: readonly OnboardedVia[];
   /**
    * When true, Signals bypasses the rollup cache and recomputes.
    * Set it only for user-initiated refreshes.
@@ -193,6 +205,9 @@ class HttpDashboardService implements DashboardService {
     if (query?.status) params.set('status', query.status);
     if (query?.lifecycle) params.set('lifecycle', query.lifecycle);
     if (query?.verification) params.set('verification', query.verification);
+    if (query?.joinedOnFrom) params.set('joined_on_from', query.joinedOnFrom);
+    if (query?.joinedOnTo) params.set('joined_on_to', query.joinedOnTo);
+    if (query?.onboardedVia?.length) params.set('onboarded_via', query.onboardedVia.join(','));
     if (query?.refresh) params.set('refresh', 'true');
     const url = `/api/dashboard?${params.toString()}`;
     return jsonFetch(url, DashboardPageSchema);
