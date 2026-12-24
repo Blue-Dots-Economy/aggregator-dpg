@@ -11,23 +11,20 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
 import { getMailer, type MailerAdapter, type SendInput } from '@aggregator-dpg/mailer';
 import {
-  NotificationClient,
   NotifyAddressSchema,
   notifyLogFields,
   sendNotification,
+  type NotificationClient,
   type NotificationClientBase,
   type SendNotificationEvent,
 } from '@aggregator-dpg/notification-client';
-import { KeycloakClientCredentialsTokenProvider } from '@aggregator-dpg/signalstack-writer/keycloak-token-provider';
+import {
+  notificationClientFromConfig,
+  type NotifyConfig,
+} from '@aggregator-dpg/notification-client/config';
 import { ConfigError, UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import { err, ok, type Result } from '@aggregator-dpg/shared-primitives/result';
-import {
-  config,
-  supportAttachmentLimits,
-  supportCc,
-  supportEmail,
-  type Config,
-} from '../../config.js';
+import { config, supportAttachmentLimits, supportCc, supportEmail } from '../../config.js';
 import type { RenderedEmail } from '../email-templates/render-case.js';
 import { splitSupportRecipients, type NotifyContent } from './values.js';
 
@@ -219,41 +216,15 @@ const NS_MAX_ATTACHMENT_FILES = 3;
 const NS_MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
 /** The settings the `ns` path reads. */
-export type EmailTransportConfig = Pick<
-  Config,
-  | 'EMAIL_TRANSPORT'
-  | 'NOTIFICATION_SERVICE_ENDPOINT'
-  | 'NOTIFY_CLIENT_ID'
-  | 'NOTIFY_CLIENT_SECRET'
-  | 'NOTIFY_TIMEOUT_MS'
-  | 'NOTIFY_SEND_BUDGET_MS'
->;
+export type EmailTransportConfig = NotifyConfig;
 
-/** What the `ns` path needs to reach notification-service. */
-interface NotifyConnection {
-  endpoint: string;
-  clientSecret: string;
-  keycloakUrl: string;
-  keycloakRealm: string;
-}
-
-/** Reads the connection settings, or names every one that is missing. */
-function notifyConnection(c: EmailTransportConfig): Result<NotifyConnection, string[]> {
-  const endpoint = c.NOTIFICATION_SERVICE_ENDPOINT;
-  const clientSecret = c.NOTIFY_CLIENT_SECRET;
-  const keycloakUrl = process.env.KEYCLOAK_URL;
-  const keycloakRealm = process.env.KEYCLOAK_REALM;
-  if (endpoint && clientSecret && keycloakUrl && keycloakRealm) {
-    return ok({ endpoint, clientSecret, keycloakUrl, keycloakRealm });
-  }
-  return err(
-    [
-      endpoint ? null : 'NOTIFICATION_SERVICE_ENDPOINT',
-      clientSecret ? null : 'NOTIFY_CLIENT_SECRET',
-      keycloakUrl ? null : 'KEYCLOAK_URL',
-      keycloakRealm ? null : 'KEYCLOAK_REALM',
-    ].flatMap((name) => (name ? [`${name} is not set`] : [])),
-  );
+/** The notification-service client, or every setting it is missing. */
+function notifyClient(c: EmailTransportConfig): Result<NotificationClient, string[]> {
+  return notificationClientFromConfig({
+    ...c,
+    KEYCLOAK_URL: process.env.KEYCLOAK_URL,
+    KEYCLOAK_REALM: process.env.KEYCLOAK_REALM,
+  });
 }
 
 /** Support settings that notification-service would refuse. Never names an address. */
@@ -288,8 +259,8 @@ function supportProblems(): string[] {
  */
 export function assertEmailTransportConfig(c: EmailTransportConfig = config): void {
   if (c.EMAIL_TRANSPORT !== 'ns') return;
-  const connection = notifyConnection(c);
-  const problems = [...(connection.success ? [] : connection.error), ...supportProblems()];
+  const client = notifyClient(c);
+  const problems = [...(client.success ? [] : client.error), ...supportProblems()];
   if (problems.length > 0) {
     throw new ConfigError(`EMAIL_TRANSPORT=ns: ${problems.join('; ')}`, {
       code: 'EMAIL_TRANSPORT_CONFIG_INVALID',
@@ -299,23 +270,11 @@ export function assertEmailTransportConfig(c: EmailTransportConfig = config): vo
 
 /** Builds the notification-service transport from config. */
 function buildNotifyTransport(c: EmailTransportConfig = config): NotifyEmailTransport {
-  const connection = notifyConnection(c);
-  if (!connection.success) {
-    throw new ConfigError(`EMAIL_TRANSPORT=ns: ${connection.error.join('; ')}`, {
+  const client = notifyClient(c);
+  if (!client.success) {
+    throw new ConfigError(`EMAIL_TRANSPORT=ns: ${client.error.join('; ')}`, {
       code: 'EMAIL_TRANSPORT_CONFIG_INVALID',
     });
   }
-  const { endpoint, clientSecret, keycloakUrl, keycloakRealm } = connection.value;
-  const client = new NotificationClient({
-    baseUrl: endpoint,
-    tokens: new KeycloakClientCredentialsTokenProvider({
-      baseUrl: keycloakUrl,
-      realm: keycloakRealm,
-      clientId: c.NOTIFY_CLIENT_ID,
-      clientSecret,
-      timeoutMs: c.NOTIFY_TIMEOUT_MS,
-    }),
-    timeoutMs: c.NOTIFY_TIMEOUT_MS,
-  });
-  return new NotifyEmailTransport(client, c.NOTIFY_SEND_BUDGET_MS);
+  return new NotifyEmailTransport(client.value, c.NOTIFY_SEND_BUDGET_MS);
 }
