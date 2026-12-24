@@ -77,12 +77,12 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "libphonenumber-js": "^1.13.16",
+    "libphonenumber-js": "^1.13.18",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@aggregator-dpg/tsconfig": "workspace:*",
-    "@types/node": "^26.6.3",
+    "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^4.1.12",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
