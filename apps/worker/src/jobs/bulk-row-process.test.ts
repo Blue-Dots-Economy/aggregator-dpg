@@ -19,6 +19,9 @@ import {
 import { SignalStackWriterFake } from '@aggregator-dpg/signalstack-writer/testing';
 import { buildBlueDotConfig } from '@aggregator-dpg/network-config/testing';
 import { _setSignalStackWriter } from '../services/signalstack.js';
+import { _setJobTokenStore } from '../services/job-writer.js';
+import { InMemoryJobTokenStore } from '@aggregator-dpg/queue/job-token/testing';
+import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import { _setNetworkConfig } from '../services/network-config.js';
 import { _setDb } from '../db.js';
 import { logger } from '../logger.js';
@@ -223,6 +226,23 @@ describe('pushToSignalStack — owned_elsewhere handling', () => {
     const result = await pushToSignalStack(job, 'pid-2', '+919876500000', null, logger);
 
     expect(result.success).toBe(true);
+  });
+
+  it("fails the row when the uploader's stored token cannot be read", async () => {
+    _setSignalStackWriter(new SignalStackWriterFake());
+    const store = new InMemoryJobTokenStore();
+    vi.spyOn(store, 'get').mockResolvedValue({
+      success: false,
+      error: new UpstreamError('unreadable', { code: 'JOB_TOKEN_UNREADABLE' }),
+    });
+    _setJobTokenStore(store);
+    try {
+      const result = await pushToSignalStack(job, 'pid-4', '+919876500002', null, logger);
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.code).toBe('JOB_TOKEN_UNREADABLE');
+    } finally {
+      _setJobTokenStore(undefined);
+    }
   });
 
   it('treats a disabled signalstack as success (push is opt-out)', async () => {

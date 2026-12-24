@@ -4,6 +4,7 @@
  * Holds only the variables the worker uses.
  */
 
+import { parseJobTokenKey } from '@aggregator-dpg/queue/job-token';
 import { credentialServiceConfigFields } from '@aggregator-dpg/profile-verification/config';
 import { z } from 'zod';
 import { storageConfigFields } from '@aggregator-dpg/object-storage/config';
@@ -100,6 +101,32 @@ const ConfigSchema = z.object({
   KEYCLOAK_URL: z.string().optional(),
   KEYCLOAK_REALM: z.string().optional(),
 
+  // ─── Job tokens (aggregator-dpg#1278) ───────────────────────────────────
+  /**
+   * Same key as the api's. When set, a job whose submitter's offline token
+   * was stored calls Signals as that coordinator; other jobs keep the
+   * service token. Needs KEYCLOAK_URL, KEYCLOAK_REALM and JOB_TOKEN_CLIENT_SECRET.
+   */
+  JOB_TOKEN_KEY: z
+    .string()
+    .optional()
+    .refine((v) => v === undefined || parseJobTokenKey(v).success, {
+      message: 'JOB_TOKEN_KEY must be 32 bytes in base64',
+    }),
+  /** The client stored job tokens were issued to; refreshed as this client. */
+  JOB_TOKEN_CLIENT_ID: z.string().min(1).default('aggregator-portal'),
+  /** Secret of JOB_TOKEN_CLIENT_ID. */
+  JOB_TOKEN_CLIENT_SECRET: z.string().optional(),
+  /**
+   * Same flag as the api's. True: a bulk file with no stored token fails
+   * (`coordinator_token_missing`). False (rollout default): it runs on the
+   * service token and a warning names the upload.
+   */
+  JOB_TOKEN_REQUIRED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+
   // ─── Campaign PII export ────────────────────────────────────────────────
   /**
    * TTL (seconds) of the export download link. Default 1 day.
@@ -146,5 +173,34 @@ const ConfigSchema = z.object({
 export type Config = z.infer<typeof ConfigSchema>;
 
 export const config: Config = ConfigSchema.parse(process.env);
+assertJobTokenConfig(config);
 assertTlsPosture(config);
 assertSignalStackClientIdentity(config);
+
+/**
+ * With JOB_TOKEN_KEY set, the worker must be able to refresh a stored token.
+ *
+ * @throws {Error} When KEYCLOAK_URL, KEYCLOAK_REALM or JOB_TOKEN_CLIENT_SECRET is missing,
+ *   or JOB_TOKEN_REQUIRED is set without JOB_TOKEN_KEY.
+ */
+export function assertJobTokenConfig(
+  c: Pick<
+    Config,
+    | 'JOB_TOKEN_KEY'
+    | 'KEYCLOAK_URL'
+    | 'KEYCLOAK_REALM'
+    | 'JOB_TOKEN_CLIENT_SECRET'
+    | 'JOB_TOKEN_REQUIRED'
+  >,
+): void {
+  if (!c.JOB_TOKEN_KEY) {
+    if (c.JOB_TOKEN_REQUIRED) throw new Error('JOB_TOKEN_REQUIRED=true needs JOB_TOKEN_KEY');
+    return;
+  }
+  const missing = (['KEYCLOAK_URL', 'KEYCLOAK_REALM', 'JOB_TOKEN_CLIENT_SECRET'] as const).filter(
+    (k) => !c[k],
+  );
+  if (missing.length > 0) {
+    throw new Error(`JOB_TOKEN_KEY is set but ${missing.join(', ')} is not`);
+  }
+}

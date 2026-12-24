@@ -46,7 +46,8 @@ import { normaliseEmail } from '@aggregator-dpg/shared-primitives/phone';
 import { parseKnownPhone, phoneForSchema } from '../services/phone.js';
 import { errorMessage, errorType } from '@aggregator-dpg/shared-primitives/errors';
 import { getNetworkConfig } from '../services/network-config.js';
-import { getSignalStackWriter } from '../services/signalstack.js';
+import { bulkTokenKey } from '@aggregator-dpg/queue/job-token';
+import { getJobWriter } from '../services/job-writer.js';
 import { config } from '../config.js';
 import { logger } from '../logger.js';
 import {
@@ -540,9 +541,15 @@ export async function pushToSignalStack(
    */
   geoLocation: ParsedGeoLocation | null = null,
 ): Promise<SignalStackPushResult> {
-  const ss = getSignalStackWriter();
+  // The uploading coordinator's token when the api stored it, else the service token.
+  const resolved = await getJobWriter(bulkTokenKey(job.uploadId));
+  if (!resolved.success) {
+    log.error({ status: 'failure', sub: 'jobToken.get', code: resolved.error.code });
+    return { success: false, code: resolved.error.code, message: resolved.error.message };
+  }
   // Signals push is disabled in this env; count the row as passed.
-  if (!ss) return { success: true, itemId: null, signer: null };
+  if (!resolved.value) return { success: true, itemId: null, signer: null };
+  const ss = resolved.value.writer;
 
   // The worker has no JWT, so read the aggregator's Signals org id and its organisation from the DB.
   const { userId } = job;
@@ -671,7 +678,20 @@ async function verifyRow(
   push: Extract<SignalStackPushResult, { success: true }>,
   log: typeof logger,
 ): Promise<RowOutcome> {
-  const signals = getSignalStackWriter();
+  const resolved = await getJobWriter(bulkTokenKey(job.uploadId));
+  if (!resolved.success) {
+    // The coordinator's token could not be read: record it, never pass silently.
+    log.error({
+      status: 'failure',
+      sub: 'verification',
+      reason: 'job_token_unavailable',
+      code: resolved.error.code,
+    });
+    return notRecorded(
+      `the uploading coordinator's sign-in could not be used: ${resolved.error.code}`,
+    );
+  }
+  const signals = resolved.value?.writer ?? null;
   const credentials = getCredentialService();
   if (!signals || !credentials || !push.itemId || !push.signer) {
     log.warn({
