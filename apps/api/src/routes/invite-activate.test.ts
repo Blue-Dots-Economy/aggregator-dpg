@@ -20,6 +20,9 @@ import { config } from '../config.js';
 import { IdentityStoreFake } from '../services/identity-store/testing.js';
 import { _setIdentityStore } from '../services/identity-store/index.js';
 import { IDP_PROVIDER } from '../services/idp-admin/provider.js';
+import { NotifyTransportError } from '@aggregator-dpg/notification-client';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
 
 const ROOT = '00000000-0000-4000-8000-000000000001';
 const PARENT = '00000000-0000-4000-8000-0000000000c1';
@@ -500,5 +503,94 @@ describe('POST /v1/user/activate', () => {
   it('answers 401 without a token', async () => {
     const res = await app.inject({ method: 'POST', url: '/v1/user/activate' });
     expect(res.statusCode).toBe(401);
+  });
+  describe('through notification-service', () => {
+    let notify: NotificationClientFake;
+
+    const activateWithRequestId = (token: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/user/activate',
+        headers: { authorization: `Bearer ${token}`, 'x-request-id': 'req-activate' },
+      });
+
+    beforeEach(() => {
+      notify = new NotificationClientFake();
+      _setEmailTransport(new NotifyEmailTransport(notify, 15_000));
+    });
+
+    afterEach(() => {
+      _setEmailTransport(null);
+    });
+
+    it('tells the inviting owner a coordinator joined, naming them by email when the name is empty', async () => {
+      users.seed([
+        buildCoordinator({
+          id: COORD,
+          parentOrgId: PARENT,
+          status: 'pending',
+          serves: ['seeker'],
+          contact: { name: '', email: COORD_EMAIL, phone: '+919876543210' },
+        }),
+      ]);
+      subjects.coord = await login(COORD_EMAIL, { verified: true, userId: COORD });
+      expect((await activateWithRequestId('coord')).statusCode).toBe(200);
+      expect(notify.sent).toEqual([
+        expect.objectContaining({
+          event_type: 'aggregator.joined.coordinator',
+          to: { email: 'owner@parent.org' },
+          correlation_id: 'req-activate',
+          variables: {
+            joinerName: COORD_EMAIL,
+            joinerEmail: COORD_EMAIL,
+            orgName: 'Parent Org',
+            consoleUrl: 'http://localhost:3000/console',
+          },
+        }),
+      ]);
+      expect(mailer.outbox).toHaveLength(0);
+    });
+
+    it('tells the parent owner an organisation joined', async () => {
+      subjects.owner = await login(OWNER_EMAIL, { verified: true });
+      orgs.seed([
+        buildOrganisation({
+          id: CHILD,
+          parentId: PARENT,
+          slug: 'child',
+          displayName: 'Child Org',
+          status: 'pending',
+          ownerEmail: OWNER_EMAIL,
+          ownerKcSub: subjects.owner,
+        }),
+      ]);
+      expect((await activateWithRequestId('owner')).statusCode).toBe(200);
+      expect(notify.sent).toEqual([
+        expect.objectContaining({
+          event_type: 'aggregator.joined.org',
+          to: { email: 'owner@parent.org' },
+          variables: {
+            orgName: 'Child Org',
+            ownerEmail: OWNER_EMAIL,
+            parentName: 'Parent Org',
+            consoleUrl: 'http://localhost:3000/console',
+          },
+        }),
+      ]);
+    });
+
+    it('still activates when notification-service gives no answer', async () => {
+      users.seed([
+        buildCoordinator({ id: COORD, parentOrgId: PARENT, status: 'pending', serves: ['seeker'] }),
+      ]);
+      notify.enqueue(
+        err(new NotifyTransportError('network down')),
+        err(new NotifyTransportError('network down')),
+      );
+      subjects.coord = await login(COORD_EMAIL, { verified: true, userId: COORD });
+      const res = await activate('coord');
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ activated: true });
+    });
   });
 });

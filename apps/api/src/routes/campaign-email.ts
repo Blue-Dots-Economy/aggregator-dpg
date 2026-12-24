@@ -65,6 +65,8 @@ export function registerCampaignEmailRoutes(base: FastifyInstance): void {
         maxActivePerOrg: config.CAMPAIGN_EMAIL_MAX_ACTIVE_PER_ORG,
         // Safe to retry: the worker skips items already marked `sent`.
         attempts: config.CAMPAIGN_EMAIL_ATTEMPTS,
+        // Long enough to wait out a notification-service restart.
+        backoffMs: config.CAMPAIGN_EMAIL_BACKOFF_MS,
         enqueueFailedErrorCode: 'EMAIL_ENQUEUE_FAILED',
         enqueueFailedFallbackMessage: 'failed to enqueue email',
         logOperation: 'campaignEmail.enqueue',

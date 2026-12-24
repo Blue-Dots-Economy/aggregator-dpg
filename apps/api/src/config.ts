@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { storageConfigFields } from '@aggregator-dpg/object-storage/config';
 import { credentialServiceConfigFields } from '@aggregator-dpg/profile-verification/config';
 import { OwnerSelfAddModeSchema } from '@aggregator-dpg/shared-primitives/user-org';
+import { notifyConfigFields } from '@aggregator-dpg/notification-client/config';
 import { dumpFilesSchema } from './services/object-storage/dump-keys.js';
 import {
   assertSignalStackClientIdentity,
@@ -168,7 +169,16 @@ const ConfigSchema = z.object({
   /** Max active (queued|processing) email jobs allowed per org at once. */
   CAMPAIGN_EMAIL_MAX_ACTIVE_PER_ORG: z.coerce.number().int().positive().default(3),
   /** BullMQ attempts for an email job. Retries never re-send an item already marked `sent`. */
-  CAMPAIGN_EMAIL_ATTEMPTS: z.coerce.number().int().positive().default(3),
+  CAMPAIGN_EMAIL_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  /**
+   * Exponential backoff base for campaign email and export jobs. With 5 attempts the
+   * retries span about 7.5 minutes, enough to wait out a notification-service restart.
+   */
+  CAMPAIGN_EMAIL_BACKOFF_MS: z.coerce.number().int().positive().default(30_000),
+
+  // ─── Email transport ────────────────────────────────────────────────────
+  // Shared with the worker via @aggregator-dpg/notification-client/config.
+  ...notifyConfigFields,
 
   // ─── Stale registrations ──────────────────────────────────────────────────
   /**

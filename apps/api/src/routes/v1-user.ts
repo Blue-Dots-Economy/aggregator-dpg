@@ -34,7 +34,6 @@ import {
   type MeOrg,
   type MeResponse,
 } from '@aggregator-dpg/shared-primitives/user-org';
-import { getMailer } from '@aggregator-dpg/mailer';
 import { compareCodeUnits } from '@aggregator-dpg/rbac';
 import { config } from '../config.js';
 import { httpError } from '../errors/http-error.js';
@@ -55,6 +54,7 @@ import {
   type ScopePurpose,
 } from '../services/authz/manage-scope.js';
 import { mintInviteBatch } from '../services/invites/mint.js';
+import { getEmailTransport, type SendContext } from '../services/notify/transport.js';
 import { searchOpenInvites } from './invite-shared.js';
 import { activateInvitedAccount } from '../services/invites/activate.js';
 import { ownerSelfAdd } from '../services/registration/owner-self-add.js';
@@ -320,12 +320,12 @@ function logLogoutFailure(log: FastifyBaseLogger, code: string): void {
 async function notifyOwnerOfDomainChange(
   actor: Parameters<typeof notifyOwnerOfAdminAction>[0],
   parentOrgId: string | null | undefined,
-  log: FastifyBaseLogger,
+  ctx: SendContext,
 ): Promise<void> {
   if (!parentOrgId) return;
   const org = await getOrganisationStore().findById(parentOrgId);
   if (org.ok && org.value) {
-    await notifyOwnerOfAdminAction(actor, org.value, "changed a user's domains", log);
+    await notifyOwnerOfAdminAction(actor, org.value, "changed a user's domains", ctx);
   }
 }
 
@@ -666,7 +666,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
     const summary = await mintInviteBatch({
       invites: getRegistrationInvitesStore(),
       role: 'coordinator',
-      mailer: getMailer(),
+      transport: getEmailTransport(),
       orgId: org.id,
       orgName: org.displayName,
       inviterEmail: org.ownerEmail,
@@ -674,6 +674,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
       ttlSec: config.INVITE_TOKEN_TTL_SECONDS,
       createdBy: actor.userId,
       log,
+      requestId: req.id,
     });
     log.info({
       status: 'success',
@@ -686,7 +687,10 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
     // The invite mail names the org's owner as the inviter, so tell the owner
     // when the network admin sent it.
     if (summary.sent + summary.resent > 0) {
-      await notifyOwnerOfAdminAction(actor, org, 'invited users', req.log);
+      await notifyOwnerOfAdminAction(actor, org, 'invited users', {
+        log: req.log,
+        requestId: req.id,
+      });
     }
     return reply.status(200).send(summary);
   };
@@ -912,7 +916,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         shared_login: kcUserId === null,
       });
 
-      await notifyOwnerOfDomainChange(actor, row.parentOrgId, req.log);
+      await notifyOwnerOfDomainChange(actor, row.parentOrgId, { log: req.log, requestId: req.id });
       return reply.status(200).send(
         toWireUser(updated.value, {
           masked: !(await showsContact(req, actor, row.parentOrgId ?? null)),

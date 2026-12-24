@@ -8,8 +8,7 @@
  * values, contact data or a decision reason.
  */
 
-import type { FastifyBaseLogger, FastifyReply } from 'fastify';
-import { getMailer } from '@aggregator-dpg/mailer';
+import type { FastifyReply } from 'fastify';
 import type { Org, User } from '@aggregator-dpg/shared-primitives/user-org';
 import { config } from '../config.js';
 import { httpError, type HttpError } from '../errors/http-error.js';
@@ -23,6 +22,13 @@ import { decodeCreatedCursor, encodeCreatedCursor } from './keyset-cursor.js';
 import { isNetworkAdmin, type Actor } from '../services/auth/actor/index.js';
 import { checkConsoleWriteRate } from '../services/console-rate.js';
 import { renderOrgAdminAction, renderOrgKnownAs } from '../services/email-templates/index.js';
+import {
+  emailTo,
+  getEmailTransport,
+  type PortalEmail,
+  type SendContext,
+} from '../services/notify/transport.js';
+import { adminActionContent, knownAsContent } from '../services/notify/values.js';
 
 /** The console's landing URL, used in owner notices. */
 export function consoleUrl(): string {
@@ -203,30 +209,22 @@ export async function guardWriteRate(actor: Actor, reply: FastifyReply): Promise
  * @param actor - The acting admin.
  * @param org - The org acted on.
  * @param action - What was done, e.g. "approved a coordinator" (no values).
- * @param log - Request logger.
+ * @param ctx - The request's logger and id.
  */
 export async function notifyOwnerOfAdminAction(
   actor: Actor,
   org: Organisation,
   action: string,
-  log: FastifyBaseLogger,
+  ctx: SendContext,
 ): Promise<void> {
   if (!isNetworkAdmin(actor) || org.ownerUserId === actor.userId) return;
-  const mail = renderOrgAdminAction({ orgName: org.displayName, action, consoleUrl: consoleUrl() });
-  const sent = await getMailer().send({
-    to: org.ownerEmail,
-    subject: mail.subject,
-    html: mail.html,
-    text: mail.text,
-  });
-  if (!sent.ok) {
-    log.warn({
-      status: 'failure',
-      sub_operation: 'mailer.send.orgAdminAction',
-      org_id: org.id,
-      code: sent.error.code,
-    });
-  }
+  const email = emailTo(
+    org.ownerEmail,
+    { orgName: org.displayName, action, consoleUrl: consoleUrl() },
+    renderOrgAdminAction,
+    adminActionContent,
+  );
+  await sendOwnerNotice(email, org, 'email.send.orgAdminAction', ctx);
 }
 
 /**
@@ -238,38 +236,49 @@ export async function notifyOwnerOfAdminAction(
  *
  * @param actor - The acting admin, the parent's owner.
  * @param org - The org acted on.
- * @param log - Request logger.
+ * @param ctx - The request's logger and id.
  */
 export async function notifyOwnerOfParentAction(
   actor: Actor,
   org: Organisation,
-  log: FastifyBaseLogger,
+  ctx: SendContext,
 ): Promise<void> {
   if (org.ownerUserId === actor.userId) return;
-  const mail =
+  const email =
     org.depth <= 1 || org.parentName === null
-      ? renderOrgAdminAction({
-          orgName: org.displayName,
-          action: 'changed what the organisation is known as',
-          consoleUrl: consoleUrl(),
-        })
-      : renderOrgKnownAs({
-          orgName: org.displayName,
-          parentName: org.parentName,
-          consoleUrl: consoleUrl(),
-        });
-  const sent = await getMailer().send({
-    to: org.ownerEmail,
-    subject: mail.subject,
-    html: mail.html,
-    text: mail.text,
-  });
-  if (!sent.ok) {
-    log.warn({
+      ? emailTo(
+          org.ownerEmail,
+          {
+            orgName: org.displayName,
+            action: 'changed what the organisation is known as',
+            consoleUrl: consoleUrl(),
+          },
+          renderOrgAdminAction,
+          adminActionContent,
+        )
+      : emailTo(
+          org.ownerEmail,
+          { orgName: org.displayName, parentName: org.parentName, consoleUrl: consoleUrl() },
+          renderOrgKnownAs,
+          knownAsContent,
+        );
+  await sendOwnerNotice(email, org, 'email.send.orgKnownAs', ctx);
+}
+
+/** Sends a notice to an org's owner; a failed send is logged, never raised. */
+async function sendOwnerNotice(
+  email: PortalEmail,
+  org: Organisation,
+  subOperation: string,
+  ctx: SendContext,
+): Promise<void> {
+  const sent = await getEmailTransport().send(email, ctx);
+  if (!sent.success) {
+    ctx.log.warn({
       status: 'failure',
-      sub_operation: 'mailer.send.orgKnownAs',
+      sub_operation: subOperation,
       org_id: org.id,
-      code: sent.error.code,
+      code: sent.error.reason,
     });
   }
 }

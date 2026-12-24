@@ -15,7 +15,6 @@
  */
 
 import type { FastifyBaseLogger } from 'fastify';
-import type { MailerAdapter } from '@aggregator-dpg/mailer';
 import type { AggregatorStatus } from '@aggregator-dpg/shared-primitives/aggregator';
 import { isEmailAddress } from '@aggregator-dpg/shared-primitives/phone';
 import { config } from '../../config.js';
@@ -31,6 +30,8 @@ import {
   renderInviteExistingAccount,
   renderOrgInvite,
 } from '../email-templates/index.js';
+import { BatchEmailTransport, emailTo, type EmailTransportBase } from '../notify/transport.js';
+import { formatExpiryDate, inviteContent, inviteExistingAccountContent } from '../notify/values.js';
 
 /** One invite recipient. */
 export interface InviteRecipient {
@@ -50,7 +51,7 @@ export interface MintSummary {
 /** Inputs for {@link mintInviteBatch}. */
 export interface MintBatchDeps {
   invites: ReturnType<typeof getRegistrationInvitesStore>;
-  mailer: MailerAdapter;
+  transport: EmailTransportBase;
   /** `coordinator` invites into `orgId`; `org_owner` invites a child org of `orgId`. */
   role: InviteRole;
   orgId: string;
@@ -62,6 +63,8 @@ export interface MintBatchDeps {
   /** Audit value stored on the invite row (`grant:<org>` or the admin's user id). */
   createdBy: string;
   log: FastifyBaseLogger;
+  /** Sent to notification-service as the correlation id. */
+  requestId: string;
 }
 
 /** Registration page for each invite role. */
@@ -73,15 +76,6 @@ const REGISTER_PATH: Readonly<Record<InviteRole, string>> = {
 /** Builds the registration URL carrying an invite token. */
 function inviteUrl(token: string, role: InviteRole): string {
   return `${config.PUBLIC_PORTAL_URL}${REGISTER_PATH[role]}?invite=${encodeURIComponent(token)}`;
-}
-
-/** Formats an absolute expiry date for the invite email (e.g. "15 Sep 2026"). */
-function formatExpiryDate(d: Date): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).format(d);
 }
 
 /** One recipient outcome after resolving its invite row. */
@@ -152,7 +146,7 @@ async function accountFor(email: string, orgId: string, role: InviteRole): Promi
 /** Batch-wide inputs shared by every recipient. */
 type BatchContext = Omit<MintBatchDeps, 'recipients'>;
 
-/** What happened to one recipient that reached the mailer. */
+/** What happened to one recipient that reached the email step. */
 type SendOutcome = 'sent' | 'resent' | 'store_error';
 
 /**
@@ -164,21 +158,20 @@ async function inviteExistingAccount(ctx: BatchContext, email: string): Promise<
   const expiresAt = new Date(Date.now() + ctx.ttlSec * 1000);
   const kept = await resolveInviteJti(ctx, email, expiresAt);
   if (!kept) return 'store_error';
-  const mail = renderInviteExistingAccount({
-    orgName: ctx.orgName,
-    signInUrl: `${config.PUBLIC_PORTAL_URL}/login`,
-  });
-  const send = await ctx.mailer.send({
-    to: email,
-    subject: mail.subject,
-    html: mail.html,
-    text: mail.text,
-  });
-  if (!send.ok) {
+  const sent = await ctx.transport.send(
+    emailTo(
+      email,
+      { orgName: ctx.orgName, signInUrl: `${config.PUBLIC_PORTAL_URL}/login` },
+      renderInviteExistingAccount,
+      inviteExistingAccountContent,
+    ),
+    ctx,
+  );
+  if (!sent.success) {
     ctx.log.warn({
       status: 'failure',
-      sub_operation: 'mailer.send.inviteExistingAccount',
-      code: send.error.code,
+      sub_operation: 'email.send.inviteExistingAccount',
+      code: sent.error.reason,
     });
   }
   return kept.refreshed ? 'resent' : 'sent';
@@ -206,20 +199,22 @@ async function inviteNewAddress(
     expiresOn: formatExpiryDate(expiresAt),
     ...(recipientName ? { recipientName } : {}),
   };
-  const mail = ctx.role === 'org_owner' ? renderOrgInvite(vars) : renderCoordinatorInvite(vars);
-  const send = await ctx.mailer.send({
-    to: email,
-    subject: mail.subject,
-    html: mail.html,
-    text: mail.text,
-  });
-  if (!send.ok) {
+  const sent = await ctx.transport.send(
+    emailTo(
+      email,
+      vars,
+      ctx.role === 'org_owner' ? renderOrgInvite : renderCoordinatorInvite,
+      (v) => inviteContent(ctx.role, v),
+    ),
+    ctx,
+  );
+  if (!sent.success) {
     ctx.log.warn(
       {
         status: 'failure',
-        sub_operation: 'mailer.send.invite',
+        sub_operation: 'email.send.invite',
         role: ctx.role,
-        code: send.error.code,
+        code: sent.error.reason,
       },
       'invite email delivery failed (invite minted)',
     );
@@ -237,13 +232,15 @@ function tally(summary: MintSummary, email: string, outcome: SendOutcome): void 
  * Mints or refreshes and emails an invite per recipient. Invalid and duplicate
  * addresses are bucketed; existing accounts are handled as in the module doc.
  * A failed email is logged and still counted as sent. Recipients are handled
- * one at a time, in order.
+ * one at a time, in order. After the first email that gets no answer, the
+ * rest of the batch is minted but not emailed.
  *
- * @param deps - Store, mailer, org, recipients, and token settings.
+ * @param deps - Store, email transport, org, recipients, and token settings.
  * @returns Per-batch counts, the invalid list and own-org existing members.
  */
 export async function mintInviteBatch(deps: MintBatchDeps): Promise<MintSummary> {
-  const { recipients, ...ctx } = deps;
+  const { recipients, ...rest } = deps;
+  const ctx: BatchContext = { ...rest, transport: new BatchEmailTransport(deps.transport) };
   const summary: MintSummary = { sent: 0, resent: 0, invalid: [], existing: [] };
   // De-duplicate within the batch.
   const seen = new Set<string>();

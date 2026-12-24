@@ -120,6 +120,10 @@ describe('POST /v1/campaign/export', () => {
 
     expect(enqueueCampaignProcessMock).toHaveBeenCalledTimes(1);
     expect(enqueueCampaignProcessMock.mock.calls[0]![0]).toEqual({ jobId: job_id });
+    expect(enqueueCampaignProcessMock.mock.calls[0]![1]).toEqual({
+      attempts: 3,
+      backoffMs: 30_000,
+    });
   });
 
   it('stores the requesting token email as the job recipient over the DB contact_email', async () => {

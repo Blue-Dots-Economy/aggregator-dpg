@@ -154,6 +154,15 @@ Streaming CSV parsing is entirely `apps/worker`'s job (see `apps/worker/CLAUDE.m
 
 **Rate limits (#848).** Two fixed-window Redis buckets in `services/bulk-upload-rate.ts`, keyed by the authenticated user id (i.e. per coordinator): `POST /v1/bulk-uploads` allows **5 per hour** and `GET /v1/bulk-uploads/template` **30 per hour**. Exceeding either returns `429 RATE_LIMITED` with `retryAfterSeconds`. The numbers are hard-coded constants, not env config, and the limiter fails open on a Redis error.
 
+## Emails go through one transport (`EMAIL_TRANSPORT`)
+
+Every API email (invites, invite joined, admin action, known-as, support) is sent through `services/notify/transport.ts`, never `getMailer()` directly. A call site describes the email twice: today's rendered message (for `mailer`, the default) and a notification-service event (for `ns`, built in `services/notify/values.ts`, which holds the event types and value formats NS templates expect). Things that are easy to get wrong:
+
+- **Failure rules stay per call site.** Owner notices and invites only log a failure; support answers `502 SUPPORT_SEND_FAILED`. Within one invite batch, the first send that gets no answer from NS skips the rest (`BatchEmailTransport`).
+- **Keys:** support uses `aggregator:support:<reference>`; every other email gets `aggregator:<event_type>:<uuid>`. The request id is sent as `correlation_id`. Logs carry `notifyLogFields` only, never an address or value.
+- **Boot:** with `ns`, `assertEmailTransportConfig` refuses a missing `NOTIFICATION_SERVICE_ENDPOINT`, `NOTIFY_CLIENT_SECRET`, `KEYCLOAK_URL` or `KEYCLOAK_REALM`, a support address NS would reject, more than 10 support `cc`, or support attachment limits above NS's (3 files, 5 MB).
+- **Campaign email and export jobs** are queued with `CAMPAIGN_EMAIL_BACKOFF_MS` (exponential) so their retries outlast an NS restart.
+
 ## Health probes & observability
 
 `/health/live` is a static liveness probe (no dependencies). `/health/ready` probes Postgres (`select 1`) + Redis (`ping`) with a 2s per-dependency timeout, returning `503` and naming the failing dependency otherwise. On `SIGTERM` the shutdown path drains Fastify and the PG pool, then `Promise.allSettled` closes the rate-limiter, Redis, and the bulk queue — **do not add a long-lived connection without also closing it here**, or shutdown will leak it.

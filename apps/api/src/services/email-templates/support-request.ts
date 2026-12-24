@@ -46,8 +46,35 @@ function oneLine(s: string): string {
 }
 
 /** Maps the submission type to its display label. */
-function typeLabel(type: SupportRequestType): string {
+export function supportTypeLabel(type: SupportRequestType): string {
   return type === 'complaint' ? 'Complaint' : 'Support Request';
+}
+
+/**
+ * Formats when a support request was submitted, in India time.
+ *
+ * @returns E.g. `16 Dec 2026, 06:24 pm IST`.
+ */
+export function formatSubmittedAt(submittedAt: Date): string {
+  return `${submittedAt.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })} IST`;
+}
+
+/**
+ * Lists a support request's attachments with their sizes.
+ *
+ * @returns E.g. `photo.jpg (1.2 MB), note.m4a (300.0 KB)`; empty when there are none.
+ */
+export function formatAttachmentList(
+  attachments: ReadonlyArray<{ filename: string; bytes: number }>,
+): string {
+  return attachments.map((a) => `${a.filename} (${formatBytes(a.bytes)})`).join(', ');
 }
 
 /**
@@ -87,20 +114,13 @@ export function renderSupportRequest(v: SupportRequestVars): {
   html: string;
   text: string;
 } {
-  const label = typeLabel(v.type);
+  const label = supportTypeLabel(v.type);
   const link = v.link && v.link.trim() ? v.link.trim() : '';
   const subject = oneLine(
     `Issue Number: ${v.reference} — ${label} from ${v.name}` + (link ? ` from ${link}` : ''),
   );
 
-  const submitted = `${v.submittedAt.toLocaleString('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })} IST`;
+  const submitted = formatSubmittedAt(v.submittedAt);
 
   const phone = v.phone ?? '—';
   const email = v.email ?? '—';
@@ -118,9 +138,7 @@ export function renderSupportRequest(v: SupportRequestVars): {
     )
     .join('');
 
-  const attachmentList = (v.attachments ?? [])
-    .map((a) => `${a.filename} (${formatBytes(a.bytes)})`)
-    .join(', ');
+  const attachmentList = formatAttachmentList(v.attachments ?? []);
   const attachmentsHtml = attachmentList
     ? `<div style="margin:12px 0;font-size:13px;color:#475069;">Attachments (${
         v.attachments?.length ?? 0

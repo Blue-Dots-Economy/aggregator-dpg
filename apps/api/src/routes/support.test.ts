@@ -9,7 +9,7 @@
 process.env.SUPPORT_EMAIL = 'support@org.com, ops@org.com';
 process.env.SUPPORT_CC_EMAIL = 'cc@org.com';
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { FakeMailer, _setMailer } from '@aggregator-dpg/mailer';
@@ -21,6 +21,10 @@ import {
   buildCoordinatorActor,
   _setActorResolver,
 } from '../services/auth/actor/index.js';
+import { NotifyTransportError } from '@aggregator-dpg/notification-client';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { err } from '@aggregator-dpg/shared-primitives/result';
+import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
 
 /** A complete, valid submission body; override per-test. */
 function validBody(overrides: Record<string, unknown> = {}) {
@@ -317,5 +321,107 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
   it('GET /v1/support/config requires auth', async () => {
     const res = await app.inject({ method: 'GET', url: '/v1/support/config' });
     expect(res.statusCode).toBe(401);
+  });
+  describe('through notification-service', () => {
+    let notify: NotificationClientFake;
+    const savedCc = process.env.SUPPORT_CC_EMAIL;
+
+    const submit = (overrides: Record<string, unknown> = {}) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/support',
+        headers: { authorization: 'Bearer good-token', 'x-request-id': 'req-support' },
+        payload: validBody(overrides),
+      });
+
+    beforeEach(() => {
+      notify = new NotificationClientFake();
+      _setEmailTransport(new NotifyEmailTransport(notify, 15_000));
+      // Only Date is faked, so the send's own timers still run.
+      vi.useFakeTimers({ now: new Date('2026-12-16T12:54:00Z'), toFake: ['Date'] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      _setEmailTransport(null);
+      process.env.SUPPORT_CC_EMAIL = savedCc;
+    });
+
+    it('sends the first SUPPORT_EMAIL as to, the rest as cc, with reply_to and a key per reference', async () => {
+      const res = await submit();
+      expect(res.statusCode).toBe(201);
+      const { reference } = res.json() as { reference: string };
+      expect(notify.sent).toHaveLength(1);
+      const event = notify.sent[0]!;
+      expect(event).toMatchObject({
+        event_type: 'aggregator.support.request',
+        to: { email: 'support@org.com' },
+        cc: ['ops@org.com', 'cc@org.com'],
+        reply_to: 'asha@example.com',
+        priority: 'normal',
+        idempotency_key: `aggregator:support:${reference}`,
+        correlation_id: 'req-support',
+      });
+      expect(event.variables).toEqual({
+        type: 'Complaint',
+        name: 'Asha K',
+        email: 'asha@example.com',
+        phone: '+919000000000',
+        details: 'It broke',
+        reference,
+        link: 'http://localhost:3000',
+        submittedAt: '16 Dec 2026, 06:24 pm IST',
+      });
+      expect(event).not.toHaveProperty('attachments');
+      expect(mailer.outbox).toHaveLength(0);
+    });
+
+    it('de-duplicates cc, and sends a missing email as a dash without reply_to', async () => {
+      process.env.SUPPORT_CC_EMAIL = 'cc@org.com, OPS@org.com, support@org.com';
+      const res = await submit({ email: undefined, type: 'support_request' });
+      expect(res.statusCode).toBe(201);
+      const event = notify.sent[0]!;
+      expect(event.cc).toEqual(['ops@org.com', 'cc@org.com']);
+      expect(event).not.toHaveProperty('reply_to');
+      expect(event.variables).toMatchObject({ type: 'Support Request', email: '—' });
+    });
+
+    it('sends attachments as base64 with the with_attachments event', async () => {
+      const content = Buffer.alloc(16, 7);
+      const res = await submit({
+        attachments: [
+          { filename: 'evidence.png', contentType: 'image/png', data: content.toString('base64') },
+        ],
+      });
+      expect(res.statusCode).toBe(201);
+      const event = notify.sent[0]!;
+      expect(event.event_type).toBe('aggregator.support.request.with_attachments');
+      expect(event.variables).toMatchObject({
+        attachmentCount: '1',
+        attachmentList: 'evidence.png (16 B)',
+      });
+      expect(event.attachments).toEqual([
+        { filename: 'evidence.png', contentType: 'image/png', data: content.toString('base64') },
+      ]);
+    });
+
+    it('answers 502 SUPPORT_SEND_FAILED for a reply address notification-service would refuse', async () => {
+      // Valid for the form (at most 320 characters) but over notification-service's 254.
+      const longEmail = `asha@${Array.from({ length: 5 }, () => 'x'.repeat(60)).join('.')}.org`;
+      const res = await submit({ email: longEmail });
+      expect(res.statusCode).toBe(502);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('SUPPORT_SEND_FAILED');
+      expect(notify.sent).toHaveLength(0);
+    });
+
+    it('answers 502 SUPPORT_SEND_FAILED when notification-service gives no answer', async () => {
+      notify.enqueue(
+        err(new NotifyTransportError('network down')),
+        err(new NotifyTransportError('network down')),
+      );
+      const res = await submit();
+      expect(res.statusCode).toBe(502);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('SUPPORT_SEND_FAILED');
+    });
   });
 });

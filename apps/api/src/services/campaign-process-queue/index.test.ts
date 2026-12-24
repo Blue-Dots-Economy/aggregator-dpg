@@ -52,6 +52,16 @@ describe('enqueueCampaignProcess', () => {
     expect(addMock.mock.calls[0]![2]).toEqual({ jobId: 'job-a', attempts: 7 });
   });
 
+  it('passes the caller channel backoff as an exponential backoff', async () => {
+    addMock.mockResolvedValueOnce(undefined);
+    await enqueueCampaignProcess({ jobId: 'job-c' }, { attempts: 5, backoffMs: 30_000 });
+    expect(addMock.mock.calls[0]![2]).toEqual({
+      jobId: 'job-c',
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 30_000 },
+    });
+  });
+
   it('omits attempts when the caller does not set one', async () => {
     addMock.mockResolvedValueOnce(undefined);
     await enqueueCampaignProcess({ jobId: 'job-b' });
