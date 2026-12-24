@@ -56,6 +56,12 @@ describe('adviceForRejection', () => {
     );
   });
 
+  it('asks to check the phone and email when they belong to two different people', () => {
+    expect(adviceForRejection('duplicate', 'IDENTITY_MISMATCH', undefined)[0]).toMatch(
+      /typing mistakes/,
+    );
+  });
+
   it('points at the rejected columns, with phone advice for a phone column', () => {
     expect(
       adviceForRejection('validation', 'INVALID_ITEM_STATE', { phone: 'bad', gender: 'bad' }),
