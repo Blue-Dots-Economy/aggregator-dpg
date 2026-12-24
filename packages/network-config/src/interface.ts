@@ -628,14 +628,19 @@ export const SignalstackNetworkSchema = z
   .loose();
 export type SignalstackNetwork = z.infer<typeof SignalstackNetworkSchema>;
 
-/** One domain's `verification` block from `config.json`; the field lists are read by Signals only. */
+/** One domain's `verification` block from `config.json`; Signals reads the field lists to decide what is checked. */
 export const DomainVerificationSchema = z.object({
   enabled: z.boolean().default(false),
   level: z
     .literal('verification', { error: 'level "vc" is not supported' })
     .default('verification'),
   bulk_upload_confirmation: z.enum(['mandatory', 'optional']).default('mandatory'),
-  fields: z.unknown().optional(),
+  fields: z
+    .object({
+      required: z.array(z.string()).default([]),
+      optional: z.array(z.string()).default([]),
+    })
+    .default({ required: [], optional: [] }),
 });
 export type DomainVerification = z.infer<typeof DomainVerificationSchema>;
 
@@ -663,6 +668,7 @@ export function domainVerification(
       enabled: false,
       level: 'verification',
       bulk_upload_confirmation: 'mandatory',
+      fields: { required: [], optional: [] },
     }
   );
 }

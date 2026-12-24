@@ -158,6 +158,16 @@ export function buildProfileVerification(
         phone: { hash: 'h-phone', required: true },
       },
     },
+    fields: {
+      name: { state: 'not_checked', required: true },
+      phone: { state: 'not_checked', required: true },
+      email: { state: 'not_added', required: false },
+    },
+    current: {
+      name: { hash: 'h-name', required: true },
+      phone: { hash: 'h-phone', required: true },
+    },
+    needs_review: true,
     ...overrides,
   };
 }
@@ -289,6 +299,9 @@ export function buildDecryptedProfileRow(
     item_domain: 'seeker',
     item_type: 'profile_1.0',
     item_state: { name: 'Default Name', phone: '+910000000000' },
+    verification_status: 'pending',
+    verified_fields: [],
+    signed_at: null,
     created_at: '2026-01-01T00:00:00.000Z',
     updated_at: '2026-01-01T00:00:00.000Z',
     ...overrides,

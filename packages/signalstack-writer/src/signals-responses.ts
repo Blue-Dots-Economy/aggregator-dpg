@@ -122,6 +122,31 @@ const ContactValueSchema = z.object({
 
 const AttributeHashSchema = z.object({ hash: z.string().min(1), required: z.boolean() });
 
+/** The full verification block, sent with `include=verification` and `reveal=private_state`. */
+export const ProfileVerificationSchema = z.object({
+  status: z.enum(['pending', 'verified', 'not_applicable']),
+  required: z.array(z.string()).default([]),
+  optional: z.array(z.string()).default([]),
+  missing_required: z.array(z.string()).default([]),
+  changed_fields: z.array(z.string()).default([]),
+  fields_to_check_again: z.array(z.string()).default([]),
+  verified_by: z.string().nullable(),
+  verified_at: z.string().nullable(),
+  to_sign: z
+    .object({ attributes: z.record(z.string(), AttributeHashSchema) })
+    .nullable()
+    .default(null),
+  fields: z.record(
+    z.string(),
+    z.object({
+      state: z.enum(['verified', 'check_again', 'not_checked', 'not_added']),
+      required: z.boolean(),
+    }),
+  ),
+  current: z.record(z.string(), AttributeHashSchema),
+  needs_review: z.boolean(),
+});
+
 /**
  * One profile from `GET /api/v1/items`. The verification lists are present
  * only with `reveal=private_state`, so each defaults to empty.
@@ -143,19 +168,12 @@ const ItemReadRowSchema = z
     verification: z
       .object({
         status: z.enum(['pending', 'verified', 'not_applicable']),
-        required: z.array(z.string()).default([]),
-        optional: z.array(z.string()).default([]),
-        missing_required: z.array(z.string()).default([]),
-        changed_fields: z.array(z.string()).default([]),
-        fields_to_check_again: z.array(z.string()).default([]),
-        verified_by: z.string().nullable(),
         verified_at: z.string().nullable(),
-        to_sign: z
-          .object({ attributes: z.record(z.string(), AttributeHashSchema) })
-          .nullable()
-          .default(null),
       })
+      .loose()
       .optional(),
+    verification_status: z.enum(['pending', 'verified']),
+    verified_fields: z.array(z.string()),
     reveal_failed: z.literal(true).optional(),
     created_at: z.string(),
     updated_at: z.string(),
@@ -175,10 +193,13 @@ export const ItemListResponseSchema = z.object({
 export const AttachVerificationResponseSchema = z.object({
   record_id: z.string().min(1),
   item_id: z.string().min(1),
-  status: z.literal('verified'),
+  status: z.enum(['pending', 'verified']),
   verified_at: z.string(),
   verified_by: z.string(),
   superseded_record_id: z.string().nullable(),
+  signed: z.boolean(),
+  verified_fields: z.array(z.string()),
+  version: z.number().int(),
 });
 
 /** Error body of the verification attach call; `changed_fields` comes with `DETAILS_CHANGED` only. */

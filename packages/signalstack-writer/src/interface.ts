@@ -238,7 +238,16 @@ export interface SignalStackDashboardQuery {
   refresh?: boolean;
   /** Verification tab, sent as `?verification=`. Absent means `all`. */
   verification?: SignalStackVerificationTab;
+  /** First joining day (`YYYY-MM-DD`, India time, inclusive), sent as `?joined_on_from=`. */
+  joinedOnFrom?: string;
+  /** Last joining day (`YYYY-MM-DD`, India time, inclusive), sent as `?joined_on_to=`. */
+  joinedOnTo?: string;
+  /** How the participants joined, sent as a comma-separated `?onboarded_via=`. */
+  onboardedVia?: readonly SignalStackOnboardedVia[];
 }
+
+/** How a participant joined: a bulk upload, a registration link, or self sign-up. */
+export type SignalStackOnboardedVia = 'bulk' | 'link' | 'self';
 
 /** Verification tabs of the dashboard list. */
 export type SignalStackVerificationTab = 'all' | 'needs_review' | 'verified';
@@ -363,6 +372,20 @@ export interface SignalStackAttributeHash {
   required: boolean;
 }
 
+/**
+ * One verification field's state on a profile.
+ *
+ * `verified`: ticked and unchanged. `check_again`: ticked, then edited by the participant.
+ * `not_checked`: filled, never ticked. `not_added`: empty, never ticked.
+ */
+export type SignalStackFieldState = 'verified' | 'check_again' | 'not_checked' | 'not_added';
+
+/** One shown verification field: its state and whether it is required. */
+export interface SignalStackFieldVerification {
+  state: SignalStackFieldState;
+  required: boolean;
+}
+
 /** A profile's verification state, returned by decrypt when `verification: true` is sent. */
 export interface SignalStackProfileVerification {
   status: 'pending' | 'verified' | 'not_applicable';
@@ -371,10 +394,18 @@ export interface SignalStackProfileVerification {
   missing_required: string[];
   changed_fields: string[];
   fields_to_check_again: string[];
+  /** Who made the current signed record; `null` while Pending. */
   verified_by: string | null;
+  /** When the current record was signed; `null` while Pending. */
   verified_at: string | null;
-  /** Hashes of the current values; `null` when a required field is missing. Never sent to a browser. */
+  /** Deprecated: hashes of the current values; `null` when a required field is missing. */
   to_sign: { attributes: Record<string, SignalStackAttributeHash> } | null;
+  /** Each shown verification field's state; fields hidden by `x-show-if` are left out. */
+  fields: Record<string, SignalStackFieldVerification>;
+  /** Hashes of every filled verification field's current value. Never sent to a browser. */
+  current: Record<string, SignalStackAttributeHash>;
+  /** True when a filled field is not ticked, or a ticked one was edited. */
+  needs_review: boolean;
 }
 
 /** Canonical contact fields resolved by Signals decrypt. */
@@ -404,6 +435,12 @@ export interface SignalStackDecryptedProfileRow {
     Partial<Record<SignalStackContactCanonical, SignalStackContactValue | undefined>> | undefined;
   /** Present only when `verification: true` was sent. */
   verification?: SignalStackProfileVerification | undefined;
+  /** The profile's verification status, as lists and search read it. */
+  verification_status: 'pending' | 'verified';
+  /** Fields ticked and unchanged since. */
+  verified_fields: string[];
+  /** When the current record was signed; `null` while Pending. */
+  signed_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -431,18 +468,32 @@ export interface SignalStackAttachVerificationInput {
   source: SignalStackVerificationSource;
   /** The bulk upload id when `source` is `bulk_upload`, else `null`. */
   uploadId: string | null;
-  /** The record exactly as the credential service returned it. */
-  signedRecord: Record<string, unknown>;
+  /** Fields ticked in this save, each with the hash of the value the coordinator saw. */
+  verify?: Record<string, string>;
+  /** Ticked fields unticked in this save. */
+  revoke?: string[];
+  /** The record exactly as the credential service returned it; sent only when this save signs. */
+  signedRecord?: Record<string, unknown>;
+  /** Sent as the `Idempotency-Key` header, so a retried call is answered with the first response. */
+  idempotencyKey?: string;
 }
 
 /** Response from the verification attach call. */
 export interface SignalStackAttachVerificationResult {
+  /** The signed record's id once signed, otherwise the verification row's id. */
   record_id: string;
   item_id: string;
-  status: 'verified';
+  status: 'pending' | 'verified';
   verified_at: string;
   verified_by: string;
+  /** Deprecated: always `null`. */
   superseded_record_id: string | null;
+  /** Whether this save stored a new signed record. */
+  signed: boolean;
+  /** Fields ticked after this save. */
+  verified_fields: string[];
+  /** The verification row's version after this save. */
+  version: number;
 }
 
 /**

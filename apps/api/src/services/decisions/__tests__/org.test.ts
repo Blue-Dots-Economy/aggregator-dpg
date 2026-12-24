@@ -218,6 +218,7 @@ describe('approveOrg', () => {
                 enabled: true,
                 level: 'verification',
                 bulk_upload_confirmation: 'mandatory',
+                fields: { required: [], optional: [] },
               },
             },
           },

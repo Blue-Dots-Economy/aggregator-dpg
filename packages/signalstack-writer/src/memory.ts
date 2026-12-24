@@ -32,6 +32,7 @@ import {
   type SignalStackProbeUserInput,
   type SignalStackProbeUserResult,
   type SignalStackProfile,
+  type SignalStackFieldVerification,
   type SignalStackProfileVerification,
   type SignalStackUpsertAggregatorInput,
 } from './interface.js';
@@ -70,6 +71,9 @@ const NOT_APPLICABLE: SignalStackProfileVerification = {
   verified_by: null,
   verified_at: null,
   to_sign: null,
+  fields: {},
+  current: {},
+  needs_review: false,
 };
 
 export class InMemorySignalStackWriter extends SignalStackWriterBase {
@@ -468,6 +472,7 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
           item_domain: stored.item_domain,
           item_type: stored.item_type,
           item_state: projectItemState(stored.item_state, query.fields),
+          ...verificationColumns(this.verifications.get(id)),
           created_at: stored.created_at,
           updated_at: stored.updated_at,
         };
@@ -528,24 +533,35 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
         }),
       );
     }
-    const recordId = typeof input.signedRecord['id'] === 'string' ? input.signedRecord['id'] : '';
     this.attached.push(input);
     const previous = this.verifications.get(input.itemId) ?? NOT_APPLICABLE;
+    const fields = applyTicks(previous, input);
+    const verifiedFields = Object.keys(fields)
+      .filter((f) => fields[f]?.state === 'verified')
+      .sort((a, b) => a.localeCompare(b));
+    const verified = Object.values(fields).every((f) => !f.required || f.state === 'verified');
+    const signedId = input.signedRecord?.['id'];
+    const recordId = typeof signedId === 'string' ? signedId : `row-${input.itemId}`;
     this.verifications.set(input.itemId, {
       ...previous,
-      status: 'verified',
-      changed_fields: [],
-      fields_to_check_again: [],
-      verified_by: input.actingOrgId,
-      verified_at: ISO_FIXED,
+      fields,
+      status: verified ? 'verified' : 'pending',
+      needs_review: Object.values(fields).some(
+        (f) => f.state === 'not_checked' || f.state === 'check_again',
+      ),
+      verified_by: verified ? input.actingOrgId : null,
+      verified_at: verified ? ISO_FIXED : null,
     });
     return ok({
       record_id: recordId,
       item_id: input.itemId,
-      status: 'verified',
+      status: verified ? 'verified' : 'pending',
       verified_at: ISO_FIXED,
       verified_by: input.actingOrgId,
       superseded_record_id: null,
+      signed: input.signedRecord !== undefined,
+      verified_fields: verifiedFields,
+      version: this.attached.length,
     });
   }
 
@@ -660,5 +676,41 @@ function emptyDomainSlice(): {
     items: [],
     total_matching: 0,
     next_cursor: null,
+  };
+}
+
+/** Applies an attach call's ticks and removed ticks to a profile's field states. */
+function applyTicks(
+  previous: SignalStackProfileVerification,
+  input: SignalStackAttachVerificationInput,
+): Record<string, SignalStackFieldVerification> {
+  const fields = { ...previous.fields };
+  const noLists = input.verify === undefined && input.revoke === undefined;
+  const ticked = noLists
+    ? Object.keys(previous.current).filter((f) => fields[f]?.state !== 'verified')
+    : Object.keys(input.verify ?? {});
+  for (const f of ticked) {
+    const field = fields[f];
+    if (field) fields[f] = { ...field, state: 'verified' };
+  }
+  for (const f of input.revoke ?? []) {
+    const field = fields[f];
+    if (field) fields[f] = { ...field, state: f in previous.current ? 'not_checked' : 'not_added' };
+  }
+  return fields;
+}
+
+/** The verification columns every decrypt row carries, read from a seeded verification block. */
+function verificationColumns(
+  verification: SignalStackProfileVerification | undefined,
+): Pick<SignalStackDecryptedProfileRow, 'verification_status' | 'verified_fields' | 'signed_at'> {
+  const verified = verification?.status === 'verified';
+  return {
+    verification_status: verified ? 'verified' : 'pending',
+    verified_fields: Object.entries(verification?.fields ?? {})
+      .filter(([, f]) => f.state === 'verified')
+      .map(([name]) => name)
+      .sort((a, b) => a.localeCompare(b)),
+    signed_at: verified ? (verification?.verified_at ?? null) : null,
   };
 }

@@ -106,6 +106,8 @@ const AggregatorConfigResponseSchema = z.object({
         bulk_upload_confirmation: z.enum(['mandatory', 'optional']).nullable(),
         /** Title of each profile field that has one, from the item schema; only when verification is on. */
         field_labels: z.record(z.string(), z.string()).optional(),
+        /** The details a profile needs ticked to be Verified, from config.json; empty when verification is off. */
+        required_fields: z.array(z.string()),
       }),
     }),
   ),
@@ -209,8 +211,9 @@ export function registerAggregatorConfigRoutes(base: FastifyInstance): void {
                   enabled: true,
                   bulk_upload_confirmation: verification.bulk_upload_confirmation,
                   field_labels: fieldTitles(d.schema),
+                  required_fields: verification.fields.required,
                 }
-              : { enabled: false, bulk_upload_confirmation: null },
+              : { enabled: false, bulk_upload_confirmation: null, required_fields: [] },
           };
         }),
         ...(cfg.dashboardBuckets ? { dashboardBuckets: cfg.dashboardBuckets } : {}),

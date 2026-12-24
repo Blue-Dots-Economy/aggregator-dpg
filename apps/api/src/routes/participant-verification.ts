@@ -2,28 +2,40 @@
  * Profile verification endpoints of the aggregator API (`@aggregator-dpg/api`).
  *
  *   GET  /v1/participants/:itemId/verification  the verify screen
- *   POST /v1/participants/:itemId/verify        the Verify click
+ *   POST /v1/participants/:itemId/verify        the verify save (ticks and removed ticks)
  *
  * Both act only on the signed-in coordinator's own participants.
  */
 
+import { createHash } from 'node:crypto';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { VerificationScreenSchema } from '@aggregator-dpg/shared-primitives/profile-verification';
 import {
+  VerificationScreenSchema,
+  VerifySaveResponseSchema,
+  type VerifySaveResponse,
+} from '@aggregator-dpg/shared-primitives/profile-verification';
+import {
+  missingRequired,
   reviewVersion,
   verifyProfile,
   type RetryPolicy,
+  type VerifyOutcome,
   type VerifyingCoordinator,
 } from '@aggregator-dpg/profile-verification/verify';
-import type { SignalStackWriterBase } from '@aggregator-dpg/signalstack-writer/interface';
+import type {
+  SignalStackProfileVerification,
+  SignalStackWriterBase,
+} from '@aggregator-dpg/signalstack-writer/interface';
 import { config } from '../config.js';
 import { errorResponses } from '../errors/openapi.js';
 import { httpError } from '../errors/http-error.js';
 import type { AuthContext } from '../services/auth/access-token.js';
 import { getRequestSignalStackWriter, getSignalStackWriter } from '../services/signalstack.js';
 import { getCredentialService } from '../services/credential-service.js';
+import { getIdempotencyStore } from '../services/idempotency-store/index.js';
+import type { IdempotencyEntryKey } from '../services/idempotency-store/interface.js';
 import { getUserStore } from '../services/user-store/index.js';
 import { getOrganisationStore } from '../services/organisation-store/index.js';
 import { requireCoordinatorAuth } from './coordinator-auth-shared.js';
@@ -37,7 +49,22 @@ const ParamsSchema = z.object({
   itemId: z.string().min(1).max(128).describe('Signals profile item id.'),
 });
 
+/** A verification detail's field name, as the verify screen lists it. */
+const FieldNameSchema = z.string().min(1).max(128);
+
 const VerifyBodySchema = z.object({
+  verify: z
+    .array(FieldNameSchema)
+    .max(100)
+    .optional()
+    .describe(
+      'Details newly ticked in this save. With neither list, every filled detail not yet ticked is ticked.',
+    ),
+  revoke: z
+    .array(FieldNameSchema)
+    .max(100)
+    .optional()
+    .describe('Ticked details unticked in this save. A detail with no tick is ignored.'),
   review_version: z
     .string()
     .min(1)
@@ -47,13 +74,22 @@ const VerifyBodySchema = z.object({
     .describe('Deprecated: send the ETag of the verification screen as If-Match instead.'),
 });
 
-/** Optional If-Match header of the verify request: the screen's strong ETag. */
+/** Headers of the verify request: the screen's strong ETag and the retry key. */
 const VerifyHeadersSchema = z.looseObject({
   'if-match': z
     .string()
     .optional()
     .describe('Strong ETag from GET …/verification; the profile must still match it.'),
+  'idempotency-key': z
+    .string()
+    .min(1)
+    .max(255)
+    .optional()
+    .describe('One per save; send the same key on a retry to get the first answer back.'),
 });
+
+/** Namespace of the verify save's retry keys. */
+const VERIFY_IDEMPOTENCY_NAMESPACE = 'participant-verify';
 
 /** A strong entity tag: a quoted opaque string (RFC 9110 section 8.8.3). */
 const STRONG_ETAG = /^"([^"]*)"$/;
@@ -77,11 +113,6 @@ function reviewedVersion(
   throw httpError('PRECONDITION_REQUIRED');
 }
 
-const VerifyResponseSchema = z.object({
-  status: z.literal('verified'),
-  verified_at: z.string(),
-});
-
 export function registerParticipantVerificationRoutes(base: FastifyInstance): void {
   const app = base.withTypeProvider<ZodTypeProvider>();
 
@@ -93,7 +124,7 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
         tags: ['participants'],
         summary: 'Verification screen of one participant profile',
         description:
-          "Returns the verification fields' values, the required and optional lists, what is missing or changed, and who verified and when. The ETag header (also in the deprecated review_version field) is the version to send back as If-Match with the Verify click. Only the coordinator who onboarded the profile can read it.",
+          "Returns the verification details' values, each detail's state (verified, check_again, not_checked, not_added), how many required details are ticked, and when the current record was signed. The ETag header (also in the deprecated review_version field) covers each shown detail's value and state and the profile's status; send it back as If-Match with the save. Only the coordinator who onboarded the profile can read it.",
         security: [{ bearerAuth: [] }],
         params: ParamsSchema,
         response: {
@@ -131,8 +162,8 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
       }
 
       const verifiedByName = state.verified_by ? await verifierName(state.verified_by, log) : null;
-      const version = state.to_sign ? reviewVersion(itemId, state) : null;
-      if (version) reply.header('etag', `"${version}"`);
+      const version = reviewVersion(itemId, state);
+      reply.header('etag', `"${version}"`);
       log.info({ status: 'success', latency_ms: Date.now() - start, verification: state.status });
       return reply.send({
         item_id: itemId,
@@ -140,13 +171,11 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
         status: state.status,
         required: state.required,
         optional: state.optional,
-        missing_required: state.missing_required,
-        changed_fields: state.changed_fields,
-        fields_to_check_again: state.fields_to_check_again,
         verified_by: state.verified_by,
         verified_by_name: verifiedByName,
         verified_at: state.verified_at,
         review_version: version,
+        ...screenFields(state),
       });
     },
   );
@@ -157,15 +186,15 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
       config: { rbac: { capability: 'profiles.verify' } },
       schema: {
         tags: ['participants'],
-        summary: 'Verify one participant profile',
+        summary: 'Save ticks on one participant profile',
         description:
-          "Signs the profile as checked by the coordinator's organisation and records it in Signals. Needs If-Match with the screen's ETag (428 without one); stops with 412 PRECONDITION_FAILED (409 DETAILS_CHANGED for the deprecated review_version field) when the profile no longer matches it, so a coordinator never verifies values they did not see.",
+          "Saves the details the coordinator ticked and unticked. When every required detail is ticked after the save and either the ticked details changed or the profile is not Verified yet, a record of every ticked detail is signed in the coordinator's organisation's name; otherwise nothing is signed and the profile stays or goes back to Pending. Needs If-Match with the screen's ETag (428 without one); stops with 412 PRECONDITION_FAILED (409 DETAILS_CHANGED for the deprecated review_version field) when the profile no longer matches it, and with 409 DETAILS_CHANGED when the participant changed a detail during the save, so a coordinator never ticks values they did not see. A retry with the same Idempotency-Key and body gets the first answer; another body answers 422, and a retry while the first is running answers 409.",
         security: [{ bearerAuth: [] }],
         params: ParamsSchema,
         headers: VerifyHeadersSchema,
         body: VerifyBodySchema,
         response: {
-          200: VerifyResponseSchema,
+          200: VerifySaveResponseSchema,
           ...errorResponses(400, 401, 403, 404, 409, 412, 422, 428, 500, 503),
         },
       },
@@ -173,7 +202,6 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
     async (req, reply) => {
       const auth = await requireCoordinatorAuth(req);
       const { itemId } = req.params;
-      const reviewed = reviewedVersion(req.headers['if-match'], req.body.review_version);
       const log = req.log.child({ operation: 'participantVerification.verify', item_id: itemId });
       const start = Date.now();
       const signals = requireSignals(log);
@@ -186,89 +214,249 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
         });
       }
       const coordinator = await verifyingCoordinator(auth, log);
+      const { verify, revoke } = req.body;
+      const retryKey = req.headers['idempotency-key'];
+      const entry: IdempotencyEntryKey | null = retryKey
+        ? {
+            namespace: VERIFY_IDEMPOTENCY_NAMESPACE,
+            scope: auth.userId,
+            key: retryKey,
+            bodyHash: bodyHash(
+              itemId,
+              req.headers['if-match'] ?? req.body.review_version ?? null,
+              verify,
+              revoke,
+            ),
+          }
+        : null;
+      const claim = entry ? await beginRetryKey(entry, log) : null;
+      if (claim?.kind === 'replay') return reply.send(claim.response);
+      const token = claim?.kind === 'started' ? claim.token : null;
 
-      const outcome = await verifyProfile(
-        { signals, reader, credentials, retry: VERIFY_RETRY },
-        {
-          itemId,
-          coordinator,
-          source: 'individual',
-          uploadId: null,
-          reviewVersion: reviewed.version,
-          requestId: req.id,
-        },
-      );
-      const latency_ms = Date.now() - start;
-
-      if (outcome.kind === 'signing_failed' && outcome.error.code === 'SIGNER_NOT_FOUND') {
-        log.error({
-          status: 'failure',
-          latency_ms,
-          reason: 'issuer_not_registered',
-          org_id: coordinator.orgId,
-          error: outcome.error.message,
+      try {
+        const reviewed = reviewedVersion(req.headers['if-match'], req.body.review_version);
+        const outcome = await verifyProfile(
+          { signals, reader, credentials, retry: VERIFY_RETRY },
+          {
+            itemId,
+            coordinator,
+            source: 'individual',
+            uploadId: null,
+            ...(verify ? { verify } : {}),
+            ...(revoke ? { revoke } : {}),
+            reviewVersion: reviewed.version,
+            ...(retryKey ? { idempotencyKey: retryKey } : {}),
+            requestId: req.id,
+          },
+        );
+        const response = answerOutcome(outcome, {
+          log,
+          latencyMs: Date.now() - start,
+          orgId: coordinator.orgId,
+          fromHeader: reviewed.fromHeader,
         });
-        throw httpError('ISSUER_NOT_REGISTERED', { cause: outcome.error });
-      }
-      switch (outcome.kind) {
-        case 'verified':
-          log.info({ status: 'success', latency_ms, record_id: outcome.recordId });
-          return reply.send({ status: 'verified', verified_at: outcome.verifiedAt });
-        case 'not_found':
-          log.warn({ status: 'skipped', latency_ms, reason: outcome.kind });
-          throw httpError('NOT_FOUND', { detail: 'Profile not found.' });
-        case 'not_verifiable':
-          log.warn({ status: 'skipped', latency_ms, reason: outcome.kind });
-          throw httpError('NOT_VERIFIABLE');
-        case 'nothing_to_check':
-          log.warn({ status: 'skipped', latency_ms, reason: outcome.kind });
-          throw httpError('NOTHING_TO_CHECK');
-        case 'missing_required':
-          log.warn({ status: 'skipped', latency_ms, reason: outcome.kind });
-          throw httpError('MISSING_REQUIRED', { fields: { missing_required: outcome.fields } });
-        case 'details_changed':
-          log.warn({ status: 'skipped', latency_ms, reason: outcome.kind });
-          throw httpError(reviewed.fromHeader ? 'PRECONDITION_FAILED' : 'DETAILS_CHANGED', {
-            fields: { changed_fields: outcome.changedFields },
-          });
-        case 'forbidden':
-          log.warn({
-            status: 'skipped',
-            latency_ms,
-            reason: outcome.kind,
-            upstream_code: outcome.upstreamCode,
-          });
-          throw httpError('FORBIDDEN', { detail: 'Your organisation cannot verify profiles.' });
-        case 'attach_rejected':
-          log.error({
-            status: 'failure',
-            latency_ms,
-            reason: outcome.kind,
-            upstream_code: outcome.upstreamCode,
-            error: outcome.error.message,
-          });
-          throw httpError('VERIFICATION_UNAVAILABLE', {
-            fields: { reason: outcome.kind },
-            cause: outcome.error,
-          });
-        case 'lookup_failed':
-        case 'signing_failed':
-        case 'attach_failed':
-          log.error({
-            status: 'failure',
-            latency_ms,
-            reason: outcome.kind,
-            code: outcome.error.code,
-            upstream_code: outcome.error.details?.['upstreamCode'] ?? null,
-            error: outcome.error.message,
-          });
-          throw httpError('VERIFICATION_UNAVAILABLE', {
-            fields: { reason: outcome.kind },
-            cause: outcome.error,
-          });
+        if (entry) await completeRetryKey(entry, response, log);
+        return reply.send(response);
+      } catch (e) {
+        if (entry && token) await releaseRetryKey(entry, token, log);
+        throw e;
       }
     },
   );
+}
+
+/** What {@link answerOutcome} needs besides the outcome. */
+interface AnswerContext {
+  log: FastifyBaseLogger;
+  latencyMs: number;
+  orgId: string;
+  fromHeader: boolean;
+}
+
+/**
+ * Turns a save's outcome into the response, logging it.
+ *
+ * @throws {HttpError} For every outcome but a stored save.
+ */
+function answerOutcome(outcome: VerifyOutcome, ctx: AnswerContext): VerifySaveResponse {
+  const { log, latencyMs: latency_ms } = ctx;
+  if (outcome.kind === 'signing_failed' && outcome.error.code === 'SIGNER_NOT_FOUND') {
+    log.error({
+      status: 'failure',
+      latency_ms,
+      reason: 'issuer_not_registered',
+      org_id: ctx.orgId,
+      error: outcome.error.message,
+    });
+    throw httpError('ISSUER_NOT_REGISTERED', { cause: outcome.error });
+  }
+  switch (outcome.kind) {
+    case 'saved':
+      log.info({
+        status: 'success',
+        latency_ms,
+        verification: outcome.status,
+        signed: outcome.signed,
+      });
+      return {
+        status: outcome.status,
+        verified_at: outcome.savedAt,
+        signed: outcome.signed,
+        signed_at: outcome.signedAt,
+        verified_fields: outcome.verifiedFields,
+      };
+    case 'not_found':
+      log.warn({ status: 'skipped', latency_ms, reason: outcome.kind });
+      throw httpError('NOT_FOUND', { detail: 'Profile not found.' });
+    case 'not_verifiable':
+      log.warn({ status: 'skipped', latency_ms, reason: outcome.kind });
+      throw httpError('NOT_VERIFIABLE');
+    case 'invalid_request':
+      log.warn({ status: 'skipped', latency_ms, reason: outcome.kind, fields: outcome.fields });
+      throw httpError('INVALID_VERIFY_REQUEST', { fields: { fields: outcome.fields } });
+    case 'missing_value':
+      log.warn({ status: 'skipped', latency_ms, reason: outcome.kind, fields: outcome.fields });
+      throw httpError('MISSING_VALUE', { fields: { missing_value: outcome.fields } });
+    case 'details_changed':
+      log.warn({ status: 'skipped', latency_ms, reason: outcome.kind });
+      throw httpError(
+        outcome.source === 'review' && ctx.fromHeader ? 'PRECONDITION_FAILED' : 'DETAILS_CHANGED',
+        { fields: { changed_fields: outcome.changedFields } },
+      );
+    case 'forbidden':
+      log.warn({
+        status: 'skipped',
+        latency_ms,
+        reason: outcome.kind,
+        upstream_code: outcome.upstreamCode,
+      });
+      throw httpError('FORBIDDEN', { detail: 'Your organisation cannot verify profiles.' });
+    case 'attach_rejected':
+      log.error({
+        status: 'failure',
+        latency_ms,
+        reason: outcome.kind,
+        upstream_code: outcome.upstreamCode,
+        error: outcome.error.message,
+      });
+      throw httpError('VERIFICATION_UNAVAILABLE', {
+        fields: { reason: outcome.kind },
+        cause: outcome.error,
+      });
+    case 'lookup_failed':
+    case 'signing_failed':
+    case 'attach_failed':
+      log.error({
+        status: 'failure',
+        latency_ms,
+        reason: outcome.kind,
+        code: outcome.error.code,
+        upstream_code: outcome.error.details?.['upstreamCode'] ?? null,
+        error: outcome.error.message,
+      });
+      throw httpError('VERIFICATION_UNAVAILABLE', {
+        fields: { reason: outcome.kind },
+        cause: outcome.error,
+      });
+  }
+}
+
+/** Hashes what makes two saves the same request: the profile, the reviewed version and both lists. */
+function bodyHash(
+  itemId: string,
+  version: string | null,
+  verify: readonly string[] | undefined,
+  revoke: readonly string[] | undefined,
+): string {
+  const sorted = (list: readonly string[] | undefined) =>
+    list ? [...list].sort((a, b) => a.localeCompare(b)) : null;
+  return createHash('sha256')
+    .update(JSON.stringify([itemId, version, sorted(verify), sorted(revoke)]))
+    .digest('base64url');
+}
+
+/**
+ * Claims a retry key, or returns the first answer when the key already finished.
+ *
+ * A store failure is logged and the save goes ahead (`null`): it re-reads the profile, so a repeat ticks nothing twice.
+ *
+ * @throws {HttpError} IDEMPOTENCY_KEY_REUSED (422) or REQUEST_IN_PROGRESS (409).
+ */
+async function beginRetryKey(
+  entry: IdempotencyEntryKey,
+  log: FastifyBaseLogger,
+): Promise<
+  { kind: 'started'; token: string } | { kind: 'replay'; response: VerifySaveResponse } | null
+> {
+  const begun = await getIdempotencyStore().begin(entry);
+  if (!begun.success) {
+    log.warn({ status: 'failure', sub: 'idempotency.begin', code: begun.error.code });
+    return null;
+  }
+  switch (begun.value.kind) {
+    case 'started':
+      return { kind: 'started', token: begun.value.token };
+    case 'reused':
+      log.warn({ status: 'skipped', reason: 'idempotency_key_reused' });
+      throw httpError('IDEMPOTENCY_KEY_REUSED');
+    case 'running':
+      log.warn({ status: 'skipped', reason: 'request_in_progress' });
+      throw httpError('REQUEST_IN_PROGRESS');
+    case 'replay': {
+      const replay = VerifySaveResponseSchema.safeParse(begun.value.response);
+      if (replay.success) {
+        log.info({ status: 'success', reason: 'idempotent_replay' });
+        return { kind: 'replay', response: replay.data };
+      }
+      log.warn({ status: 'failure', sub: 'idempotency.replay', reason: 'unreadable_response' });
+      return null;
+    }
+  }
+}
+
+/** Stores the answer for retries; a failure is logged, as the save itself succeeded. */
+async function completeRetryKey(
+  entry: IdempotencyEntryKey,
+  response: VerifySaveResponse,
+  log: FastifyBaseLogger,
+): Promise<void> {
+  const done = await getIdempotencyStore().complete(entry, response);
+  if (!done.success) {
+    log.warn({ status: 'failure', sub: 'idempotency.complete', code: done.error.code });
+  }
+}
+
+/** Frees the retry key of a failed save, so the retry runs again. */
+async function releaseRetryKey(
+  entry: IdempotencyEntryKey,
+  token: string,
+  log: FastifyBaseLogger,
+): Promise<void> {
+  const released = await getIdempotencyStore().release(entry, token);
+  if (!released.success) {
+    log.warn({ status: 'failure', sub: 'idempotency.release', code: released.error.code });
+  }
+}
+
+/** The verify screen's per-detail block, its counts, and the deprecated v1 lists rebuilt from it. */
+function screenFields(state: SignalStackProfileVerification) {
+  const entries = Object.entries(state.fields);
+  const names = (keep: (f: { state: string; required: boolean }) => boolean) =>
+    entries.filter(([, f]) => keep(f)).map(([name]) => name);
+  return {
+    fields: state.fields,
+    needs_review: state.needs_review,
+    required_verified: names((f) => f.required && f.state === 'verified').length,
+    required_total: names((f) => f.required).length,
+    signed_at: state.status === 'verified' ? state.verified_at : null,
+    missing_required: missingRequired(state),
+    changed_fields: names((f) => f.required && f.state === 'check_again'),
+    fields_to_check_again: names(
+      (f) =>
+        (!f.required && f.state === 'check_again') ||
+        (state.status === 'verified' && f.state === 'not_checked'),
+    ),
+  };
 }
 
 /**

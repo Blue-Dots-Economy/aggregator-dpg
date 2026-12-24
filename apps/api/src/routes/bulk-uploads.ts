@@ -183,7 +183,9 @@ const BulkUploadResponseSchema = z
     verified: z.number().describe('Rows whose profile was verified.'),
     not_verified_missing_fields: z
       .number()
-      .describe('Rows onboarded but not verified because a required verification field was empty.'),
+      .describe(
+        'Rows onboarded with their filled details verified, but left Pending because a required verification field was empty.',
+      ),
     verification_not_recorded: z
       .number()
       .describe('Rows onboarded but whose verification could not be recorded.'),

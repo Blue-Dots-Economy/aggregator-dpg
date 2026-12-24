@@ -41,6 +41,7 @@ import {
   type SignalStackOnboardParticipantResult,
   type SignalStackProbeUserInput,
   type SignalStackProbeUserResult,
+  type SignalStackProfileVerification,
   type SignalStackUpsertAggregatorInput,
 } from './interface.js';
 import {
@@ -51,6 +52,7 @@ import {
   AccountSummarySchema,
   ItemListResponseSchema,
   ProblemBodySchema,
+  ProfileVerificationSchema,
   ProblemErrorSchema,
   WrittenItemSchema,
   type ItemReadRow,
@@ -533,7 +535,7 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
   /**
    * Fetches the aggregator dashboard payload from signalstack.
    *
-   * Sends `page`, `limit`, `status`, `lifecycle`, and `refresh`. `domain` is
+   * Sends `page`, `limit`, `status`, `lifecycle`, `refresh` and the verification and joining filters. `domain` is
    * not sent; signalstack does not accept it.
    *
    * @param query - actingOrgId plus optional pagination/status/domain.
@@ -558,6 +560,10 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       params.set('lifecycle', query.lifecycle.join(','));
     if (query.refresh) params.set('refresh', 'true');
     if (query.verification) params.set('verification', query.verification);
+    if (query.joinedOnFrom) params.set('joined_on_from', query.joinedOnFrom);
+    if (query.joinedOnTo) params.set('joined_on_to', query.joinedOnTo);
+    if (query.onboardedVia && query.onboardedVia.length > 0)
+      params.set('onboarded_via', query.onboardedVia.join(','));
     const qs = params.toString();
     const url = `${this.baseUrl}/api/v1/aggregator/dashboard${qs ? `?${qs}` : ''}`;
 
@@ -716,12 +722,10 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
         const parsed = ItemListResponseSchema.safeParse(json.value);
         if (!parsed.success) return err(badResponseError('profile read', parsed.error));
 
-        const returned = new Map(parsed.data.data.map((row) => [row.item_id, row]));
-        for (const id of chunk) {
-          const row = returned.get(id);
-          if (!row || row.reveal_failed) skipped.push(id);
-          else profiles.push(toDecryptedRow(row, query));
-        }
+        const mapped = mapChunk(chunk, parsed.data.data, query);
+        if (!mapped.success) return err(badResponseError('profile read', mapped.error));
+        profiles.push(...mapped.profiles);
+        skipped.push(...mapped.skipped);
       }
       return ok({ profiles, skipped });
     } catch (e) {
@@ -747,6 +751,7 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       ...headersResult.value,
       'x-acting-org-id': input.actingOrgId,
       ...(input.requestId ? { 'x-request-id': input.requestId } : {}),
+      ...(input.idempotencyKey ? { 'idempotency-key': input.idempotencyKey } : {}),
     };
 
     try {
@@ -759,7 +764,9 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
             item_id: input.itemId,
             source: input.source,
             upload_id: input.uploadId,
-            signed_record: input.signedRecord,
+            ...(input.verify ? { verify: input.verify } : {}),
+            ...(input.revoke ? { revoke: input.revoke } : {}),
+            ...(input.signedRecord ? { signed_record: input.signedRecord } : {}),
           }),
         },
         0,
@@ -995,22 +1002,56 @@ function itemReadParams(
     limit: String(ITEM_READ_CHUNK),
   });
   if (reveal.length > 0) params.set('reveal', reveal.join(','));
-  if (query.verification) params.set('include', 'verification');
+  params.set('include', 'verification');
   return params;
+}
+
+/**
+ * Maps one chunk's rows in the order of its ids.
+ *
+ * An id Signals did not return, or returned with `reveal_failed`, is skipped.
+ */
+function mapChunk(
+  chunk: string[],
+  rows: ItemReadRow[],
+  query: SignalStackFetchDecryptedProfilesQuery,
+):
+  | { success: true; profiles: SignalStackDecryptedProfileRow[]; skipped: string[] }
+  | { success: false; error: z.ZodError } {
+  const returned = new Map(rows.map((row) => [row.item_id, row]));
+  const profiles: SignalStackDecryptedProfileRow[] = [];
+  const skipped: string[] = [];
+  for (const id of chunk) {
+    const row = returned.get(id);
+    if (!row || row.reveal_failed) {
+      skipped.push(id);
+      continue;
+    }
+    const mapped = toDecryptedRow(row, query);
+    if (!mapped.success) return mapped;
+    profiles.push(mapped.data);
+  }
+  return { success: true, profiles, skipped };
 }
 
 /**
  * Maps one `GET /items` row to the decrypted-profile row.
  *
  * `item_state` keeps only `query.fields` when set; with verification and no
- * `fields`, it keeps only the verification fields.
+ * `fields`, it keeps only the verification fields. The full verification block
+ * is parsed only when `query.verification` asked for it.
  */
 function toDecryptedRow(
   row: ItemReadRow,
   query: SignalStackFetchDecryptedProfilesQuery,
-): SignalStackDecryptedProfileRow {
+): { success: true; data: SignalStackDecryptedProfileRow } | { success: false; error: z.ZodError } {
+  let verification: SignalStackProfileVerification | undefined;
+  if (query.verification && row.verification) {
+    const parsed = ProfileVerificationSchema.safeParse(row.verification);
+    if (!parsed.success) return parsed;
+    verification = parsed.data;
+  }
   const state = row.item_state ?? {};
-  const verification = query.verification ? row.verification : undefined;
   const keep =
     query.fields ??
     (verification ? [...verification.required, ...verification.optional] : undefined);
@@ -1026,16 +1067,23 @@ function toDecryptedRow(
     const source = row.contact;
     contact = Object.fromEntries(wanted.map((key) => [key, source[key]]));
   }
+  const signedAt = row.verification?.status === 'verified' ? row.verification.verified_at : null;
   return {
-    item_id: row.item_id,
-    item_network: row.item_network,
-    item_domain: row.item_domain,
-    item_type: row.item_type,
-    item_state: itemState,
-    ...(contact ? { contact } : {}),
-    ...(verification ? { verification } : {}),
-    created_at: row.created_at,
-    updated_at: row.updated_at,
+    success: true,
+    data: {
+      item_id: row.item_id,
+      item_network: row.item_network,
+      item_domain: row.item_domain,
+      item_type: row.item_type,
+      item_state: itemState,
+      ...(contact ? { contact } : {}),
+      ...(verification ? { verification } : {}),
+      verification_status: row.verification_status,
+      verified_fields: row.verified_fields,
+      signed_at: signedAt,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    },
   };
 }
 

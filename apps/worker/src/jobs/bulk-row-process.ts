@@ -668,9 +668,10 @@ export async function pushToSignalStack(
 }
 
 /**
- * Verifies a passed row's new profile in the uploading coordinator's organisation's name.
+ * Ticks every filled detail of a passed row's new profile in the uploading coordinator's organisation's name.
  *
- * The row stays passed whatever happens; a row that was not verified gets an errors.csv note.
+ * The profile is signed only when every required detail is filled; otherwise it keeps its ticks and stays Pending.
+ * The row stays passed whatever happens; a row that is not Verified gets an errors.csv note.
  */
 async function verifyRow(
   job: BulkRowProcessJob,
@@ -713,23 +714,34 @@ async function verifyRow(
     },
   );
   switch (outcome.kind) {
-    case 'verified':
-    case 'nothing_to_check':
-      log.info({ status: 'success', sub: 'verification', outcome: outcome.kind });
-      return { outcome: 'passed', category: null, reasons: [], verification: 'verified' };
-    case 'missing_required':
-      log.info({ status: 'skipped', sub: 'verification', outcome: outcome.kind });
+    case 'saved':
+      if (outcome.status === 'verified') {
+        log.info({ status: 'success', sub: 'verification', outcome: 'verified' });
+        return { outcome: 'passed', category: null, reasons: [], verification: 'verified' };
+      }
+      log.info({
+        status: 'skipped',
+        sub: 'verification',
+        outcome: 'stays_pending',
+        missing_required: outcome.missingRequired,
+      });
       return {
         outcome: 'passed',
         category: 'not_verified',
-        reasons: [`Not verified: required fields empty: ${outcome.fields.join(', ')}`],
+        reasons: [
+          outcome.missingRequired.length > 0
+            ? `Filled details verified; profile stays Pending: required fields empty: ${outcome.missingRequired.join(', ')}`
+            : 'Filled details verified; profile stays Pending',
+        ],
         advice: [
-          'Fill in the empty fields for this person, then verify the profile from the participant list.',
+          'Fill in the empty fields for this person, then verify them from the participant list.',
         ],
         verification: 'not_verified_missing_fields',
       };
     case 'not_found':
     case 'not_verifiable':
+    case 'invalid_request':
+    case 'missing_value':
     case 'details_changed':
       log.warn({ status: 'skipped', sub: 'verification', outcome: outcome.kind });
       return notRecorded(

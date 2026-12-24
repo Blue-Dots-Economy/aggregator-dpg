@@ -58,6 +58,8 @@ function item(overrides: Record<string, unknown> = {}): Record<string, unknown> 
     item_type: 'profile_1.0',
     item_state: { name: 'Asha' },
     lifecycle_status: 'draft',
+    verification_status: 'pending',
+    verified_fields: [],
     created_at: '2026-12-01T00:00:00.000Z',
     updated_at: '2026-12-02T00:00:00.000Z',
     ...overrides,
@@ -671,6 +673,12 @@ describe('HttpSignalStackWriter.fetchDecryptedProfiles (GET /items)', () => {
     verified_by: null,
     verified_at: null,
     to_sign: { attributes: { name: { hash: 'h', required: true } } },
+    fields: {
+      name: { state: 'not_checked', required: true },
+      skills: { state: 'not_checked', required: false },
+    },
+    current: { name: { hash: 'h', required: true }, skills: { hash: 'h2', required: false } },
+    needs_review: true,
   };
 
   it('reads 100 ids per request and lists ids Signals did not return as skipped', async () => {
@@ -693,7 +701,7 @@ describe('HttpSignalStackWriter.fetchDecryptedProfiles (GET /items)', () => {
     expect(first.searchParams.get('item_id')?.split(',')).toHaveLength(100);
     expect(first.searchParams.get('limit')).toBe('100');
     expect(first.searchParams.get('reveal')).toBe('private_state');
-    expect(first.searchParams.has('include')).toBe(false);
+    expect(first.searchParams.get('include')).toBe('verification');
     expect(call(fetchMock, 0).headers['x-acting-org-id']).toBe('org-9');
     expect(new URL(call(fetchMock, 1).url).searchParams.get('item_id')?.split(',')).toHaveLength(
       50,
@@ -709,10 +717,39 @@ describe('HttpSignalStackWriter.fetchDecryptedProfiles (GET /items)', () => {
         item_domain: 'seeker',
         item_type: 'profile_1.0',
         item_state: { name: 'Asha' },
+        verification_status: 'pending',
+        verified_fields: [],
+        signed_at: null,
         created_at: '2026-12-01T00:00:00.000Z',
         updated_at: '2026-12-02T00:00:00.000Z',
       });
     }
+  });
+
+  it('takes signed_at from a Verified block and refuses a short block when verification was asked for', async () => {
+    const verifiedRow = item({
+      verification_status: 'verified',
+      verified_fields: ['name'],
+      verification: {
+        status: 'verified',
+        verified_by: 'org-9',
+        verified_at: '2026-12-03T00:00:00Z',
+      },
+    });
+    const plain = await writerWith(
+      vi.fn<typeof fetch>().mockResolvedValueOnce(json(200, { data: [verifiedRow] })),
+    ).fetchDecryptedProfiles({ actingOrgId: 'org-9', itemIds: [ITEM_ID] });
+    expect(plain.success && plain.value.profiles[0]).toMatchObject({
+      verification_status: 'verified',
+      verified_fields: ['name'],
+      signed_at: '2026-12-03T00:00:00Z',
+    });
+    expect(plain.success && plain.value.profiles[0]?.verification).toBeUndefined();
+
+    const short = await writerWith(
+      vi.fn<typeof fetch>().mockResolvedValueOnce(json(200, { data: [verifiedRow] })),
+    ).fetchDecryptedProfiles({ actingOrgId: 'org-9', itemIds: [ITEM_ID], verification: true });
+    expect(!short.success && short.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
   });
 
   it('asks for contact and verification, and keeps only the verification fields', async () => {
@@ -749,16 +786,7 @@ describe('HttpSignalStackWriter.fetchDecryptedProfiles (GET /items)', () => {
     }
   });
 
-  it('fields [] reveals nothing private and returns an empty item_state; verification defaults fill in', async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
-      json(200, {
-        data: [
-          item({
-            verification: { status: 'verified', verified_by: 'org-9', verified_at: '2026-12-01' },
-          }),
-        ],
-      }),
-    );
+  it('fields [] reveals nothing private and returns an empty item_state', async () => {
     const noVerify = vi.fn<typeof fetch>().mockResolvedValueOnce(json(200, { data: [item()] }));
     await writerWith(noVerify).fetchDecryptedProfiles({
       actingOrgId: 'org-9',
@@ -768,26 +796,21 @@ describe('HttpSignalStackWriter.fetchDecryptedProfiles (GET /items)', () => {
     });
     expect(new URL(call(noVerify, 0).url).searchParams.get('reveal')).toBe('contact');
 
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json(200, { data: [item({ verification: VERIFICATION })] }));
     const res = await writerWith(fetchMock).fetchDecryptedProfiles({
       actingOrgId: 'org-9',
       itemIds: [ITEM_ID],
       fields: [],
       verification: true,
     });
-    if (res.success) {
-      expect(res.value.profiles[0]?.item_state).toEqual({});
-      expect(res.value.profiles[0]?.verification).toEqual({
-        status: 'verified',
-        required: [],
-        optional: [],
-        missing_required: [],
-        changed_fields: [],
-        fields_to_check_again: [],
-        verified_by: 'org-9',
-        verified_at: '2026-12-01',
-        to_sign: null,
-      });
-    }
+    expect(new URL(call(fetchMock, 0).url).searchParams.get('reveal')).toBe('private_state');
+    expect(res.success && res.value.profiles[0]?.item_state).toEqual({});
+    expect(res.success && res.value.profiles[0]?.verification).toMatchObject({
+      status: 'pending',
+      needs_review: true,
+    });
   });
 
   it('maps a refusal, a malformed reply and a transport failure', async () => {

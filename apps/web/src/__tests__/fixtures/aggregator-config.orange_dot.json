@@ -204,7 +204,8 @@
       ],
       "verification": {
         "enabled": false,
-        "bulk_upload_confirmation": null
+        "bulk_upload_confirmation": null,
+        "required_fields": []
       }
     }
   ],
