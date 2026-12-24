@@ -1,26 +1,33 @@
 'use client';
 
 /**
- * The verify popup: one profile's fields, what is missing or new, and the Verify button.
+ * The verify popup: one profile's details, a tick or Remove tick on each, and one save.
  *
  * A bottom sheet on phones and a centred dialog from `sm` up. Escape and the close
  * button close it, Tab stays inside, and focus returns to where it was on close.
  */
 
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useLocale, useTranslations } from 'next-intl';
-import { Check, Info, ShieldCheck, TriangleAlert, X } from 'lucide-react';
+import { Ban, Check, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { LifecyclePill } from '../LifecyclePill';
 import { VerificationPill } from './VerificationStatus';
 import { HttpError } from '../../services/http';
-import type { VerificationScreen } from '../../services/verification.service';
+import type { VerificationScreen, VerifySaveResponse } from '../../services/verification.service';
 import type { LifecycleStatus } from '../../types';
 import type { RowVerification } from '../../lib/row-verification';
 import { useVerificationScreen, useVerifyProfile } from '../../hooks/useVerification';
+import {
+  isTickable,
+  planSave,
+  tickAllFilled,
+  type SavePlan,
+  type VerifyEdit,
+} from '../../lib/verify-edits';
 import {
   fieldLabel,
   fieldLabelList,
@@ -30,38 +37,28 @@ import {
 
 /** API error codes the popup explains; anything else reads as "try again". */
 const ERROR_KEYS: Record<string, string> = {
-  DETAILS_CHANGED: 'error_details_changed',
-  PRECONDITION_FAILED: 'error_details_changed',
   ISSUER_NOT_REGISTERED: 'error_issuer_not_registered',
-  MISSING_REQUIRED: 'error_missing_required',
-  NOTHING_TO_CHECK: 'error_nothing_to_check',
   NOT_VERIFIABLE: 'error_not_verifiable',
+  REQUEST_IN_PROGRESS: 'error_in_progress',
 };
 
-/** Placeholder cards shown while the profile's fields load. */
+/** Errors meaning the profile changed since it was shown; the popup reloads it. */
+const RELOAD_CODES = new Set(['DETAILS_CHANGED', 'PRECONDITION_FAILED', 'MISSING_VALUE']);
+
+/** Placeholder cards shown while the profile's details load. */
 const SKELETON_CARDS = ['a', 'b', 'c', 'd', 'e'];
 
-/** Notice tones at the top of the popup's body. */
-const NOTICE_TONE = {
-  changed: 'border-amber-200 bg-amber-50 text-amber-800',
-  new: 'border-(--bd-primary-100) bg-(--bd-primary-50) text-primary-700',
-  error: 'border-rose-200 bg-rose-50 text-rose-700',
+/** Footer message key and tone for each save result. */
+const RESULT_TEXT = {
+  becomes_verified: { key: 'result_becomes_verified', tone: 'font-semibold text-emerald-700' },
+  stays_verified: { key: 'result_stays_verified', tone: 'font-semibold text-emerald-700' },
+  back_to_pending: { key: 'result_back_to_pending', tone: 'font-semibold text-rose-600' },
 } as const;
 
-/** Whether the screen as shown can be signed. */
-function canVerify(screen: VerificationScreen): boolean {
-  if (screen.review_version === null || screen.missing_required.length > 0) return false;
-  return screen.status === 'pending' || screen.fields_to_check_again.length > 0;
-}
-
-/** Whether a field has no value to show. */
-function isEmptyValue(value: unknown): boolean {
-  return (
-    value === null ||
-    value === undefined ||
-    value === '' ||
-    (Array.isArray(value) && value.length === 0)
-  );
+/** A save's retry key, kept while the same changes are retried. */
+interface RetryKey {
+  signature: string;
+  key: string;
 }
 
 export function VerifyDialog({
@@ -73,65 +70,83 @@ export function VerifyDialog({
   rowStatus,
   fieldLabels,
   onClose,
+  onSaved,
 }: Readonly<{
-  /** The profile to show; `null` keeps the popup closed. */
-  itemId: string | null;
+  itemId: string;
   name: string;
   /** The row's avatar initials. */
   initials: string;
   /** The profile type, as the table heading names it. */
   typeLabel: string;
   lifecycle: LifecycleStatus | undefined;
-  /** The row's verification status, shown until the profile's fields load. */
+  /** The row's verification status, shown until the profile's details load. */
   rowStatus: RowVerification['status'] | undefined;
   /** The domain's field titles from its item schema. */
   fieldLabels?: FieldLabels | undefined;
-  /** Called with whether the profile was verified while the popup was open. */
-  onClose: (verified: boolean) => void;
+  /** Called when the popup closes without saving. */
+  onClose: () => void;
+  /** Called after a save with the sentence to show in a toast. */
+  onSaved: (message: string) => void;
 }>) {
   const t = useTranslations('dashboard.verify');
   const tCommon = useTranslations('common');
-  const locale = useLocale();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const retryKey = useRef<RetryKey | null>(null);
   const screen = useVerificationScreen(itemId);
-  const verify = useVerifyProfile();
-  const open = itemId !== null;
-  const close = () => onClose(verify.isSuccess);
+  const save = useVerifyProfile();
+  const [edits, setEdits] = useState<Record<string, VerifyEdit>>({});
+  const [reloaded, setReloaded] = useState(false);
 
-  useDialogFocus(open, dialogRef, closeRef, close);
+  useDialogFocus(true, dialogRef, closeRef, onClose);
 
   useEffect(() => {
-    if (!open) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = previousOverflow;
     };
-  }, [open]);
+  }, []);
 
-  if (!open) return null;
-  const data = screen.data;
-  const errorCode = verify.error instanceof HttpError ? verify.error.code : undefined;
-  const detailsChanged =
-    verify.isError && (errorCode === 'DETAILS_CHANGED' || errorCode === 'PRECONDITION_FAILED');
-  const status = data && data.status !== 'not_applicable' ? data.status : rowStatus;
-  const missing = data?.missing_required ?? [];
-  const verifiedLine =
-    data?.status === 'verified'
-      ? t('verified_by', {
-          name: data.verified_by_name ?? t('your_organisation'),
-          date: data.verified_at
-            ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(
-                new Date(data.verified_at),
-              )
-            : '',
-        })
-      : null;
-  const nothingNew = data?.status === 'verified' && !canVerify(data) && missing.length === 0;
-  const hideVerify = verify.isSuccess || screen.isError || nothingNew;
-  const showCancel = !hideVerify && missing.length === 0;
+  const data = screen.data && screen.data.status !== 'not_applicable' ? screen.data : undefined;
+  const plan = data ? planSave(data, edits) : null;
+  const errorCode = save.error instanceof HttpError ? save.error.code : undefined;
+  let status = rowStatus;
+  if (data) status = data.status === 'verified' ? 'verified' : 'pending';
+
+  const setEdit = (field: string, edit: VerifyEdit | null) => {
+    setEdits((prev) => {
+      const { [field]: _dropped, ...rest } = prev;
+      return edit ? { ...rest, [field]: edit } : rest;
+    });
+  };
+
+  const submit = () => {
+    if (!data?.review_version || !plan?.canSave) return;
+    const signature = JSON.stringify([data.review_version, plan.verify, plan.revoke]);
+    if (retryKey.current?.signature !== signature) {
+      retryKey.current = { signature, key: crypto.randomUUID() };
+    }
+    save.mutate(
+      {
+        itemId,
+        verify: plan.verify,
+        revoke: plan.revoke,
+        reviewVersion: data.review_version,
+        idempotencyKey: retryKey.current.key,
+      },
+      {
+        onSuccess: (result) => onSaved(savedMessage(result, data, name, t)),
+        onError: (error) => {
+          if (error instanceof HttpError && RELOAD_CODES.has(error.code ?? '')) {
+            setEdits({});
+            setReloaded(true);
+          }
+        },
+      },
+    );
+  };
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgb(13_21_48/0.35)] p-0 sm:items-center sm:p-5">
@@ -140,7 +155,7 @@ export function VerifyDialog({
         open
         aria-modal="true"
         aria-labelledby={titleId}
-        className="static m-0 flex max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-[20px] border-0 bg-white p-0 text-inherit shadow-2xl sm:max-h-[calc(100dvh-40px)] sm:max-w-[600px] sm:rounded-2xl"
+        className="static m-0 flex max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-[20px] border-0 bg-white p-0 text-inherit shadow-2xl sm:max-h-[calc(100dvh-40px)] sm:max-w-[640px] sm:rounded-2xl"
       >
         <div className="flex items-start gap-3 border-b border-(--bd-border) px-5 pb-4 pt-5 sm:px-[22px]">
           <Avatar initials={initials} size={40} />
@@ -151,6 +166,7 @@ export function VerifyDialog({
             <div className="truncate font-mono text-[12px] text-ink-400">{itemId}</div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {status && <VerificationPill status={status} />}
+              {data && <HeaderMeta screen={data} />}
               <LifecyclePill status={lifecycle ?? 'live'} />
               <span className="text-[12px] text-ink-400">{typeLabel}</span>
             </div>
@@ -158,7 +174,7 @@ export function VerifyDialog({
           <button
             ref={closeRef}
             type="button"
-            onClick={close}
+            onClick={onClose}
             aria-label={t('close')}
             className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 place-items-center rounded-[10px] text-ink-400 hover:bg-ink-50"
           >
@@ -167,7 +183,7 @@ export function VerifyDialog({
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-[22px]">
-          {detailsChanged && <Notice tone="error">{t('error_details_changed')}</Notice>}
+          {reloaded && <Notice>{t('error_details_changed')}</Notice>}
           {screen.isPending && (
             <div className="flex flex-col gap-2">
               {SKELETON_CARDS.map((k) => (
@@ -175,43 +191,45 @@ export function VerifyDialog({
               ))}
             </div>
           )}
-          {data && <ScreenBody screen={data} labels={fieldLabels} />}
+          {data && (
+            <ScreenBody
+              screen={data}
+              edits={edits}
+              labels={fieldLabels}
+              onEdit={setEdit}
+              onTickAll={() => setEdits((prev) => tickAllFilled(data, prev))}
+            />
+          )}
         </div>
 
         <div className="flex flex-col gap-3 border-t border-(--bd-border) px-5 py-3.5 sm:flex-row sm:items-center sm:px-[22px]">
-          <p aria-live="polite" className="flex-1 text-[12.5px]">
+          <p aria-live="polite" className="flex-1 text-[12.5px] leading-snug">
             <FooterText
-              succeeded={verify.isSuccess}
+              plan={plan}
+              screen={data}
+              labels={fieldLabels}
+              loading={screen.isPending}
+              loadFailed={screen.isError}
               errorKey={
-                verify.isError && !detailsChanged
+                save.isError && !RELOAD_CODES.has(errorCode ?? '')
                   ? (ERROR_KEYS[errorCode ?? ''] ?? 'error_unavailable')
                   : null
               }
-              loading={screen.isPending}
-              loadFailed={screen.isError}
-              missing={missing}
-              labels={fieldLabels}
-              verifiedLine={verifiedLine}
-              nothingNew={nothingNew}
             />
           </p>
           <div className="flex justify-end gap-2">
-            <Button kind="ghost" onClick={close} className="min-h-11 justify-center sm:min-h-0">
-              {showCancel ? tCommon('cancel') : t('close')}
+            <Button kind="ghost" onClick={onClose} className="min-h-11 justify-center sm:min-h-0">
+              {data ? tCommon('cancel') : t('close')}
             </Button>
-            {!hideVerify && (
+            {data && plan && (
               <Button
                 kind="primary"
                 icon={<ShieldCheck size={15} />}
-                disabled={!data || !canVerify(data) || verify.isPending}
-                onClick={() => {
-                  if (data?.review_version && itemId) {
-                    verify.mutate({ itemId, reviewVersion: data.review_version });
-                  }
-                }}
+                disabled={!plan.canSave || save.isPending}
+                onClick={submit}
                 className="min-h-11 justify-center sm:min-h-0"
               >
-                {verify.isPending ? t('verifying') : t('verify')}
+                {save.isPending ? t('saving') : saveLabel(plan, t)}
               </Button>
             )}
           </div>
@@ -222,53 +240,132 @@ export function VerifyDialog({
   );
 }
 
-function FooterText({
-  succeeded,
-  errorKey,
-  loading,
-  loadFailed,
-  missing,
-  labels,
-  verifiedLine,
-  nothingNew,
-}: Readonly<{
-  succeeded: boolean;
-  errorKey: string | null;
-  loading: boolean;
-  loadFailed: boolean;
-  missing: string[];
-  labels: FieldLabels | undefined;
-  verifiedLine: string | null;
-  nothingNew: boolean;
-}>) {
+type Translate = ReturnType<typeof useTranslations<'dashboard.verify'>>;
+
+/** The save button's label, naming what the save does. */
+function saveLabel(plan: SavePlan, t: Translate): string {
+  if (plan.revoke.length > 0) {
+    return plan.verify.length > 0
+      ? t('save_verify_remove', { verify: plan.verify.length, remove: plan.revoke.length })
+      : t('save_remove', { remove: plan.revoke.length });
+  }
+  return plan.verify.length > 0 ? t('save_verify', { count: plan.verify.length }) : t('verify');
+}
+
+/** The toast after a save, from the status before and after it. */
+function savedMessage(
+  result: VerifySaveResponse,
+  before: VerificationScreen,
+  name: string,
+  t: Translate,
+): string {
+  const was = before.status === 'verified';
+  if (!was && result.status === 'verified') return t('toast_now_verified', { name });
+  if (was && result.status === 'pending') return t('toast_back_to_pending', { name });
+  if (result.status === 'verified') return t('toast_stays_verified');
+  const required = Object.entries(before.fields).filter(([, f]) => f.required);
+  const done = required.filter(([field]) => result.verified_fields.includes(field)).length;
+  return t('toast_stays_pending', { done, total: required.length });
+}
+
+function HeaderMeta({ screen }: Readonly<{ screen: VerificationScreen }>) {
   const t = useTranslations('dashboard.verify');
-  if (succeeded) return <span className="text-emerald-700">{t('success')}</span>;
-  if (errorKey) return <span className="text-rose-600">{t(errorKey)}</span>;
-  if (loading) return <span className="text-ink-400">{t('loading')}</span>;
-  if (loadFailed) return <span className="text-rose-600">{t('load_failed')}</span>;
-  if (missing.length > 0) {
+  const locale = useLocale();
+  if (screen.status === 'verified') {
+    const date = screen.signed_at ?? screen.verified_at;
     return (
-      <span className="font-semibold text-rose-600">
-        {t('cannot_verify_missing', { fields: fieldLabelList(missing, labels) })}
+      <span className="text-[12px] text-ink-500">
+        {t('verified_by', {
+          name: screen.verified_by_name ?? t('your_organisation'),
+          date: date
+            ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(date))
+            : '',
+        })}
       </span>
     );
   }
-  if (nothingNew && verifiedLine) {
-    return <span className="text-ink-500">{t('nothing_new', { verified: verifiedLine })}</span>;
-  }
-  return <span className="text-ink-500">{verifiedLine ?? t('check_hint')}</span>;
+  return (
+    <span className="text-[12px] font-semibold text-ink-500">
+      {t('progress', { done: screen.required_verified, total: screen.required_total })}
+    </span>
+  );
 }
 
-function Notice({
-  tone,
-  children,
-}: Readonly<{ tone: keyof typeof NOTICE_TONE; children: ReactNode }>) {
-  const Icon = tone === 'new' ? Info : TriangleAlert;
+function FooterText({
+  plan,
+  screen,
+  labels,
+  loading,
+  loadFailed,
+  errorKey,
+}: Readonly<{
+  plan: SavePlan | null;
+  screen: VerificationScreen | undefined;
+  labels: FieldLabels | undefined;
+  loading: boolean;
+  loadFailed: boolean;
+  errorKey: string | null;
+}>) {
+  const t = useTranslations('dashboard.verify');
+  if (errorKey) return <span className="text-rose-600">{t(errorKey)}</span>;
+  if (loading) return <span className="text-ink-400">{t('loading')}</span>;
+  if (loadFailed || !plan || !screen) {
+    return <span className="text-rose-600">{t('load_failed')}</span>;
+  }
+  if (plan.result === 'nothing') {
+    const anyTickable = Object.values(screen.fields).some((f) => isTickable(f.state));
+    return (
+      <span className="text-ink-500">{t(anyTickable ? 'hint_start' : 'hint_all_verified')}</span>
+    );
+  }
+  if (plan.result === 'stays_pending') {
+    const toTick = plan.requiredLeft.filter((field) => !plan.notAddedLeft.includes(field));
+    return (
+      <span className="text-ink-700">
+        <span className="font-semibold">
+          {plan.verify.length > 0 && `${t('result_ticked_verified')} `}
+          {toTick.length > 0 &&
+            t('result_stays_pending', {
+              fields: fieldLabelList(toTick, labels),
+              count: toTick.length,
+            })}
+          {toTick.length === 0 &&
+            t('result_waits_for_participant', {
+              fields: fieldLabelList(plan.notAddedLeft, labels),
+            })}
+        </span>
+        {toTick.length > 0 && plan.notAddedLeft.length > 0 && (
+          <span className="text-ink-500">
+            {' '}
+            {t('result_participant_adds', {
+              fields: fieldLabelList(plan.notAddedLeft, labels),
+            })}
+          </span>
+        )}
+      </span>
+    );
+  }
+  const text = RESULT_TEXT[plan.result];
   return (
-    <div
-      className={`mb-4 flex gap-2 rounded-[10px] border px-3.5 py-2.5 text-[12.5px] ${NOTICE_TONE[tone]}`}
-    >
-      <Icon size={16} aria-hidden="true" className="mt-px shrink-0" />
+    <>
+      <span className={text.tone}>{t(text.key)}</span>
+      {plan.result === 'stays_verified' && plan.revoke.length > 0 && (
+        <span className="text-ink-500">
+          {' '}
+          {t('result_removed_not_checked', { count: plan.revoke.length })}
+        </span>
+      )}
+      {plan.result === 'back_to_pending' && (
+        <span className="text-ink-500"> {t('result_others_keep')}</span>
+      )}
+    </>
+  );
+}
+
+function Notice({ children }: Readonly<{ children: ReactNode }>) {
+  return (
+    <div className="mb-4 flex gap-2 rounded-[10px] border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[12.5px] text-rose-700">
+      <TriangleAlert size={16} aria-hidden="true" className="mt-px shrink-0" />
       <span>{children}</span>
     </div>
   );
@@ -276,127 +373,270 @@ function Notice({
 
 function ScreenBody({
   screen,
+  edits,
   labels,
-}: Readonly<{ screen: VerificationScreen; labels: FieldLabels | undefined }>) {
+  onEdit,
+  onTickAll,
+}: Readonly<{
+  screen: VerificationScreen;
+  edits: Readonly<Record<string, VerifyEdit>>;
+  labels: FieldLabels | undefined;
+  onEdit: (field: string, edit: VerifyEdit | null) => void;
+  onTickAll: () => void;
+}>) {
   const t = useTranslations('dashboard.verify');
+  const shown = (fields: string[]) => fields.filter((f) => Object.hasOwn(screen.fields, f));
+  const canTickAll = Object.entries(screen.fields).some(
+    ([field, f]) => !edits[field] && isTickable(f.state),
+  );
+  const optional = shown(screen.optional);
   return (
     <>
-      {screen.changed_fields.length > 0 && (
-        <Notice tone="changed">
-          {t('row_changed', { fields: fieldLabelList(screen.changed_fields, labels) })}
-        </Notice>
-      )}
-      {screen.fields_to_check_again.length > 0 && (
-        <Notice tone="new">
-          {t('row_new_detail', {
-            fields: fieldLabelList(screen.fields_to_check_again, labels),
-          })}
-        </Notice>
-      )}
-      <FieldSection
-        title={t('required')}
-        kind="required"
-        fields={screen.required}
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="text-[11.5px] font-bold uppercase tracking-[.09em] text-ink-400">
+          {t('required')}
+        </h3>
+        {canTickAll && (
+          <button
+            type="button"
+            onClick={onTickAll}
+            className="flex min-h-11 items-center gap-1 text-[12.5px] font-semibold text-primary-600 hover:underline sm:min-h-0"
+          >
+            <Check size={14} strokeWidth={2.4} aria-hidden="true" />
+            {t('tick_all')}
+          </button>
+        )}
+      </div>
+      <FieldList
+        fields={shown(screen.required)}
         screen={screen}
+        edits={edits}
         labels={labels}
+        onEdit={onEdit}
       />
-      {screen.optional.length > 0 && (
-        <FieldSection
-          title={t('optional')}
-          kind="optional"
-          fields={screen.optional}
-          screen={screen}
-          labels={labels}
-        />
+      {optional.length > 0 && (
+        <>
+          <h3 className="mb-2 mt-5 text-[11.5px] font-bold uppercase tracking-[.09em] text-ink-400">
+            {t('optional')}
+          </h3>
+          <FieldList
+            fields={optional}
+            screen={screen}
+            edits={edits}
+            labels={labels}
+            onEdit={onEdit}
+          />
+        </>
       )}
     </>
   );
 }
 
-function FieldSection({
-  title,
-  kind,
+function FieldList({
   fields,
   screen,
+  edits,
   labels,
+  onEdit,
 }: Readonly<{
-  title: string;
-  kind: 'required' | 'optional';
   fields: string[];
   screen: VerificationScreen;
+  edits: Readonly<Record<string, VerifyEdit>>;
   labels: FieldLabels | undefined;
+  onEdit: (field: string, edit: VerifyEdit | null) => void;
 }>) {
   return (
-    <section className="mb-5 last:mb-0">
-      <h3 className="mb-2 text-[11.5px] font-bold uppercase tracking-[.09em] text-ink-400">
-        {title}
-      </h3>
-      <ul className="flex flex-col gap-2">
-        {fields.map((field) => (
-          <FieldCard key={field} field={field} kind={kind} screen={screen} labels={labels} />
-        ))}
-      </ul>
-    </section>
+    <ul className="flex flex-col gap-2">
+      {fields.map((field) => (
+        <FieldRow
+          key={field}
+          field={field}
+          screen={screen}
+          edit={edits[field]}
+          labels={labels}
+          onEdit={(edit) => onEdit(field, edit)}
+        />
+      ))}
+    </ul>
   );
 }
 
-function FieldCard({
+/** Tag styles for each detail tag. */
+const TAG_STYLE = {
+  verified: 'bg-emerald-50 text-emerald-700',
+  will_verify: 'bg-white text-emerald-700 ring-1 ring-emerald-300',
+  will_remove: 'bg-white text-rose-700 ring-1 ring-rose-300',
+  check_again: 'bg-(--bd-primary-50) text-primary-600',
+  new: 'bg-(--bd-primary-50) text-primary-600',
+  not_checked: 'bg-ink-50 text-ink-500',
+  not_added: 'bg-ink-50 text-ink-500',
+  not_added_required: 'bg-rose-50 text-rose-600',
+} as const;
+
+/** Message key for each detail tag. */
+const TAG_KEYS: Record<keyof typeof TAG_STYLE, string> = {
+  verified: 'tag_verified',
+  will_verify: 'tag_will_verify',
+  will_remove: 'tag_will_remove',
+  check_again: 'tag_check_again',
+  new: 'tag_new',
+  not_checked: 'tag_not_checked',
+  not_added: 'not_added',
+  not_added_required: 'not_added',
+};
+
+/** Picks a detail's tag from its state and any pending change. */
+function tagOf(
+  state: VerificationScreen['fields'][string],
+  edit: VerifyEdit | undefined,
+  profileVerified: boolean,
+): keyof typeof TAG_STYLE {
+  if (edit) return edit === 'revoke' ? 'will_remove' : 'will_verify';
+  if (state.state === 'verified') return 'verified';
+  if (state.state === 'check_again') return 'check_again';
+  if (state.state === 'not_added') return state.required ? 'not_added_required' : 'not_added';
+  return profileVerified ? 'new' : 'not_checked';
+}
+
+const ACTION_BASE =
+  'grid h-11 w-11 place-items-center rounded-[10px] border transition sm:h-10 sm:w-10';
+
+function FieldRow({
   field,
-  kind,
   screen,
+  edit,
   labels,
+  onEdit,
 }: Readonly<{
   field: string;
-  kind: 'required' | 'optional';
   screen: VerificationScreen;
+  edit: VerifyEdit | undefined;
   labels: FieldLabels | undefined;
+  onEdit: (edit: VerifyEdit | null) => void;
 }>) {
   const t = useTranslations('dashboard.verify');
-  const raw = screen.values[field];
-  const empty = screen.missing_required.includes(field) || isEmptyValue(raw);
-  const changed = screen.changed_fields.includes(field);
-  const isNew = screen.fields_to_check_again.includes(field);
-  const missingRequired = empty && kind === 'required';
-  const ticked = screen.status === 'verified' && !empty && !changed && !isNew;
+  const state = screen.fields[field];
+  if (!state) return null;
+  const empty = state.state === 'not_added';
+  const tag = tagOf(state, edit, screen.status === 'verified');
 
   let card = 'border-(--bd-border) bg-white';
-  if (missingRequired) card = 'border-rose-200 bg-rose-50/60';
-  else if (changed) card = 'border-rose-200 bg-rose-50/40';
-  else if (isNew) card = 'border-(--bd-primary-100) bg-(--bd-primary-50)';
+  if (edit === 'revoke') card = 'border-rose-300 bg-rose-50/40';
+  else if (edit === 'verify') card = 'border-emerald-300 bg-emerald-50/40';
+  else if (empty && state.required) card = 'border-rose-200 bg-rose-50/40';
 
   let valueClass = 'font-semibold text-ink-900';
-  if (missingRequired) valueClass = 'font-semibold text-rose-600';
-  else if (empty) valueClass = 'text-ink-400';
+  if (empty) valueClass = state.required ? 'font-semibold text-rose-600' : 'text-ink-400';
 
   return (
     <li className={`flex items-center gap-3 rounded-[10px] border px-3.5 py-2.5 ${card}`}>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[.06em] text-ink-400">
           {fieldLabel(field, labels)}
-          {changed && (
-            <span className="rounded bg-rose-50 px-1.5 py-px text-[10.5px] normal-case tracking-normal text-rose-700">
-              {t('tag_changed')}
-            </span>
-          )}
-          {isNew && (
-            <span className="rounded bg-(--bd-primary-50) px-1.5 py-px text-[10.5px] normal-case tracking-normal text-primary-600">
-              {t('tag_new')}
-            </span>
-          )}
+          <span
+            className={`rounded px-1.5 py-px text-[10.5px] normal-case tracking-normal ${TAG_STYLE[tag]}`}
+          >
+            {t(TAG_KEYS[tag])}
+          </span>
         </div>
         <div className={`mt-0.5 break-words text-[14px] ${valueClass}`}>
-          {empty ? t('not_added') : formatFieldValue(raw)}
+          {empty ? t('not_added') : formatFieldValue(screen.values[field])}
         </div>
       </div>
-      {ticked && (
-        <Check
-          size={15}
-          strokeWidth={2.4}
+      <div className="flex shrink-0 items-center gap-1.5">
+        <FieldActions state={state.state} edit={edit} onEdit={onEdit} />
+      </div>
+    </li>
+  );
+}
+
+function FieldActions({
+  state,
+  edit,
+  onEdit,
+}: Readonly<{
+  state: VerificationScreen['fields'][string]['state'];
+  edit: VerifyEdit | undefined;
+  onEdit: (edit: VerifyEdit | null) => void;
+}>) {
+  const t = useTranslations('dashboard.verify');
+  const tick = <Check size={18} strokeWidth={2.4} aria-hidden="true" />;
+  const cross = <Ban size={16} aria-hidden="true" />;
+  if (edit === 'revoke') {
+    return (
+      <>
+        <span className={`${ACTION_BASE} border-(--bd-border) text-ink-200`} aria-hidden="true">
+          {tick}
+        </span>
+        <button
+          type="button"
+          onClick={() => onEdit(null)}
+          aria-label={t('action_undo_remove')}
+          title={t('action_undo_remove')}
+          className={`${ACTION_BASE} border-rose-500 bg-rose-500 text-white`}
+        >
+          {cross}
+        </button>
+      </>
+    );
+  }
+  if (edit === 'verify') {
+    return (
+      <button
+        type="button"
+        onClick={() => onEdit(null)}
+        aria-label={t('action_undo_verify')}
+        title={t('action_undo_verify')}
+        className={`${ACTION_BASE} border-emerald-500 bg-emerald-500 text-white`}
+      >
+        {tick}
+      </button>
+    );
+  }
+  if (state === 'verified') {
+    return (
+      <>
+        <span
           role="img"
           aria-label={t('status_verified')}
-          className="shrink-0 text-emerald-500"
-        />
-      )}
-    </li>
+          className={`${ACTION_BASE} border-emerald-200 bg-emerald-50 text-emerald-600`}
+        >
+          {tick}
+        </span>
+        <button
+          type="button"
+          onClick={() => onEdit('revoke')}
+          aria-label={t('action_remove')}
+          title={t('action_remove')}
+          className={`${ACTION_BASE} border-rose-200 bg-white text-rose-600 hover:bg-rose-50`}
+        >
+          {cross}
+        </button>
+      </>
+    );
+  }
+  if (state === 'not_added') {
+    return (
+      <button
+        type="button"
+        disabled
+        aria-label={t('action_not_added')}
+        title={t('action_not_added')}
+        className={`${ACTION_BASE} cursor-not-allowed border-(--bd-border) text-ink-300`}
+      >
+        {tick}
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onEdit('verify')}
+      aria-label={t('action_verify')}
+      title={t('action_verify')}
+      className={`${ACTION_BASE} border-(--bd-border) bg-white text-emerald-600 hover:border-emerald-400 hover:bg-emerald-50`}
+    >
+      {tick}
+    </button>
   );
 }

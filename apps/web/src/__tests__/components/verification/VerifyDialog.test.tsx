@@ -9,7 +9,7 @@ const { screenCall, verifyCall } = vi.hoisted(() => ({
 
 vi.mock('next-intl', () => ({
   useLocale: () => 'en',
-  useTranslations: () => (key: string, values?: Record<string, string>) =>
+  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${Object.values(values).join('|')}` : key,
 }));
 vi.mock('@/services/verification.service', () => ({
@@ -20,22 +20,59 @@ import { VerifyDialog } from '@/components/verification/VerifyDialog';
 import { HttpError } from '@/services/http';
 import type { VerificationScreen } from '@/services/verification.service';
 
-const pending: VerificationScreen = {
-  item_id: 'item-1',
-  values: { name: 'Asha', phone: '+919800000000', skills: ['welding', 'driving'] },
-  status: 'pending',
-  required: ['name', 'phone', 'email'],
-  optional: ['skills'],
-  missing_required: [],
-  changed_fields: [],
-  fields_to_check_again: [],
-  verified_by: null,
-  verified_by_name: null,
-  verified_at: null,
-  review_version: 'rv-1',
-};
+type FieldStates = VerificationScreen['fields'];
 
-function open(onClose = vi.fn(), fieldLabels?: Record<string, string>) {
+function screenOf(fields: FieldStates, over: Partial<VerificationScreen> = {}): VerificationScreen {
+  const required = Object.keys(fields).filter((f) => fields[f]?.required);
+  return {
+    item_id: 'item-1',
+    values: { name: 'Asha', phone: '+919800000000', dob: '2000-01-01', skills: ['welding'] },
+    status: 'pending',
+    required,
+    optional: Object.keys(fields).filter((f) => !fields[f]?.required),
+    missing_required: [],
+    changed_fields: [],
+    fields_to_check_again: [],
+    verified_by: null,
+    verified_by_name: null,
+    verified_at: null,
+    review_version: 'rv-1',
+    fields,
+    needs_review: true,
+    required_verified: required.filter((f) => fields[f]?.state === 'verified').length,
+    required_total: required.length,
+    signed_at: null,
+    ...over,
+  };
+}
+
+const notChecked = (required = true) => ({ state: 'not_checked' as const, required });
+const verified = (required = true) => ({ state: 'verified' as const, required });
+
+const pending = screenOf({
+  name: verified(),
+  phone: notChecked(),
+  dob: notChecked(),
+  skills: notChecked(false),
+});
+
+const allVerified = screenOf(
+  { name: verified(), phone: verified(), dob: verified(), skills: verified(false) },
+  { status: 'verified', verified_by_name: 'Sahayak Trust', signed_at: '2026-12-01T10:00:00Z' },
+);
+
+const saved = (over: Record<string, unknown> = {}) => ({
+  status: 'pending',
+  verified_at: '2026-12-09T10:00:00Z',
+  signed: false,
+  signed_at: null,
+  verified_fields: ['name', 'phone'],
+  ...over,
+});
+
+function open(fieldLabels?: Record<string, string>) {
+  const onClose = vi.fn();
+  const onSaved = vi.fn();
   renderWithProviders(
     <>
       <button type="button">Opener</button>
@@ -48,11 +85,14 @@ function open(onClose = vi.fn(), fieldLabels?: Record<string, string>) {
         rowStatus="pending"
         fieldLabels={fieldLabels}
         onClose={onClose}
+        onSaved={onSaved}
       />
     </>,
   );
-  return onClose;
+  return { onClose, onSaved };
 }
+
+const save = () => screen.getByRole('button', { name: /^(save_|verify$)/ });
 
 beforeEach(() => {
   screenCall.mockReset();
@@ -60,131 +100,217 @@ beforeEach(() => {
 });
 
 describe('<VerifyDialog />', () => {
-  it('renders nothing without a profile', () => {
-    renderWithProviders(
-      <VerifyDialog
-        itemId={null}
-        name=""
-        initials=""
-        typeLabel=""
-        lifecycle={undefined}
-        rowStatus={undefined}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screenCall).not.toHaveBeenCalled();
-  });
-
-  it('shows the fields and verifies what was shown', async () => {
-    screenCall.mockResolvedValue(pending);
-    verifyCall.mockResolvedValue({ status: 'verified', verified_at: '2026-12-09T10:00:00Z' });
-    const onClose = open();
-    expect(screen.getByText('loading')).toBeInTheDocument();
-    expect(await screen.findByText('welding, driving')).toBeInTheDocument();
-    expect(screen.getByText('status_pending')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'verify' }));
-    expect(await screen.findByText('success')).toBeInTheDocument();
-    expect(verifyCall).toHaveBeenCalledWith('item-1', 'rv-1');
-    expect(screen.queryByRole('button', { name: 'verify' })).toBeNull();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(onClose).toHaveBeenCalledWith(true);
-  });
-
-  it('shows the header, the check hint and Cancel for a pending profile', async () => {
+  it('shows the header, each detail tag and the progress of a Pending profile', async () => {
     screenCall.mockResolvedValue(pending);
     open();
     const dialog = screen.getByRole('dialog', { name: 'Asha' });
     expect(dialog).toHaveTextContent('AS');
     expect(dialog).toHaveTextContent('item-1');
     expect(dialog).toHaveTextContent('Seeker');
-    expect(dialog).toHaveTextContent('live');
-    expect(await screen.findByText('check_hint')).toBeInTheDocument();
+    expect(screen.getByText('loading')).toBeInTheDocument();
+    expect(await screen.findByText('progress:1|3')).toBeInTheDocument();
     expect(screen.getByText('required')).toBeInTheDocument();
     expect(screen.getByText('optional')).toBeInTheDocument();
+    expect(screen.getByText('tag_verified')).toBeInTheDocument();
+    expect(screen.getAllByText('tag_not_checked')).toHaveLength(3);
+    expect(screen.getByText('hint_start')).toBeInTheDocument();
+    expect(save()).toBeDisabled();
     expect(screen.getByRole('button', { name: 'cancel' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('status_verified')).toBeNull();
   });
 
-  it('marks missing, changed and new fields and blocks Verify while one is missing', async () => {
-    screenCall.mockResolvedValue({
-      ...pending,
-      missing_required: ['email'],
-      changed_fields: ['phone'],
-      fields_to_check_again: ['skills'],
+  it('saves a part-way tick, keeps the profile Pending and says how many are left', async () => {
+    screenCall.mockResolvedValue(pending);
+    verifyCall.mockResolvedValue(saved());
+    const { onSaved } = open({ phone: 'Mobile Number', dob: 'Date of Birth' });
+    await screen.findByText('progress:1|3');
+    fireEvent.click(screen.getAllByRole('button', { name: 'action_verify' })[0]!);
+    expect(screen.getByText('tag_will_verify')).toBeInTheDocument();
+    expect(screen.getByText(/result_stays_pending:Date of Birth\|1/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'save_verify:1' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('toast_stays_pending:2|3'));
+    expect(verifyCall).toHaveBeenCalledWith('item-1', {
+      verify: ['phone'],
+      revoke: [],
+      reviewVersion: 'rv-1',
+      idempotencyKey: expect.any(String),
     });
+  });
+
+  it('undoes a tick before saving', async () => {
+    screenCall.mockResolvedValue(pending);
     open();
-    expect(await screen.findByText('cannot_verify_missing:Email')).toBeInTheDocument();
-    expect(screen.getByText('row_changed:Phone')).toBeInTheDocument();
-    expect(screen.getByText('row_new_detail:Skills')).toBeInTheDocument();
-    expect(screen.getByText('not_added')).toBeInTheDocument();
-    expect(screen.getByText('tag_changed')).toBeInTheDocument();
-    expect(screen.getByText('tag_new')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'verify' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'cancel' })).toBeNull();
+    await screen.findByText('progress:1|3');
+    fireEvent.click(screen.getAllByRole('button', { name: 'action_verify' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'action_undo_verify' }));
+    expect(screen.queryByText('tag_will_verify')).toBeNull();
+    expect(save()).toBeDisabled();
   });
 
-  it('names fields by their schema title, and by their key when a field has none', async () => {
-    screenCall.mockResolvedValue({
-      ...pending,
-      missing_required: ['email'],
-      changed_fields: ['phone'],
-      fields_to_check_again: ['skills'],
-    });
-    open(vi.fn(), { name: 'Full Name', phone: 'Mobile Number', skills: 'Key Skills' });
-    expect(await screen.findByText('cannot_verify_missing:Email')).toBeInTheDocument();
-    expect(screen.getByText('Full Name')).toBeInTheDocument();
-    expect(screen.getByText('Mobile Number')).toBeInTheDocument();
-    expect(screen.getByText('Key Skills')).toBeInTheDocument();
-    expect(screen.getByText('row_changed:Mobile Number')).toBeInTheDocument();
-    expect(screen.getByText('row_new_detail:Key Skills')).toBeInTheDocument();
+  it('ticks all filled details and verifies the profile', async () => {
+    screenCall.mockResolvedValue(pending);
+    verifyCall.mockResolvedValue(
+      saved({
+        status: 'verified',
+        signed: true,
+        verified_fields: ['dob', 'name', 'phone', 'skills'],
+      }),
+    );
+    const { onSaved } = open();
+    await screen.findByText('progress:1|3');
+    fireEvent.click(screen.getByRole('button', { name: 'tick_all' }));
+    expect(screen.queryByRole('button', { name: 'tick_all' })).toBeNull();
+    expect(screen.getByText('result_becomes_verified')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'save_verify:3' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('toast_now_verified:Asha'));
+    expect(verifyCall.mock.calls[0]?.[1]).toMatchObject({ verify: ['dob', 'phone', 'skills'] });
   });
 
-  it('shows who verified and allows a new detail to be checked', async () => {
-    screenCall.mockResolvedValue({
-      ...pending,
-      status: 'verified',
-      verified_by_name: 'Sahayak Trust',
-      verified_at: '2026-12-01T10:00:00Z',
-      fields_to_check_again: ['skills'],
-    });
+  it('can verify a Pending profile whose required details are all ticked, with no change', async () => {
+    screenCall.mockResolvedValue(
+      screenOf({ name: verified(), phone: verified(), skills: notChecked(false) }),
+    );
     open();
-    expect(await screen.findByText(/^verified_by:Sahayak Trust\|/)).toBeInTheDocument();
+    expect(await screen.findByText('result_becomes_verified')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'verify' })).toBeEnabled();
-    expect(screen.getAllByLabelText('status_verified')).toHaveLength(2);
   });
 
-  it('says nothing is new on a verified profile and offers only Close', async () => {
-    screenCall.mockResolvedValue({ ...pending, status: 'verified', verified_at: null });
+  it('says every detail is verified and leaves nothing to save', async () => {
+    screenCall.mockResolvedValue(allVerified);
     open();
-    expect(
-      await screen.findByText('nothing_new:verified_by:your_organisation|'),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'verify' })).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'close' })).toHaveLength(2);
-  });
-
-  it('blocks Verify when the profile cannot be signed', async () => {
-    screenCall.mockResolvedValue({ ...pending, review_version: null });
-    open();
-    await screen.findByText('welding, driving');
+    expect(await screen.findByText('hint_all_verified')).toBeInTheDocument();
+    expect(screen.getByText(/^verified_by:Sahayak Trust\|/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'verify' })).toBeDisabled();
+    expect(screen.getAllByLabelText('status_verified')).toHaveLength(4);
   });
+
+  it('removes an optional tick and keeps the profile Verified', async () => {
+    screenCall.mockResolvedValue(allVerified);
+    verifyCall.mockResolvedValue(
+      saved({ status: 'verified', signed: true, verified_fields: ['dob', 'name', 'phone'] }),
+    );
+    const { onSaved } = open();
+    await screen.findByText('hint_all_verified');
+    fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[3]!);
+    expect(screen.getByText('tag_will_remove')).toBeInTheDocument();
+    expect(screen.getByText('result_stays_verified')).toBeInTheDocument();
+    expect(screen.getByText('result_removed_not_checked:1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'save_remove:1' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('toast_stays_verified'));
+    expect(verifyCall.mock.calls[0]?.[1]).toMatchObject({ verify: [], revoke: ['skills'] });
+  });
+
+  it('removes a required tick, which sends the profile back to Pending', async () => {
+    screenCall.mockResolvedValue(allVerified);
+    verifyCall.mockResolvedValue(saved({ verified_fields: ['dob', 'phone', 'skills'] }));
+    const { onSaved } = open();
+    await screen.findByText('hint_all_verified');
+    fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[0]!);
+    expect(screen.getByText('result_back_to_pending')).toBeInTheDocument();
+    expect(screen.getByText('result_others_keep')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'action_undo_remove' }));
+    expect(screen.getByText('hint_all_verified')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'save_remove:1' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('toast_back_to_pending:Asha'));
+  });
+
+  it('names both counts when a save ticks and removes', async () => {
+    screenCall.mockResolvedValue(
+      screenOf(
+        { name: verified(), phone: verified(), skills: notChecked(false), dob: verified(false) },
+        { status: 'verified' },
+      ),
+    );
+    open();
+    await screen.findByText('tag_new');
+    fireEvent.click(screen.getByRole('button', { name: 'action_verify' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[2]!);
+    expect(screen.getByRole('button', { name: 'save_verify_remove:1|1' })).toBeEnabled();
+  });
+
+  it('tags a changed detail and a missing one, and blocks a tick on the missing one', async () => {
+    screenCall.mockResolvedValue(
+      screenOf({
+        name: { state: 'check_again', required: true },
+        email: { state: 'not_added', required: true },
+        skills: { state: 'not_added', required: false },
+      }),
+    );
+    open({ email: 'Email Address' });
+    expect(await screen.findByText('tag_check_again')).toBeInTheDocument();
+    expect(screen.getAllByText('not_added').length).toBeGreaterThanOrEqual(2);
+    for (const b of screen.getAllByRole('button', { name: 'action_not_added' })) {
+      expect(b).toBeDisabled();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'action_verify' }));
+    expect(screen.getByText(/result_waits_for_participant:Email Address/)).toBeInTheDocument();
+    expect(screen.queryByText(/result_stays_pending/)).toBeNull();
+  });
+
+  it('names the details left to tick apart from those the participant has to add', async () => {
+    screenCall.mockResolvedValue(
+      screenOf({
+        name: notChecked(),
+        phone: notChecked(),
+        email: { state: 'not_added', required: true },
+      }),
+    );
+    open({ email: 'Email Address' });
+    await screen.findByText('progress:0|3');
+    fireEvent.click(screen.getAllByRole('button', { name: 'action_verify' })[0]!);
+    expect(screen.getByText(/result_stays_pending:Phone\|1/)).toBeInTheDocument();
+    expect(screen.getByText('result_participant_adds:Email Address')).toBeInTheDocument();
+  });
+
+  it('sends the same retry key when the same save is retried, and a new one for a new save', async () => {
+    screenCall.mockResolvedValue(pending);
+    verifyCall.mockRejectedValueOnce(new HttpError(503, 'VERIFICATION_UNAVAILABLE'));
+    verifyCall.mockRejectedValueOnce(new HttpError(503, 'VERIFICATION_UNAVAILABLE'));
+    verifyCall.mockResolvedValue(saved());
+    open();
+    await screen.findByText('progress:1|3');
+    fireEvent.click(screen.getAllByRole('button', { name: 'action_verify' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'save_verify:1' }));
+    expect(await screen.findByText('error_unavailable')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'save_verify:1' }));
+    await waitFor(() => expect(verifyCall).toHaveBeenCalledTimes(2));
+    await screen.findByText('error_unavailable');
+    fireEvent.click(screen.getAllByRole('button', { name: 'action_verify' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'save_verify:2' }));
+    await waitFor(() => expect(verifyCall).toHaveBeenCalledTimes(3));
+    const keys = verifyCall.mock.calls.map((c) => c[1].idempotencyKey);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it.each(['DETAILS_CHANGED', 'PRECONDITION_FAILED', 'MISSING_VALUE'])(
+    'reloads the profile and clears the ticks on %s',
+    async (code) => {
+      screenCall.mockResolvedValue(pending);
+      verifyCall.mockRejectedValue(new HttpError(409, code));
+      open();
+      await screen.findByText('progress:1|3');
+      fireEvent.click(screen.getAllByRole('button', { name: 'action_verify' })[0]!);
+      fireEvent.click(screen.getByRole('button', { name: 'save_verify:1' }));
+      expect(await screen.findByText('error_details_changed')).toBeInTheDocument();
+      await waitFor(() => expect(screenCall).toHaveBeenCalledTimes(2));
+      expect(screen.queryByText('tag_will_verify')).toBeNull();
+      expect(screen.getByText('hint_start')).toBeInTheDocument();
+    },
+  );
 
   it.each([
-    ['DETAILS_CHANGED', 'error_details_changed'],
-    ['PRECONDITION_FAILED', 'error_details_changed'],
     ['ISSUER_NOT_REGISTERED', 'error_issuer_not_registered'],
-    ['MISSING_REQUIRED', 'error_missing_required'],
-    ['NOTHING_TO_CHECK', 'error_nothing_to_check'],
     ['NOT_VERIFIABLE', 'error_not_verifiable'],
+    ['REQUEST_IN_PROGRESS', 'error_in_progress'],
     ['VERIFICATION_UNAVAILABLE', 'error_unavailable'],
   ])('explains a %s refusal', async (code, text) => {
     screenCall.mockResolvedValue(pending);
     verifyCall.mockRejectedValue(new HttpError(409, code));
     open();
-    await screen.findByText('welding, driving');
-    fireEvent.click(screen.getByRole('button', { name: 'verify' }));
+    await screen.findByText('progress:1|3');
+    fireEvent.click(screen.getByRole('button', { name: 'tick_all' }));
+    fireEvent.click(save());
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
@@ -192,32 +318,41 @@ describe('<VerifyDialog />', () => {
     screenCall.mockResolvedValue(pending);
     verifyCall.mockRejectedValue(new Error('offline'));
     open();
-    await screen.findByText('welding, driving');
-    fireEvent.click(screen.getByRole('button', { name: 'verify' }));
+    await screen.findByText('progress:1|3');
+    fireEvent.click(screen.getByRole('button', { name: 'tick_all' }));
+    fireEvent.click(save());
     expect(await screen.findByText('error_unavailable')).toBeInTheDocument();
   });
 
-  it('says when the profile cannot be loaded', async () => {
+  it('says when the profile cannot be loaded, and offers only Close', async () => {
     screenCall.mockRejectedValue(new HttpError(503));
     open();
     expect(await screen.findByText('load_failed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(save_|verify$)/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'close' })).toHaveLength(2);
+  });
+
+  it('blocks the save when the profile cannot be signed', async () => {
+    screenCall.mockResolvedValue({ ...pending, review_version: null });
+    open();
+    await screen.findByText('progress:1|3');
+    fireEvent.click(screen.getByRole('button', { name: 'tick_all' }));
+    fireEvent.click(save());
+    expect(verifyCall).not.toHaveBeenCalled();
   });
 
   it('closes on Escape and on the close button, and keeps Tab inside', async () => {
-    screenCall.mockResolvedValue(pending);
-    const onClose = open();
-    const close = screen.getByRole('button', { name: 'close' });
+    screenCall.mockResolvedValue(allVerified);
+    const { onClose } = open();
+    const close = screen.getAllByRole('button', { name: 'close' })[0]!;
     expect(close).toHaveFocus();
-    const verify = await screen.findByRole('button', { name: 'verify' });
-    await waitFor(() => expect(verify).toBeEnabled());
+    await screen.findByText('hint_all_verified');
     fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
-    expect(verify).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'cancel' })).toHaveFocus();
     fireEvent.keyDown(document, { key: 'Tab' });
     expect(close).toHaveFocus();
-    fireEvent.keyDown(document, { key: 'Enter' });
     fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.click(close);
     expect(onClose).toHaveBeenCalledTimes(2);
-    expect(onClose).toHaveBeenLastCalledWith(false);
   });
 });

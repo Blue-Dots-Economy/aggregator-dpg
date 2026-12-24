@@ -56,6 +56,12 @@ import { VerifyButton } from '@/components/verification/VerifyButton';
 import { VerifyDialog } from '@/components/verification/VerifyDialog';
 import { VerificationStatus } from '@/components/verification/VerificationStatus';
 import { VerificationTabs } from '@/components/verification/VerificationTabs';
+import { SuccessToast } from '@/components/ui/SuccessToast';
+import {
+  JoiningFilter,
+  NO_JOINING_FILTER,
+  type JoiningFilterValue,
+} from '@/components/dashboard/JoiningFilter';
 import {
   parseRowVerification,
   parseVerificationCounts,
@@ -390,6 +396,9 @@ const POPOVER_GUTTER = 8;
 
 /** How far (px) a cell may move before a scroll event closes the popover. */
 const POPOVER_SCROLL_TOLERANCE = 2;
+
+/** No required details, for a domain with verification off; one array so rows do not re-render. */
+const NO_REQUIRED_FIELDS: readonly string[] = [];
 
 /**
  * Open and position state for the portal popovers on table cells (FunnelCell, ProgressTiny).
@@ -819,6 +828,9 @@ interface ParticipantTableProps<R extends ParticipantBase> {
   verificationCounts?: VerificationCounts | null | undefined;
   verificationTab?: VerificationTab | undefined;
   onVerificationTabChange?: ((next: VerificationTab) => void) | undefined;
+  /** Joining filters; omit `onJoiningChange` to hide them. */
+  joining?: JoiningFilterValue | undefined;
+  onJoiningChange?: ((next: JoiningFilterValue) => void) | undefined;
 }
 
 function ParticipantTable<R extends ParticipantBase>({
@@ -840,14 +852,18 @@ function ParticipantTable<R extends ParticipantBase>({
   verificationCounts = null,
   verificationTab = 'all',
   onVerificationTabChange,
+  joining = NO_JOINING_FILTER,
+  onJoiningChange,
 }: ParticipantTableProps<R>) {
   const t = useTranslations('dashboard');
   const verificationOn = verificationCounts !== null;
   const [verifyRow, setVerifyRow] = useState<ParticipantBase | null>(null);
+  const [verifyToast, setVerifyToast] = useState<string | null>(null);
   const { data: tableCfg = DEFAULT_AGGREGATOR_CONFIG } = useAggregatorConfig();
   // Heading entity label from the network config's singular `label`.
   const domainCfg = tableCfg.domains?.find((d) => d.id === domain);
   const fieldLabels = domainCfg?.verification?.field_labels;
+  const requiredFields = domainCfg?.verification?.required_fields ?? NO_REQUIRED_FIELDS;
   const headingEntity =
     domainCfg?.label ?? (kind === 'provider' ? t('table.provider') : t('table.participant'));
   /** Localised fallback for bucket keys when config-sourced labels are absent. */
@@ -1027,6 +1043,7 @@ function ParticipantTable<R extends ParticipantBase>({
               ]}
             />
           ) : null}
+          {onJoiningChange ? <JoiningFilter value={joining} onChange={onJoiningChange} /> : null}
           <div ref={filterRef} className="relative ml-auto sm:ml-0">
             <Button
               kind={filterActive ? 'primary' : 'ghost'}
@@ -1231,7 +1248,8 @@ function ParticipantTable<R extends ParticipantBase>({
                           <div className="mt-1 sm:hidden">
                             <VerificationStatus
                               verification={r.verification}
-                              fieldLabels={fieldLabels}
+                              lifecycle={r.lifecycle_status}
+                              requiredFields={requiredFields}
                             />
                           </div>
                         )}
@@ -1287,7 +1305,8 @@ function ParticipantTable<R extends ParticipantBase>({
                       {r.verification && (
                         <VerificationStatus
                           verification={r.verification}
-                          fieldLabels={fieldLabels}
+                          lifecycle={r.lifecycle_status}
+                          requiredFields={requiredFields}
                         />
                       )}
                     </td>
@@ -1319,11 +1338,16 @@ function ParticipantTable<R extends ParticipantBase>({
           lifecycle={verifyRow.lifecycle_status}
           rowStatus={verifyRow.verification?.status}
           fieldLabels={fieldLabels}
-          onClose={(verified) => {
+          onClose={() => setVerifyRow(null)}
+          onSaved={(message) => {
             setVerifyRow(null);
-            if (verified) clearSelection();
+            clearSelection();
+            setVerifyToast(message);
           }}
         />
+      )}
+      {verifyToast && (
+        <SuccessToast key={verifyToast} message={verifyToast} onDone={() => setVerifyToast(null)} />
       )}
     </div>
   );
@@ -1517,6 +1541,31 @@ function useVerificationTab(
   return [tab, change];
 }
 
+/**
+ * Holds the joining filters; a change returns the list to page one.
+ *
+ * @param setPage - The tab's page setter.
+ */
+function useJoiningFilter(
+  setPage: (page: number) => void,
+): [JoiningFilterValue, (next: JoiningFilterValue) => void] {
+  const [value, setValue] = useState<JoiningFilterValue>(NO_JOINING_FILTER);
+  const change = (next: JoiningFilterValue) => {
+    setPage(1);
+    setValue(next);
+  };
+  return [value, change];
+}
+
+/** The dashboard query parts of the joining filters. */
+function joiningQuery(value: JoiningFilterValue) {
+  return {
+    ...(value.from ? { joinedOnFrom: value.from } : {}),
+    ...(value.to ? { joinedOnTo: value.to } : {}),
+    ...(value.via ? { onboardedVia: [value.via] } : {}),
+  };
+}
+
 /** Props for the participant-profile tab (any `profile_*` domain). */
 interface DomainTabProps {
   /** The active domain the coordinator is working with. */
@@ -1536,6 +1585,7 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [lifecycleFilter, setLifecycleFilter] = useLifecycleUrlFilter();
   const [verificationTab, handleVerificationTabChange] = useVerificationTab(setPage);
+  const [joining, setJoining] = useJoiningFilter(setPage);
   const handleStatusFilterChange = (next: StatusFilter) => {
     setPage(1);
     setStatusFilter(next);
@@ -1560,6 +1610,7 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
             ? { lifecycle: lifecycleFilter }
             : {}),
           ...(verificationTab !== 'all' ? { verification: verificationTab } : {}),
+          ...joiningQuery(joining),
         }
       : undefined,
   );
@@ -1614,6 +1665,7 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
         ? { lifecycle: lifecycleFilter }
         : {}),
       ...(verificationTab !== 'all' ? { verification: verificationTab } : {}),
+      ...joiningQuery(joining),
     });
     const all = (res.by_domain[seekerDomainId]?.items ?? []).map((p, i) =>
       toSeekerRow(p, locale, i),
@@ -1761,6 +1813,8 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
           onSelectAllMatching={fetchAllSeekers}
           verificationCounts={verificationCounts}
           verificationTab={verificationTab}
+          joining={joining}
+          onJoiningChange={setJoining}
           onVerificationTabChange={handleVerificationTabChange}
         />
       )}
@@ -1905,6 +1959,7 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [lifecycleFilter, setLifecycleFilter] = useLifecycleUrlFilter();
   const [verificationTab, handleVerificationTabChange] = useVerificationTab(setPage);
+  const [joining, setJoining] = useJoiningFilter(setPage);
   const handleStatusFilterChange = (next: StatusFilter) => {
     setPage(1);
     setStatusFilter(next);
@@ -1929,6 +1984,7 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
             ? { lifecycle: lifecycleFilter }
             : {}),
           ...(verificationTab !== 'all' ? { verification: verificationTab } : {}),
+          ...joiningQuery(joining),
         }
       : undefined,
   );
@@ -1970,6 +2026,7 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
         ? { lifecycle: lifecycleFilter }
         : {}),
       ...(verificationTab !== 'all' ? { verification: verificationTab } : {}),
+      ...joiningQuery(joining),
     });
     const all = (res.by_domain[providerDomainId]?.items ?? []).map((p, i) =>
       toProviderRow(p, locale, i),
@@ -2125,6 +2182,8 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
           onSelectAllMatching={fetchAllProviders}
           verificationCounts={verificationCounts}
           verificationTab={verificationTab}
+          joining={joining}
+          onJoiningChange={setJoining}
           onVerificationTabChange={handleVerificationTabChange}
         />
       )}
