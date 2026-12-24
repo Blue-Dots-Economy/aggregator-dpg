@@ -387,6 +387,9 @@ importers:
       '@aggregator-dpg/network-config':
         specifier: workspace:*
         version: link:../../packages/network-config
+      '@aggregator-dpg/notification-client':
+        specifier: workspace:*
+        version: link:../../packages/notification-client
       '@aggregator-dpg/object-storage':
         specifier: workspace:*
         version: link:../../packages/object-storage

@@ -33,6 +33,7 @@ import { getRedis, closeRedis } from './services/redis.js';
 import { closeQueues } from './services/bulk-queue.js';
 import { parseWorkerRoles, missingRoles } from './worker-roles.js';
 import { assertCredentialServiceConfig } from './services/credential-service.js';
+import { assertEmailTransportConfig } from './services/notify.js';
 import { startHealthServer } from './health.js';
 import { errorType, toError } from '@aggregator-dpg/shared-primitives/errors';
 
@@ -45,6 +46,7 @@ async function main(): Promise<void> {
   if (roles.has('row')) {
     await assertCredentialServiceConfig();
   }
+  assertEmailTransportConfig(config, roles);
 
   const workers: Array<readonly [string, Worker]> = [];
   const queues: Queue[] = [];

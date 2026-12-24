@@ -6,7 +6,8 @@
  * item statuses.
  *
  * The export channel lives here (decrypt, CSV, private storage, email a signed
- * link). Voice and email live in `./voice.ts` and `./email.ts`.
+ * link). Voice and email live in `./voice.ts` and `./email.ts`. Emails go
+ * through the aggregator mailer or notification-service, as `EMAIL_TRANSPORT` picks.
  *
  * Transient failures re-throw so BullMQ retries; the job stays `processing`
  * until the last attempt, which marks it `failed`.
@@ -22,6 +23,11 @@ import type {
   SignalStackDecryptedProfileRow,
 } from '@aggregator-dpg/signalstack-writer/interface';
 import type { SendInput, SendOk, MailerResult } from '@aggregator-dpg/mailer/interface';
+import {
+  notifyLogFields,
+  sendNotification,
+  type NotificationClientBase,
+} from '@aggregator-dpg/notification-client';
 import { buildContactExportCsv, buildDecryptedProfilesCsv } from '@aggregator-dpg/profile-csv';
 import { buildKey, type DownloadUrl } from '@aggregator-dpg/object-storage';
 import { TERMINAL_JOB_STATUSES, toAuditCounts } from '../campaign-job-client.js';
@@ -75,15 +81,27 @@ export interface CampaignJobClient {
   countItems(jobId: string): Promise<JobStatusCounts>;
 }
 
+/** The notification-service client and the time limit of one send, retries included. */
+export interface NotifyChannel {
+  client: NotificationClientBase;
+  budgetMs: number;
+}
+
+/** How a channel sends email: the aggregator mailer, or notification-service. */
+export type EmailSender =
+  { sendMail: (input: SendInput) => Promise<MailerResult<SendOk>> } | { notify: NotifyChannel };
+
+/** The fields a send may log, from `notifyLogFields`. */
+export type NotifyLogFields = ReturnType<typeof notifyLogFields>;
+
 /** Export collaborators (decrypt, storage, mail). */
-export interface ExportCollaborators {
+export type ExportCollaborators = EmailSender & {
   fetchDecryptedProfiles: (
     q: SignalStackFetchDecryptedProfilesQuery,
   ) => Promise<Result<SignalStackDecryptedProfiles, BaseError>>;
   putObject: (key: string, body: Buffer, contentType: string) => Promise<void>;
   signDownloadUrl: (key: string) => Promise<DownloadUrl>;
-  sendMail: (input: SendInput) => Promise<MailerResult<SendOk>>;
-}
+};
 
 export interface CampaignJobConfig {
   /** Items per decrypt chunk. */
@@ -106,7 +124,7 @@ export interface CampaignJobDeps {
   export: ExportCollaborators;
   /** Voice-channel collaborators (decrypt + provider). Required only when `job.channel === 'voice'`. */
   voice?: VoiceCollaborators;
-  /** Email-channel collaborators (decrypt + mailer). Required only when `job.channel === 'email'`. */
+  /** Email-channel collaborators (decrypt + sender). Required only when `job.channel === 'email'`. */
   email?: EmailCollaborators;
   config: CampaignJobConfig;
   log: CampaignLogger;
@@ -431,14 +449,6 @@ async function runExportForJob(job: ProcessingJob, deps: CampaignJobDeps): Promi
     );
   }
 
-  const email = renderExportEmail({
-    orgId: job.signalstackOrgId,
-    purpose: purposeOf(job) ?? '—',
-    exported: resolvedRows.length,
-    skipped: job.items.length - resolvedRows.length,
-    url: signed.url,
-    expiresAt: signed.expiresAt,
-  });
   // Do not send a second link on retry.
   if (job.notifiedAt) {
     deps.log.info({
@@ -450,22 +460,86 @@ async function runExportForJob(job: ProcessingJob, deps: CampaignJobDeps): Promi
     return;
   }
 
-  const sent = await deps.export.sendMail({
-    to: recipient,
-    subject: email.subject,
-    html: email.html,
-    text: email.text,
+  const notified = await sendExportEmail(job, deps, base, recipient, {
+    orgId: job.signalstackOrgId,
+    purpose: purposeOf(job) ?? '—',
+    exported: resolvedRows.length,
+    skipped: job.items.length - resolvedRows.length,
+    url: signed.url,
+    expiresAt: signed.expiresAt,
   });
-  if (!sent.ok) {
-    // Throw so BullMQ retries the job; decrypt and upload run again against the
-    // same storage key.
-    throw new Error(`campaign export email failed: ${sent.error.code}: ${sent.error.message}`);
-  }
 
   // Stamp before returning so a retry after this point cannot re-send.
   await deps.client.setNotifiedAt(job.id);
 
-  deps.log.info({ ...base, status: 'success', exported: resolvedRows.length, storage_key: key });
+  deps.log.info({
+    ...base,
+    status: 'success',
+    exported: resolvedRows.length,
+    storage_key: key,
+    ...notified,
+  });
+}
+
+const EXPORT_EVENT_TYPE = 'aggregator.export.ready';
+
+/**
+ * Emails the export link through the job's sender.
+ *
+ * A failed send throws so BullMQ retries the job; decrypt and upload run again
+ * against the same storage key. notification-service gets the same key on every
+ * retry, so it replays an email it already accepted instead of sending it again.
+ *
+ * @returns The notification-service fields to log, or nothing with the mailer.
+ * @throws {Error} When the email was not accepted.
+ */
+async function sendExportEmail(
+  job: ProcessingJob,
+  deps: CampaignJobDeps,
+  base: Record<string, unknown>,
+  to: string,
+  input: ExportEmailInput,
+): Promise<NotifyLogFields | undefined> {
+  const sender = deps.export;
+  if ('sendMail' in sender) {
+    const email = renderExportEmail(input);
+    const sent = await sender.sendMail({
+      to,
+      subject: email.subject,
+      html: email.html,
+      text: email.text,
+    });
+    if (!sent.ok) {
+      throw new Error(`campaign export email failed: ${sent.error.code}: ${sent.error.message}`);
+    }
+    return undefined;
+  }
+
+  const start = Date.now();
+  const outcome = await sendNotification(
+    {
+      event_type: EXPORT_EVENT_TYPE,
+      to: { email: to },
+      variables: {
+        orgId: input.orgId,
+        purpose: input.purpose,
+        exported: String(input.exported),
+        skipped: String(input.skipped),
+        downloadUrl: input.url,
+        expiresAt: formatExpiry(input.expiresAt),
+      },
+      priority: 'normal',
+      idempotency_key: `aggregator:export:${job.id}`,
+      ...(job.requestId ? { correlation_id: job.requestId } : {}),
+    },
+    { client: sender.notify.client, budgetMs: sender.notify.budgetMs },
+  );
+  const fields = notifyLogFields(EXPORT_EVENT_TYPE, outcome);
+  if (outcome.result !== 'accepted') {
+    deps.log.warn({ ...base, status: 'failure', latency_ms: Date.now() - start, ...fields });
+    throw new Error(`campaign export email failed: ns_${outcome.code}`);
+  }
+  return fields;
 }
 
 /** Reads the `purpose` metadata pair off a job, if present. */
