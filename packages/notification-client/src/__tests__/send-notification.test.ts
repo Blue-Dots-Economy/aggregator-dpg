@@ -251,7 +251,7 @@ describe('notifyLogFields', () => {
     ).toEqual({
       event_type: 'aggregator.invite.org',
       notify_result: 'accepted',
-      status: 202,
+      http_status: 202,
       notification_event_id: 'evt-1',
     });
   });
@@ -267,7 +267,7 @@ describe('notifyLogFields', () => {
     ).toEqual({
       event_type: 'aggregator.invite.org',
       notify_result: 'refused',
-      status: 422,
+      http_status: 422,
       error: 'template_missing',
       kind: 'configuration',
     });

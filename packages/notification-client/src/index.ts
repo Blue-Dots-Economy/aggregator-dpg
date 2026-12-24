@@ -8,6 +8,7 @@ export {
 } from './client.js';
 export {
   DEFAULT_SEND_BUDGET_MS,
+  NotifyAddressSchema,
   notifyLogFields,
   sendNotification,
   type NotifyOutcome,
