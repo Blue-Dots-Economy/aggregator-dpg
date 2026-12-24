@@ -490,6 +490,31 @@ describe('POST /public/v1/aggregators/:orgSlug/registrations/:slug — lifecycle
     expect(error.detail).toBe('phone must be a mobile number');
   });
 
+  it('400s IDENTITY_MISMATCH when the email and phone belong to two different people', async () => {
+    signalstack.onboard = async () =>
+      err(
+        new UpstreamError(
+          'signalstack onboard returned 409: The email and phone number belong to two different users',
+          {
+            code: 'SIGNALSTACK_CONFLICT',
+            details: {
+              status: 409,
+              upstreamCode: 'IDENTITY_MISMATCH',
+              signalsMessage: 'The email and phone number belong to two different users',
+            },
+          },
+        ),
+      );
+    const r = await app.inject({
+      method: 'POST',
+      url: `/public/v1/aggregators/${ORG_SLUG}/registrations/${LINK_SLUG}`,
+      payload: { ...basePayload, phone: '+919876543210', email: 'mismatch@example.com' },
+    });
+    expect(r.statusCode).toBe(400);
+    const error = (r.json() as { error: { code: string } }).error;
+    expect(error.code).toBe('IDENTITY_MISMATCH');
+  });
+
   it('400s (U18_REGISTRATION_REDIRECT) when signalstack maps the push to U18_NOT_ALLOWED', async () => {
     // Defensive belt-and-braces mapping: the route's own U18 gate already
     // strips age/compliance for a derived-minor submit, so this exercises
