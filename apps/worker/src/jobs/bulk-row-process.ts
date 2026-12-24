@@ -400,6 +400,8 @@ const SIGNALS_REJECTION_CATEGORY: Readonly<Record<string, ErrorCategory>> = {
   DOMAIN_LOCKED: 'duplicate',
   USER_ALREADY_EXISTS: 'duplicate',
   IDENTITY_CONFLICT: 'duplicate',
+  // The row's email and phone belong to two different people.
+  IDENTITY_MISMATCH: 'duplicate',
   PROFILE_LIMIT_REACHED: 'limit_reached',
 };
 
