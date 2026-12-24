@@ -115,9 +115,13 @@ describe('POST /v1/campaign/email', () => {
 
     expect(enqueueCampaignProcessMock).toHaveBeenCalledTimes(1);
     expect(enqueueCampaignProcessMock.mock.calls[0]![0]).toEqual({ jobId });
-    // Retries stay ON for email (attempts: 3) — the worker's per-item terminal
-    // guard is what prevents a duplicate send, not attempts: 1.
-    expect(enqueueCampaignProcessMock.mock.calls[0]![1]).toEqual({ attempts: 3 });
+    // Retries stay ON for email — the worker's per-item terminal guard is what
+    // prevents a duplicate send, not attempts: 1. The backoff waits out a
+    // notification-service restart.
+    expect(enqueueCampaignProcessMock.mock.calls[0]![1]).toEqual({
+      attempts: 5,
+      backoffMs: 30_000,
+    });
   });
 
   it('de-duplicates repeated item ids into one recipient row', async () => {

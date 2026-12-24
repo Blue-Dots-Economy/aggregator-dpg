@@ -51,6 +51,8 @@ export interface SubmitCampaignJobOptions<C extends Record<string, unknown>> {
   maxActivePerOrg: number;
   /** BullMQ `attempts` passed to `enqueueCampaignProcess`. */
   attempts: number;
+  /** Exponential backoff base passed to `enqueueCampaignProcess`; the queue default when unset. */
+  backoffMs?: number;
   /** Error code thrown when the post-commit enqueue fails. */
   enqueueFailedErrorCode: ErrorCode;
   /** Fallback detail text when the enqueue rejection isn't an `Error`. */
@@ -212,7 +214,11 @@ async function enqueueWithCompensation(
   wasCreated: boolean,
   opts: Pick<
     SubmitCampaignJobOptions<Record<string, unknown>>,
-    'attempts' | 'enqueueFailedErrorCode' | 'enqueueFailedFallbackMessage' | 'logOperation'
+    | 'attempts'
+    | 'backoffMs'
+    | 'enqueueFailedErrorCode'
+    | 'enqueueFailedFallbackMessage'
+    | 'logOperation'
   >,
   req: FastifyRequest,
   store: ReturnType<typeof getCampaignJobStore>,
@@ -223,7 +229,13 @@ async function enqueueWithCompensation(
   if (!needsEnqueue) return;
 
   try {
-    await enqueueCampaignProcess({ jobId: job.id }, { attempts: opts.attempts });
+    await enqueueCampaignProcess(
+      { jobId: job.id },
+      {
+        attempts: opts.attempts,
+        ...(opts.backoffMs !== undefined ? { backoffMs: opts.backoffMs } : {}),
+      },
+    );
   } catch (cause) {
     // A `queued` job counts against the org's active cap and the watchdog never
     // reaps it, so mark it failed to free the slot.

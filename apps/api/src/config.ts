@@ -9,6 +9,10 @@ import { z } from 'zod';
 import { storageConfigFields } from '@aggregator-dpg/object-storage/config';
 import { credentialServiceConfigFields } from '@aggregator-dpg/profile-verification/config';
 import { OwnerSelfAddModeSchema } from '@aggregator-dpg/shared-primitives/user-org';
+import {
+  DEFAULT_NOTIFY_TIMEOUT_MS,
+  DEFAULT_SEND_BUDGET_MS,
+} from '@aggregator-dpg/notification-client';
 import { dumpFilesSchema } from './services/object-storage/dump-keys.js';
 import {
   assertSignalStackClientIdentity,
@@ -168,7 +172,35 @@ const ConfigSchema = z.object({
   /** Max active (queued|processing) email jobs allowed per org at once. */
   CAMPAIGN_EMAIL_MAX_ACTIVE_PER_ORG: z.coerce.number().int().positive().default(3),
   /** BullMQ attempts for an email job. Retries never re-send an item already marked `sent`. */
-  CAMPAIGN_EMAIL_ATTEMPTS: z.coerce.number().int().positive().default(3),
+  CAMPAIGN_EMAIL_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  /**
+   * Exponential backoff base for campaign email and export jobs. With 5 attempts the
+   * retries span about 7.5 minutes, enough to wait out a notification-service restart.
+   */
+  CAMPAIGN_EMAIL_BACKOFF_MS: z.coerce.number().int().positive().default(30_000),
+
+  // ─── Email transport ────────────────────────────────────────────────────
+  /**
+   * `mailer`: the API renders its emails and sends them through `@aggregator-dpg/mailer`.
+   * `ns`: it sends each email as an event to notification-service.
+   */
+  EMAIL_TRANSPORT: z.enum(['mailer', 'ns']).default('mailer'),
+  /** notification-service base URL. Required when `EMAIL_TRANSPORT=ns`; an empty value counts as unset. */
+  NOTIFICATION_SERVICE_ENDPOINT: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.url().optional(),
+  ),
+  /** Keycloak client whose token the API sends to notification-service. */
+  NOTIFY_CLIENT_ID: z.string().min(1).default('aggregator-notify'),
+  /** Secret of `NOTIFY_CLIENT_ID`. Required when `EMAIL_TRANSPORT=ns`; an empty value counts as unset. */
+  NOTIFY_CLIENT_SECRET: z
+    .string()
+    .optional()
+    .transform((v) => v || undefined),
+  /** Timeout of each token or send request to notification-service. */
+  NOTIFY_TIMEOUT_MS: z.coerce.number().int().positive().default(DEFAULT_NOTIFY_TIMEOUT_MS),
+  /** Overall time limit of one email send, retries included. */
+  NOTIFY_SEND_BUDGET_MS: z.coerce.number().int().positive().default(DEFAULT_SEND_BUDGET_MS),
 
   // ─── Stale registrations ──────────────────────────────────────────────────
   /**

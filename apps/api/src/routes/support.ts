@@ -12,7 +12,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { getMailer } from '@aggregator-dpg/mailer';
 import {
   renderSupportRequest,
   generateSupportReference,
@@ -31,6 +30,13 @@ import {
 } from '../services/support-attachments.js';
 import { callerFromAny, recordRouteCaller } from '../services/authz/index.js';
 import { requireActor, type ResolvedCaller } from '../services/auth/actor/index.js';
+import { getEmailTransport } from '../services/notify/transport.js';
+import {
+  splitSupportRecipients,
+  supportIdempotencyKey,
+  supportRequestContent,
+  toNotifyAttachments,
+} from '../services/notify/values.js';
 
 const SupportRequestSchema = z
   .object({
@@ -156,7 +162,7 @@ export function registerSupportRoutes(base: FastifyInstance): void {
       }
 
       const reference = generateSupportReference();
-      const rendered = renderSupportRequest({
+      const vars = {
         type,
         name,
         email: email ?? null,
@@ -168,36 +174,47 @@ export function registerSupportRoutes(base: FastifyInstance): void {
         teamName: getEmailBrand().short_name,
         submittedAt: new Date(),
         attachments: checked.attachments.map(({ filename, bytes }) => ({ filename, bytes })),
-      });
+      };
+      const files = checked.attachments.map(({ filename, contentType, content }) => ({
+        filename,
+        contentType,
+        content,
+      }));
 
       const cc = supportCc();
-      const sent = await getMailer().send({
-        to: recipient,
-        ...(cc ? { cc } : {}),
-        subject: rendered.subject,
-        html: rendered.html,
-        text: rendered.text,
-        ...(email ? { replyTo: email } : {}),
-        ...(checked.attachments.length
-          ? {
-              attachments: checked.attachments.map(({ filename, contentType, content }) => ({
-                filename,
-                contentType,
-                content,
-              })),
-            }
-          : {}),
-      });
+      const sent = await getEmailTransport().send(
+        {
+          mail: () => ({
+            to: recipient,
+            ...(cc ? { cc } : {}),
+            ...renderSupportRequest(vars),
+            ...(email ? { replyTo: email } : {}),
+            ...(files.length ? { attachments: files } : {}),
+          }),
+          event: () => {
+            const recipients = splitSupportRecipients(recipient, cc);
+            return {
+              to: { email: recipients.to },
+              ...(recipients.cc.length ? { cc: recipients.cc } : {}),
+              ...(email ? { reply_to: email } : {}),
+              ...(files.length ? { attachments: toNotifyAttachments(files) } : {}),
+              idempotency_key: supportIdempotencyKey(reference),
+              ...supportRequestContent(vars),
+            };
+          },
+        },
+        { log, requestId: req.id },
+      );
 
-      if (!sent.ok) {
+      if (!sent.success) {
         log.error({
           status: 'failure',
           latency_ms: Date.now() - start,
           error: sent.error.message,
-          error_type: sent.error.code,
+          error_type: sent.error.reason,
           reference,
         });
-        throw httpError('SUPPORT_SEND_FAILED', { cause: new Error(sent.error.message) });
+        throw httpError('SUPPORT_SEND_FAILED', { cause: sent.error });
       }
 
       log.info({
