@@ -69,7 +69,10 @@ overrides:
   # vite/launch-editor arrive via vitest, declared nowhere here.
   # CVE-2026-112946/112945 (vite) and CVE-2026-112942/112943/112944
   # (launch-editor). Fixed in 7.3.7 / 2.14.2.
-  'vite@>=7.0.0 <7.3.7': 7.3.7
+  'vite@>=7.0.0 <7.3.8': 7.3.8
+  'cross-spawn@>=7.0.0 <7.1.1': 7.1.1
+  'domutils@>=3.1.0 <4.1.0': 4.1.0
+  'es-toolkit@>=1.26.0 <1.53.1': 1.53.1
   'launch-editor@<2.14.2': 2.14.2
 
   # js-yaml 4.3.1, via cosmiconfig — a different major line from the ^5.4.2
