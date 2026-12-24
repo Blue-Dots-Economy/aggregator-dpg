@@ -57,6 +57,8 @@ jobs:
       - name: Dep-cruiser — check interface boundaries
         run: pnpm dep-check
 
+      - name: Realm gives the portal token what Signals needs
+        run: bash infra/keycloak/realms/check-portal-signals-mappers.sh
       - name: Phone test cases match bluedots-schemas
         shell: bash # -o pipefail, so a failed download fails the step
         run: >-

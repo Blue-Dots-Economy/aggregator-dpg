@@ -215,6 +215,14 @@ The realm import covers most settings. Two protocol mappers must be added by han
 
 Repeat the steps for the `phoneNumber` attribute (token claim name `phone_number`). Without these mappers the profile endpoint returns `403 MISSING_USER_ID`.
 
+### Signals token claims and offline sessions (aggregator-dpg#1278, #1279)
+
+The init script (`infra/keycloak/init/apply-user-profile.sh`) adds these to an existing realm; a fresh import has them already. `bash infra/keycloak/realms/check-portal-signals-mappers.sh` checks the realm file (CI runs it).
+
+- `aggregator-portal` mappers `signals-api-audience` and `signals_acting_orgs` (from `signalstack_org_id`, single value, access token only): Signals accepts the portal token on its forwarded-token path.
+- Offline sessions: idle 3 days, at most 30 days; refresh tokens are not rotated. A bulk upload stores the coordinator's offline refresh token (`JOB_TOKEN_KEY` set) and the worker refreshes it while the job runs.
+- `offline_access`: the web app's `OIDC_SCOPE` must include `offline_access` for the session refresh token to be an offline one. Without it the api stores no job token and, with `JOB_TOKEN_REQUIRED=false`, the upload runs on the service token (a warning names the upload). A coordinator's offline session ends when it is idle 3 days, at 30 days, or when it is revoked (Account console, or admin `DELETE /users/{id}/consents/aggregator-portal`; a plain logout does not end it). A job whose token is refused fails as `coordinator_access_ended`.
+
 ### Portal entitlement gate (shared realm)
 
 The realm is shared with signals-dpg, so every Signals participant is also a valid realm user. Without a gate they can complete the whole OTP login against `aggregator-portal` and are only turned away afterwards, at the BFF callback (`NO_USER_ID` → `org_no_portal`).
