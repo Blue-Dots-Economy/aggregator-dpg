@@ -25,6 +25,9 @@ const ATTACHED = {
   verified_at: '2026-12-04T15:00:00Z',
   verified_by: 'org-sig-1',
   superseded_record_id: null,
+  signed: true,
+  verified_fields: ['name', 'phone'],
+  version: 3,
 };
 
 const attachInput = {
@@ -48,6 +51,9 @@ describe('HttpSignalStackWriter verification', () => {
             item_type: 'profile_1.0',
             item_state: {},
             verification,
+            verification_status: 'pending',
+            verified_fields: [],
+            signed_at: null,
             created_at: 'x',
             updated_at: 'x',
           },
@@ -81,6 +87,9 @@ describe('HttpSignalStackWriter verification', () => {
             item_type: 'profile_1.0',
             item_state: {},
             verification: { ...buildProfileVerification(), status: 'maybe' },
+            verification_status: 'pending',
+            verified_fields: [],
+            signed_at: null,
             created_at: 'x',
             updated_at: 'x',
           },
@@ -107,6 +116,49 @@ describe('HttpSignalStackWriter verification', () => {
       verification: 'needs_review',
     });
     expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('verification=needs_review');
+  });
+
+  it('sends the joining filters on the dashboard read', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      jsonResponse(200, {
+        by_domain: {},
+        metadata: { last_computed_at: null, ttl_seconds: 60, refreshed: true },
+      }),
+    );
+    await writerWith(fetchImpl).fetchDashboard({
+      actingOrgId: 'org-sig-1',
+      joinedOnFrom: '2026-12-01',
+      joinedOnTo: '2026-12-24',
+      onboardedVia: ['bulk', 'self'],
+    });
+    const params = new URL(String(fetchImpl.mock.calls[0]?.[0])).searchParams;
+    expect(params.get('joined_on_from')).toBe('2026-12-01');
+    expect(params.get('joined_on_to')).toBe('2026-12-24');
+    expect(params.get('onboarded_via')).toBe('bulk,self');
+  });
+
+  it('posts ticks and removed ticks without a record, with the retry key', async () => {
+    const pending = { ...ATTACHED, status: 'pending', signed: false };
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(201, pending));
+    const result = await writerWith(fetchImpl).attachVerification({
+      actingOrgId: 'org-sig-1',
+      itemId: 'item-1',
+      source: 'individual',
+      uploadId: null,
+      verify: { name: 'h-name' },
+      revoke: ['email'],
+      idempotencyKey: 'derived-key',
+    });
+    expect(result).toEqual({ success: true, value: pending });
+    const init = fetchImpl.mock.calls[0]?.[1];
+    expect(new Headers(init?.headers).get('idempotency-key')).toBe('derived-key');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      item_id: 'item-1',
+      source: 'individual',
+      upload_id: null,
+      verify: { name: 'h-name' },
+      revoke: ['email'],
+    });
   });
 
   it('posts the signed record to attach with the acting org', async () => {
@@ -214,6 +266,26 @@ describe('SignalStackWriterFake verification', () => {
     acting_org_id: 'org-sig-1',
   };
 
+  it('keeps a part-way save Pending and reports the ticked fields', async () => {
+    const fake = new SignalStackWriterFake();
+    fake.seed({
+      profiles: [profile],
+      verifications: [{ item_id: 'item-1', verification: buildProfileVerification() }],
+    });
+    const attached = await fake.attachVerification({
+      actingOrgId: 'org-sig-1',
+      itemId: 'item-1',
+      source: 'individual',
+      uploadId: null,
+      verify: { name: 'h-name' },
+      revoke: [],
+    });
+    expect(attached).toMatchObject({
+      success: true,
+      value: { status: 'pending', signed: false, verified_fields: ['name'] },
+    });
+  });
+
   it('returns the seeded block on decrypt and marks the profile verified on attach', async () => {
     const fake = new SignalStackWriterFake();
     fake.seed({
@@ -228,6 +300,11 @@ describe('SignalStackWriterFake verification', () => {
       verification: true,
     });
     expect(read.success && read.value.profiles[0]?.verification?.status).toBe('verified');
+    expect(read.success && read.value.profiles[0]).toMatchObject({
+      verification_status: 'verified',
+      verified_fields: ['name', 'phone'],
+      signed_at: '2026-01-01T00:00:00.000Z',
+    });
     expect(fake.attached).toHaveLength(1);
   });
 

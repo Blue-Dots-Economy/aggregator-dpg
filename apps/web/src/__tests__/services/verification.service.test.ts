@@ -19,6 +19,11 @@ const screenBody = {
   verified_by_name: null,
   verified_at: null,
   review_version: 'rv-1',
+  fields: { name: { state: 'not_checked', required: true } },
+  needs_review: true,
+  required_verified: 0,
+  required_total: 1,
+  signed_at: null,
 };
 
 describe('verificationService', () => {

@@ -16,7 +16,10 @@ import { requireApproved, type AuthContext } from '../services/auth/access-token
 import { throwIfActingError } from '../services/auth/acting.js';
 import { getUserStore } from '../services/user-store/index.js';
 import { getRequestSignalStackWriter, getSignalStackWriter } from '../services/signalstack.js';
-import type { SignalStackDecryptedProfileRow } from '@aggregator-dpg/signalstack-writer/interface';
+import type {
+  SignalStackDecryptedProfileRow,
+  SignalStackOnboardedVia,
+} from '@aggregator-dpg/signalstack-writer/interface';
 import { buildDecryptedProfilesCsv } from '@aggregator-dpg/profile-csv';
 import { httpError } from '../errors/http-error.js';
 import { callerFromAuth, recordRouteCaller } from '../services/authz/index.js';
@@ -58,9 +61,37 @@ const DashboardQuerySchema = z.object({
   lifecycle: z.enum(['draft', 'live']).optional(),
   /** Verification tab, forwarded to Signals: every profile, those needing a check, or the verified ones. */
   verification: z.enum(['all', 'needs_review', 'verified']).optional(),
+  joined_on_from: z.iso
+    .date()
+    .optional()
+    .describe('First joining day, YYYY-MM-DD in India time, inclusive.'),
+  joined_on_to: z.iso
+    .date()
+    .optional()
+    .describe('Last joining day, YYYY-MM-DD in India time, inclusive.'),
+  onboarded_via: z
+    .string()
+    .regex(
+      /^(bulk|link|self)(,(bulk|link|self))*$/,
+      'onboarded_via is a comma list of bulk, link, self',
+    )
+    .optional()
+    .describe('How the participants joined: a comma list of bulk, link, self.'),
   /** Bypass signalstack's TTL cache when true. Forwarded verbatim. */
   refresh: z.coerce.boolean().optional().default(false),
 });
+
+const ONBOARDED_VIA: ReadonlySet<string> = new Set<SignalStackOnboardedVia>([
+  'bulk',
+  'link',
+  'self',
+]);
+
+/** Splits the validated `onboarded_via` list, dropping repeats. */
+function parseOnboardedVia(list: string): SignalStackOnboardedVia[] {
+  const values = list.split(',').filter((v): v is SignalStackOnboardedVia => ONBOARDED_VIA.has(v));
+  return [...new Set(values)];
+}
 
 /** The part of a dashboard row's verification block this route reads. */
 const RowVerificationSchema = z.object({ verified_by: z.string().min(1) }).loose();
@@ -117,6 +148,12 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
       // Validated (and defaulted) by the route's `querystring` zod schema.
       const query = req.query;
       const { page, limit, status, lifecycle, verification, refresh } = query;
+      const { joined_on_from: joinedOnFrom, joined_on_to: joinedOnTo } = query;
+      if (joinedOnFrom && joinedOnTo && joinedOnFrom > joinedOnTo) {
+        throw httpError('SCHEMA_VALIDATION', {
+          detail: 'joined_on_from must not be after joined_on_to.',
+        });
+      }
       const domain = await resolveRequestedDomain(auth, query.domain);
 
       const ss = getSignalStackWriter();
@@ -139,6 +176,9 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
         // Draft + live by default; `?lifecycle=` narrows to one.
         lifecycle: lifecycle ? [lifecycle] : DASHBOARD_LIFECYCLE,
         ...(verification ? { verification } : {}),
+        ...(joinedOnFrom ? { joinedOnFrom } : {}),
+        ...(joinedOnTo ? { joinedOnTo } : {}),
+        ...(query.onboarded_via ? { onboardedVia: parseOnboardedVia(query.onboarded_via) } : {}),
         refresh,
       });
 

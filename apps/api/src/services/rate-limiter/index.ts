@@ -14,7 +14,8 @@ import { errorMessage } from '@aggregator-dpg/shared-primitives/errors';
 
 let instance: Redis | null = null;
 
-function getRedis(): Redis {
+/** Returns the fail-fast Redis connection shared by the limiter and the idempotency store. */
+export function getFailFastRedis(): Redis {
   if (instance) return instance;
   // Dedicated fail-fast connection, not the BullMQ one: a downed Redis must
   // error within about 1s instead of hanging the request.
@@ -65,7 +66,7 @@ const READY_TIMEOUT_MS = 1000;
  *
  * @param redis - The limiter's connection.
  */
-async function awaitReady(redis: Redis): Promise<void> {
+export async function awaitReady(redis: Redis): Promise<void> {
   if (redis.status === 'ready') return;
   await new Promise<void>((resolve) => {
     const done = (): void => {
@@ -85,7 +86,7 @@ async function awaitReady(redis: Redis): Promise<void> {
  * @returns Whether the call is allowed, the window count and the retry delay.
  */
 export async function consume(options: RateLimitOptions): Promise<RateLimitResult> {
-  const redis = getRedis();
+  const redis = getFailFastRedis();
   const now = Date.now();
   const windowStart = Math.floor(now / 1000 / options.windowSeconds) * options.windowSeconds;
   const fullKey = `rl:${options.namespace}:${options.key}:${windowStart}`;
