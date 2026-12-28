@@ -92,4 +92,39 @@ describe('<VerifyButton />', () => {
     fireEvent.click(verifyButton());
     expect(screen.getByRole('tooltip')).toHaveTextContent('not_verifiable_draft');
   });
+
+  it('reads Revoke for a Verified profile and opens the same popup', () => {
+    const onVerify = vi.fn();
+    render(
+      <VerifyButton
+        selected={[{ verification: { ...pending.verification, status: 'verified' } }]}
+        onVerify={onVerify}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'verify' })).toBeNull();
+    const revoke = screen.getByRole('button', { name: 'revoke' });
+    expect(revoke).toHaveClass('text-rose-600');
+    fireEvent.click(revoke);
+    expect(onVerify).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a Verified draft be revoked', () => {
+    const onVerify = vi.fn();
+    render(
+      <VerifyButton
+        selected={[
+          {
+            verification: { ...pending.verification, status: 'verified', can_verify: false },
+            lifecycle_status: 'draft',
+          },
+        ]}
+        onVerify={onVerify}
+      />,
+    );
+    const revoke = screen.getByRole('button', { name: 'revoke' });
+    expect(revoke).toHaveAttribute('aria-disabled', 'false');
+    fireEvent.click(revoke);
+    expect(onVerify).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
 });

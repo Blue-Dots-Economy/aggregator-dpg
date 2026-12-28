@@ -70,7 +70,7 @@ const saved = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function open(fieldLabels?: Record<string, string>) {
+function open(fieldLabels?: Record<string, string>, lifecycle: 'live' | 'draft' = 'live') {
   const onClose = vi.fn();
   const onSaved = vi.fn();
   renderWithProviders(
@@ -81,7 +81,7 @@ function open(fieldLabels?: Record<string, string>) {
         name="Asha"
         initials="AS"
         typeLabel="Seeker"
-        lifecycle="live"
+        lifecycle={lifecycle}
         rowStatus="pending"
         fieldLabels={fieldLabels}
         onClose={onClose}
@@ -213,6 +213,32 @@ describe('<VerifyDialog />', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[0]!);
     fireEvent.click(screen.getByRole('button', { name: 'save_remove:1' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith('toast_back_to_pending:Asha'));
+  });
+
+  it('on a Verified draft, removes a tick but blocks new ticks', async () => {
+    screenCall.mockResolvedValue(
+      screenOf(
+        {
+          name: verified(),
+          phone: verified(),
+          dob: { state: 'check_again', required: true },
+          skills: notChecked(false),
+        },
+        { status: 'verified' },
+      ),
+    );
+    verifyCall.mockResolvedValue(saved({ verified_fields: ['name'] }));
+    const { onSaved } = open(undefined, 'draft');
+    expect(await screen.findByText('hint_draft')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'tick_all' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'action_verify' })).not.toBeInTheDocument();
+    const blocked = screen.getAllByRole('button', { name: 'not_verifiable_draft' });
+    expect(blocked).toHaveLength(2);
+    blocked.forEach((button) => expect(button).toBeDisabled());
+    fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'save_remove:1' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('toast_back_to_pending:Asha'));
+    expect(verifyCall.mock.calls[0]?.[1]).toMatchObject({ verify: [], revoke: ['phone'] });
   });
 
   it('names both counts when a save ticks and removes', async () => {

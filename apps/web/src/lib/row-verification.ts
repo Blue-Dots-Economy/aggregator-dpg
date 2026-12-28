@@ -103,10 +103,24 @@ export interface VerifyCandidate {
   lifecycle_status?: string | undefined;
 }
 
+/** What the toolbar action does for the selection: tick details, or take ticks off a Verified profile. */
+export type VerifyAction = 'verify' | 'revoke';
+
+/**
+ * Picks the toolbar action: Revoke when exactly one Verified profile is selected, else Verify.
+ *
+ * @param selected - The selected rows.
+ */
+export function verifyAction(selected: readonly VerifyCandidate[]): VerifyAction {
+  return selected.length === 1 && selected[0]?.verification?.status === 'verified'
+    ? 'revoke'
+    : 'verify';
+}
+
 /**
  * Decides whether the verify popup can open for the selection: exactly one live profile with verification on.
  *
- * A Verified profile opens too, so a coordinator can remove a tick.
+ * A Verified profile opens too, so a coordinator can remove a tick. A Verified draft opens only for that.
  *
  * @param selected - The selected rows.
  */
@@ -114,7 +128,9 @@ export function verifyBlock(selected: readonly VerifyCandidate[]): VerifyBlock |
   if (selected.length === 0) return 'none_selected';
   if (selected.length > 1) return 'many_selected';
   const only = selected[0];
-  if (only?.lifecycle_status === 'draft') return 'draft';
+  if (only?.lifecycle_status === 'draft') {
+    return only.verification?.status === 'verified' ? null : 'draft';
+  }
   return only?.verification && (only.lifecycle_status ?? 'live') === 'live'
     ? null
     : 'not_verifiable';

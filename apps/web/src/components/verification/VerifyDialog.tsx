@@ -110,6 +110,7 @@ export function VerifyDialog({
   }, []);
 
   const data = screen.data && screen.data.status !== 'not_applicable' ? screen.data : undefined;
+  const draft = lifecycle === 'draft';
   const plan = data ? planSave(data, edits) : null;
   const errorCode = save.error instanceof HttpError ? save.error.code : undefined;
   let status = rowStatus;
@@ -196,6 +197,7 @@ export function VerifyDialog({
               screen={data}
               edits={edits}
               labels={fieldLabels}
+              draft={draft}
               onEdit={setEdit}
               onTickAll={() => setEdits((prev) => tickAllFilled(data, prev))}
             />
@@ -208,6 +210,7 @@ export function VerifyDialog({
               plan={plan}
               screen={data}
               labels={fieldLabels}
+              draft={draft}
               loading={screen.isPending}
               loadFailed={screen.isError}
               errorKey={
@@ -295,6 +298,7 @@ function FooterText({
   plan,
   screen,
   labels,
+  draft,
   loading,
   loadFailed,
   errorKey,
@@ -302,6 +306,8 @@ function FooterText({
   plan: SavePlan | null;
   screen: VerificationScreen | undefined;
   labels: FieldLabels | undefined;
+  /** The profile is a draft, so details can only lose ticks. */
+  draft: boolean;
   loading: boolean;
   loadFailed: boolean;
   errorKey: string | null;
@@ -313,6 +319,7 @@ function FooterText({
     return <span className="text-rose-600">{t('load_failed')}</span>;
   }
   if (plan.result === 'nothing') {
+    if (draft) return <span className="text-ink-500">{t('hint_draft')}</span>;
     const anyTickable = Object.values(screen.fields).some((f) => isTickable(f.state));
     return (
       <span className="text-ink-500">{t(anyTickable ? 'hint_start' : 'hint_all_verified')}</span>
@@ -375,20 +382,23 @@ function ScreenBody({
   screen,
   edits,
   labels,
+  draft,
   onEdit,
   onTickAll,
 }: Readonly<{
   screen: VerificationScreen;
   edits: Readonly<Record<string, VerifyEdit>>;
   labels: FieldLabels | undefined;
+  /** The profile is a draft, so details can only lose ticks. */
+  draft: boolean;
   onEdit: (field: string, edit: VerifyEdit | null) => void;
   onTickAll: () => void;
 }>) {
   const t = useTranslations('dashboard.verify');
   const shown = (fields: string[]) => fields.filter((f) => Object.hasOwn(screen.fields, f));
-  const canTickAll = Object.entries(screen.fields).some(
-    ([field, f]) => !edits[field] && isTickable(f.state),
-  );
+  const canTickAll =
+    !draft &&
+    Object.entries(screen.fields).some(([field, f]) => !edits[field] && isTickable(f.state));
   const optional = shown(screen.optional);
   return (
     <>
@@ -412,6 +422,7 @@ function ScreenBody({
         screen={screen}
         edits={edits}
         labels={labels}
+        draft={draft}
         onEdit={onEdit}
       />
       {optional.length > 0 && (
@@ -424,6 +435,7 @@ function ScreenBody({
             screen={screen}
             edits={edits}
             labels={labels}
+            draft={draft}
             onEdit={onEdit}
           />
         </>
@@ -437,12 +449,14 @@ function FieldList({
   screen,
   edits,
   labels,
+  draft,
   onEdit,
 }: Readonly<{
   fields: string[];
   screen: VerificationScreen;
   edits: Readonly<Record<string, VerifyEdit>>;
   labels: FieldLabels | undefined;
+  draft: boolean;
   onEdit: (field: string, edit: VerifyEdit | null) => void;
 }>) {
   return (
@@ -454,6 +468,7 @@ function FieldList({
           screen={screen}
           edit={edits[field]}
           labels={labels}
+          draft={draft}
           onEdit={(edit) => onEdit(field, edit)}
         />
       ))}
@@ -506,12 +521,14 @@ function FieldRow({
   screen,
   edit,
   labels,
+  draft,
   onEdit,
 }: Readonly<{
   field: string;
   screen: VerificationScreen;
   edit: VerifyEdit | undefined;
   labels: FieldLabels | undefined;
+  draft: boolean;
   onEdit: (edit: VerifyEdit | null) => void;
 }>) {
   const t = useTranslations('dashboard.verify');
@@ -544,7 +561,7 @@ function FieldRow({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
-        <FieldActions state={state.state} edit={edit} onEdit={onEdit} />
+        <FieldActions state={state.state} edit={edit} draft={draft} onEdit={onEdit} />
       </div>
     </li>
   );
@@ -553,10 +570,12 @@ function FieldRow({
 function FieldActions({
   state,
   edit,
+  draft,
   onEdit,
 }: Readonly<{
   state: VerificationScreen['fields'][string]['state'];
   edit: VerifyEdit | undefined;
+  draft: boolean;
   onEdit: (edit: VerifyEdit | null) => void;
 }>) {
   const t = useTranslations('dashboard.verify');
@@ -601,13 +620,14 @@ function FieldActions({
       </button>
     );
   }
-  if (state === 'not_added') {
+  if (state === 'not_added' || draft) {
+    const reason = t(draft ? 'not_verifiable_draft' : 'action_not_added');
     return (
       <button
         type="button"
         disabled
-        aria-label={t('action_not_added')}
-        title={t('action_not_added')}
+        aria-label={reason}
+        title={reason}
         className={`${ACTION_BASE} cursor-not-allowed border-(--bd-border) text-ink-300`}
       >
         {tick}

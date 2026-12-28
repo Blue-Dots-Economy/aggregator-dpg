@@ -1,17 +1,22 @@
 'use client';
 
 /**
- * The Verify action beside the verification tabs.
+ * The Verify action beside the verification tabs; it reads Revoke when one Verified profile is selected.
  *
- * Verify runs only for exactly one Verify-able profile. Otherwise the button explains
+ * It runs only for exactly one Verify-able profile. Otherwise the button explains
  * why in a tooltip that opens at once on hover, keyboard focus or tap.
  */
 
 import { useId, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { ShieldCheck } from 'lucide-react';
+import { Ban, ShieldCheck } from 'lucide-react';
 import { Button } from '../ui/Button';
-import { VERIFY_BLOCK_KEYS, verifyBlock, type VerifyCandidate } from '../../lib/row-verification';
+import {
+  VERIFY_BLOCK_KEYS,
+  verifyAction,
+  verifyBlock,
+  type VerifyCandidate,
+} from '../../lib/row-verification';
 
 export function VerifyButton({
   selected,
@@ -25,6 +30,7 @@ export function VerifyButton({
   const t = useTranslations('dashboard.verify');
   const tooltipId = useId();
   const block = verifyBlock(selected);
+  const revoke = verifyAction(selected) === 'revoke';
   const reason = block ? t(VERIFY_BLOCK_KEYS[block]) : null;
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -45,8 +51,8 @@ export function VerifyButton({
       onPointerLeave={() => setHovered(false)}
     >
       <Button
-        kind="primary"
-        icon={<ShieldCheck size={14} />}
+        kind={revoke ? 'ghost' : 'primary'}
+        icon={revoke ? <Ban size={14} aria-hidden="true" /> : <ShieldCheck size={14} />}
         aria-disabled={block !== null}
         aria-describedby={reason ? tooltipId : undefined}
         onFocus={() => {
@@ -65,9 +71,9 @@ export function VerifyButton({
           setDismissedReason(null);
           setTappedReason(reason);
         }}
-        className={`min-h-11 px-3 py-1.5 text-[12.5px] sm:min-h-0 ${block ? 'cursor-not-allowed opacity-50' : ''}`}
+        className={`min-h-11 px-3 py-1.5 text-[12.5px] sm:min-h-0 ${revoke ? 'border-rose-200 text-rose-600 hover:bg-rose-50' : ''} ${block ? 'cursor-not-allowed opacity-50' : ''}`}
       >
-        {t('verify')}
+        {t(revoke ? 'revoke' : 'verify')}
       </Button>
       {reason && (
         <span

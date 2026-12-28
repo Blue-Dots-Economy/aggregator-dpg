@@ -1209,7 +1209,7 @@ describe('<DashboardPageRoot />', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    it('opens a Verified profile with nothing new, so a tick can be removed', async () => {
+    it('opens a Verified profile from Revoke, so a tick can be removed', async () => {
       mockUseDashboard.mockReturnValue({
         data: dashboardPageFixture({
           rollup: { verification: { needs_review: 0, verified: 1 } },
@@ -1226,7 +1226,7 @@ describe('<DashboardPageRoot />', () => {
       });
       renderPage();
       await userEvent.click(within(rowOf('Alice Seeker')).getByRole('checkbox'));
-      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Revoke' }));
       expect(screen.getByRole('dialog', { name: 'Alice Seeker' })).toBeInTheDocument();
     });
 
@@ -1271,13 +1271,13 @@ describe('<DashboardPageRoot />', () => {
       expect(within(rowOf('Bob Draft')).getByRole('checkbox')).not.toBeChecked();
     });
 
-    it('opens the popup only from the Verify button, never from a row click', async () => {
+    it('opens the popup only from the toolbar button, never from a row click', async () => {
       renderPage();
       await userEvent.click(within(rowOf('Alice Seeker')).getByText('Alice Seeker'));
       expect(screen.queryByRole('dialog')).toBeNull();
       await userEvent.click(within(rowOf('Alice Seeker')).getByRole('checkbox'));
       expect(screen.queryByRole('dialog')).toBeNull();
-      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Revoke' }));
       expect(screen.getByRole('dialog', { name: 'Alice Seeker' })).toBeInTheDocument();
     });
 
@@ -1298,7 +1298,7 @@ describe('<DashboardPageRoot />', () => {
       });
       renderPage();
       await userEvent.click(within(rowOf('Alice Seeker')).getByRole('checkbox'));
-      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Revoke' }));
       const dialog = screen.getByRole('dialog', { name: 'Alice Seeker' });
       expect(within(dialog).getByText('Job Seeker')).toBeInTheDocument();
     });
