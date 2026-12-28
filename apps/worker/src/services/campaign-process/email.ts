@@ -27,6 +27,7 @@ import type {
 } from '@aggregator-dpg/signalstack-writer/interface';
 import type { SendInput, SendOk, MailerResult } from '@aggregator-dpg/mailer/interface';
 import { notifyLogFields, sendNotification } from '@aggregator-dpg/notification-client';
+import type { AggregatorEventType } from '@aggregator-dpg/ns-contracts/interface';
 import {
   placeholderValues,
   requiredContactFields,
@@ -503,7 +504,7 @@ function mailerDelivery(template: EmailTemplate, deps: EmailSendDeps): Deliver {
   };
 }
 
-const CAMPAIGN_EVENT_TYPE = 'aggregator.campaign.message';
+const CAMPAIGN_EVENT_TYPE: AggregatorEventType = 'aggregator.campaign.message';
 
 /** Sent when the subject is empty after substitution; NS treats an empty value as missing. */
 const EMPTY_SUBJECT = '(no subject)';

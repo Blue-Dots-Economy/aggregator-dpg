@@ -10,6 +10,7 @@ import { ConfigError, UpstreamError } from '@aggregator-dpg/shared-primitives/er
 import { NotifyTokenRefusedError, NotifyTransportError } from '@aggregator-dpg/notification-client';
 import type { NotifyEvent } from '@aggregator-dpg/notification-client';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { AGGREGATOR_EVENT_CONTRACTS } from '@aggregator-dpg/ns-contracts/interface';
 import type {
   SignalStackDecryptedProfileRow,
   SignalStackFetchDecryptedProfilesQuery,
@@ -724,6 +725,16 @@ describe('runEmailForJob through notification-service', () => {
     expect(h.emails).toHaveLength(0);
     // `sent` stores notification-service's event id.
     expect(h.itemMarks).toEqual([{ itemId: 'item-1', status: 'sent', ref: 'fake-event-1' }]);
+  });
+
+  it('sends exactly the variables the aggregator.campaign.message contract declares', async () => {
+    const theJob = job();
+    const h = nsJobHarness(theJob);
+    await runEmailForJob(theJob, h.deps);
+
+    const declared = AGGREGATOR_EVENT_CONTRACTS['aggregator.campaign.message'].map((s) => s.name);
+    expect(h.client.sent.map((e) => e.event_type)).toEqual(['aggregator.campaign.message']);
+    expect(Object.keys(h.client.sent[0]!.variables).sort()).toEqual(declared.sort());
   });
 
   it('turns the Markdown into text before substituting, so a name is never read as Markdown', async () => {

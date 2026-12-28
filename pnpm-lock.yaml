@@ -393,6 +393,9 @@ importers:
       '@aggregator-dpg/notification-client':
         specifier: workspace:*
         version: link:../../packages/notification-client
+      '@aggregator-dpg/ns-contracts':
+        specifier: workspace:*
+        version: link:../../packages/ns-contracts
       '@aggregator-dpg/object-storage':
         specifier: workspace:*
         version: link:../../packages/object-storage

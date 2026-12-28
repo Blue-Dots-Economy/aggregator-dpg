@@ -29,6 +29,7 @@ import {
   sendNotification,
   type NotificationClientBase,
 } from '@aggregator-dpg/notification-client';
+import type { AggregatorEventType } from '@aggregator-dpg/ns-contracts/interface';
 import { buildContactExportCsv, buildDecryptedProfilesCsv } from '@aggregator-dpg/profile-csv';
 import { buildKey, type DownloadUrl } from '@aggregator-dpg/object-storage';
 import { TERMINAL_JOB_STATUSES, toAuditCounts } from '../campaign-job-client.js';
@@ -537,7 +538,7 @@ async function runExportForJob(job: RunnableJob, deps: CampaignJobDeps): Promise
   });
 }
 
-const EXPORT_EVENT_TYPE = 'aggregator.export.ready';
+const EXPORT_EVENT_TYPE: AggregatorEventType = 'aggregator.export.ready';
 
 /**
  * Emails the export link through the job's sender.

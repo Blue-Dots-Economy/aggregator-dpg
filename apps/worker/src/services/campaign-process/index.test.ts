@@ -9,6 +9,7 @@ import type {
 } from '@aggregator-dpg/signalstack-writer/interface';
 import type { SendInput, SendOk, MailerResult } from '@aggregator-dpg/mailer/interface';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { AGGREGATOR_EVENT_CONTRACTS } from '@aggregator-dpg/ns-contracts/interface';
 import {
   VoiceProviderBase,
   brandCuratedProviderResponse,
@@ -874,6 +875,15 @@ describe('runCampaignJob (export email through notification-service)', () => {
     expect(h.logs.info).toContainEqual(
       expect.objectContaining({ status: 'success', notification_event_id: 'fake-event-1' }),
     );
+  });
+
+  it('sends exactly the variables the aggregator.export.ready contract declares', async () => {
+    const h = nsHarness(job());
+    await runCampaignJob('job-1', h.deps);
+
+    const declared = AGGREGATOR_EVENT_CONTRACTS['aggregator.export.ready'].map((s) => s.name);
+    expect(h.client.sent.map((e) => e.event_type)).toEqual(['aggregator.export.ready']);
+    expect(Object.keys(h.client.sent[0]!.variables).sort()).toEqual(declared.sort());
   });
 
   it('never sends a second link for an already-notified job', async () => {
