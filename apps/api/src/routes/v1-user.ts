@@ -54,7 +54,11 @@ import {
   type ScopePurpose,
 } from '../services/authz/manage-scope.js';
 import { mintInviteBatch } from '../services/invites/mint.js';
-import { getEmailTransport, type SendContext } from '../services/notify/transport.js';
+import {
+  BatchEmailTransport,
+  getEmailTransport,
+  type SendContext,
+} from '../services/notify/transport.js';
 import { searchOpenInvites } from './invite-shared.js';
 import { activateInvitedAccount } from '../services/invites/activate.js';
 import { ownerSelfAdd } from '../services/registration/owner-self-add.js';
@@ -602,10 +606,12 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
     if (org.status !== 'active') throw httpError('TARGET_ORG_INACTIVE');
 
     const log = req.log.child({ operation: 'console.user.invite', actor_id: actor.userId });
+    // Shared with the owner notice, so the notice is skipped once an invite got no answer.
+    const transport = new BatchEmailTransport(getEmailTransport());
     const summary = await mintInviteBatch({
       invites: getRegistrationInvitesStore(),
       role: 'coordinator',
-      transport: getEmailTransport(),
+      transport,
       orgId: org.id,
       orgName: org.displayName,
       inviterEmail: org.ownerEmail,
@@ -626,10 +632,13 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
     // The invite mail names the org's owner as the inviter, so tell the owner
     // when the network admin sent it.
     if (summary.sent + summary.resent > 0) {
-      await notifyOwnerOfAdminAction(actor, org, 'invited users', {
-        log: req.log,
-        requestId: req.id,
-      });
+      await notifyOwnerOfAdminAction(
+        actor,
+        org,
+        'invited users',
+        { log: req.log, requestId: req.id },
+        transport,
+      );
     }
     return reply.status(200).send(summary);
   };

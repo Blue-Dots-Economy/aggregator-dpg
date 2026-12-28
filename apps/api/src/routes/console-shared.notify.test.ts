@@ -5,11 +5,17 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import pino from 'pino';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
-import { ok } from '@aggregator-dpg/shared-primitives/result';
+import { NotifyTransportError } from '@aggregator-dpg/notification-client';
+import { err, ok } from '@aggregator-dpg/shared-primitives/result';
 import { notifyOwnerOfAdminAction, notifyOwnerOfParentAction } from './console-shared.js';
 import { buildAdminActor } from '../services/auth/actor/index.js';
 import { buildOrganisation } from '../services/organisation-store/index.js';
-import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
+import {
+  BatchEmailTransport,
+  NotifyEmailTransport,
+  _setEmailTransport,
+  emailTo,
+} from '../services/notify/transport.js';
 
 const ctx = { log: pino({ level: 'silent' }), requestId: 'req-console' };
 const CONSOLE_URL = 'http://localhost:3000/console';
@@ -92,5 +98,30 @@ describe('owner notices through notification-service', () => {
     await expect(notifyOwnerOfAdminAction(networkAdmin, org, 'moved it', ctx)).resolves.toBe(
       undefined,
     );
+  });
+
+  it('skips the notice when an earlier email in its batch got no answer', async () => {
+    const batch = new BatchEmailTransport(new NotifyEmailTransport(notify, 15_000));
+    notify.enqueue(
+      err(new NotifyTransportError('timeout')),
+      err(new NotifyTransportError('timeout')),
+    );
+    await batch.send(
+      emailTo(
+        'new@x.org',
+        {},
+        () => ({ subject: 's', html: 'h', text: 't' }),
+        () => ({ event_type: 'aggregator.invite.coordinator', variables: {} }),
+      ),
+      ctx,
+    );
+    const org = buildOrganisation({ ownerEmail: 'a@a.org' });
+
+    await notifyOwnerOfAdminAction(networkAdmin, org, 'invited users', ctx, batch);
+
+    expect(notify.sent.map((e) => e.event_type)).toEqual([
+      'aggregator.invite.coordinator',
+      'aggregator.invite.coordinator',
+    ]);
   });
 });

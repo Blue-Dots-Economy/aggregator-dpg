@@ -25,6 +25,7 @@ import { renderOrgAdminAction, renderOrgKnownAs } from '../services/email-templa
 import {
   emailTo,
   getEmailTransport,
+  type EmailTransportBase,
   type PortalEmail,
   type SendContext,
 } from '../services/notify/transport.js';
@@ -210,12 +211,14 @@ export async function guardWriteRate(actor: Actor, reply: FastifyReply): Promise
  * @param org - The org acted on.
  * @param action - What was done, e.g. "approved a coordinator" (no values).
  * @param ctx - The request's logger and id.
+ * @param transport - The batch's transport when the notice follows a batch; defaults to the API's.
  */
 export async function notifyOwnerOfAdminAction(
   actor: Actor,
   org: Organisation,
   action: string,
   ctx: SendContext,
+  transport?: EmailTransportBase,
 ): Promise<void> {
   if (!isNetworkAdmin(actor) || org.ownerUserId === actor.userId) return;
   const email = emailTo(
@@ -224,7 +227,7 @@ export async function notifyOwnerOfAdminAction(
     renderOrgAdminAction,
     adminActionContent,
   );
-  await sendOwnerNotice(email, org, 'email.send.orgAdminAction', ctx);
+  await sendOwnerNotice(email, org, 'email.send.orgAdminAction', ctx, transport);
 }
 
 /**
@@ -271,8 +274,9 @@ async function sendOwnerNotice(
   org: Organisation,
   subOperation: string,
   ctx: SendContext,
+  transport: EmailTransportBase = getEmailTransport(),
 ): Promise<void> {
-  const sent = await getEmailTransport().send(email, ctx);
+  const sent = await transport.send(email, ctx);
   if (!sent.success) {
     ctx.log.warn({
       status: 'failure',
