@@ -389,7 +389,10 @@ the realm import by `render-realm.sh` (override via `OIDC_API_CLIENT_SECRET`,
 (aggregator-portal), `aggregator-bff-local-dev-secret` (the dedicated
 minimal-scope `aggregator-bff` client the web BFF uses — never `aggregator-api`),
 and `aggregator-notify-local-dev-secret` (`aggregator-notify`, which can only
-send through the notification service).
+send through the notification service). The `aggregator-notify` dev value comes
+from this compose only; outside it, an unset secret gets a random value at boot.
+Keycloak adds `aggregator-notify` only on a fresh realm import, so an existing
+stack must reset its Postgres volume, which holds the Keycloak data (see §7), to get it.
 
 ### Step 2 — signals-dpg from source
 
