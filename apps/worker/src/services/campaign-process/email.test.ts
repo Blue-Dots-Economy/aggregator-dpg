@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest';
 import { ok, err } from '@aggregator-dpg/shared-primitives/result';
 import { ConfigError, UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import { NotifyTokenRefusedError, NotifyTransportError } from '@aggregator-dpg/notification-client';
+import type { NotifyEvent } from '@aggregator-dpg/notification-client';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
 import type {
   SignalStackDecryptedProfileRow,
@@ -464,6 +465,26 @@ describe('runEmailForJob', () => {
     expect(h.itemMarks.some((m) => m.itemId === 'b')).toBe(false);
   });
 
+  it('starts no new recipient after a transient send error while attempts remain', async () => {
+    const theJob = job({ items: [pendingItem('a'), pendingItem('b')] });
+    let calls = 0;
+    const h = jobHarness(
+      theJob,
+      {
+        sendMail: async (): Promise<MailerResult<SendOk>> => {
+          calls += 1;
+          return { ok: false, error: { code: 'TRANSPORT_FAILED', message: 'smtp timeout' } };
+        },
+      },
+      { attempt: 1, maxAttempts: 3 },
+    );
+    h.deps.config.emailSendConcurrency = 1;
+
+    await expect(runEmailForJob(theJob, h.deps)).rejects.toThrow(/1 recipient\(s\) failed/);
+    expect(calls).toBe(1);
+    expect(h.itemMarks).toEqual([]);
+  });
+
   it('records a transient send error terminally on the final attempt', async () => {
     const theJob = job({ items: [pendingItem('a')] });
     const h = jobHarness(
@@ -737,6 +758,7 @@ describe('runEmailForJob through notification-service', () => {
       'ns_template_variable_missing',
     ],
     ['a 400', refusal(400, 'validation_failed'), 'ns_validation_failed'],
+    ['a 413', refusal(413, 'http_413'), 'ns_http_413'],
   ])('fails the item for good on %s', async (_case, answer, reason) => {
     const theJob = job();
     const h = nsJobHarness(theJob, {}, { attempt: 1, maxAttempts: 5 });
@@ -760,6 +782,7 @@ describe('runEmailForJob through notification-service', () => {
 
   it.each([
     ['403', refusal(403, 'forbidden')],
+    ['a 404 from a wrong endpoint', refusal(404, 'http_404')],
     ['a configuration 422', refusal(422, 'template_not_found', 'configuration')],
     ['a Keycloak refusal', err(new NotifyTokenRefusedError(401))],
   ])('throws on %s, sends no one else and fails no item', async (_case, answer) => {
@@ -806,6 +829,55 @@ describe('runEmailForJob through notification-service', () => {
       new Set(['aggregator:campaign:job-1:item-1']),
     );
     expect(h.itemMarks).toEqual([{ itemId: 'item-1', status: 'sent', ref: 'evt-first' }]);
+  });
+
+  describe('when notification-service goes down part-way, at concurrency 2', () => {
+    /** Holds item `b`'s send until item `a` has had its no-verdict answers. */
+    class SlowSecondRecipient extends NotificationClientFake {
+      override async send(event: NotifyEvent) {
+        if (event.idempotency_key?.endsWith(':b')) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+        }
+        return super.send(event);
+      }
+    }
+
+    function downPartWay(attempt: number) {
+      const theJob = job({
+        items: ['a', 'b', 'c', 'd'].map((id) => pendingItem(id)),
+      });
+      const h = nsJobHarness(theJob, {}, { attempt, maxAttempts: 5 });
+      const client = new SlowSecondRecipient();
+      client.enqueue(unavailable, unavailable);
+      h.deps.email = {
+        fetchDecryptedProfiles: h.deps.email!.fetchDecryptedProfiles,
+        notify: { client, budgetMs: 1_000 },
+      };
+      h.deps.config.emailSendConcurrency = 2;
+      const keys = () => client.sent.map((e) => e.idempotency_key?.split(':').at(-1));
+      return { theJob, h, keys };
+    }
+
+    it('lets the send in flight finish and starts no new recipient', async () => {
+      const { theJob, h, keys } = downPartWay(1);
+
+      await expect(runEmailForJob(theJob, h.deps)).rejects.toThrow(/transiently/);
+      expect(keys()).toEqual(['a', 'a', 'b']);
+      expect(h.itemMarks).toEqual([{ itemId: 'b', status: 'sent', ref: 'fake-event-3' }]);
+    });
+
+    it('still sends every recipient on the last attempt', async () => {
+      const { theJob, h, keys } = downPartWay(5);
+
+      await runEmailForJob(theJob, h.deps);
+      expect(keys()).toEqual(['a', 'a', 'c', 'd', 'b']);
+      expect(h.itemMarks).toContainEqual({
+        itemId: 'a',
+        status: 'failed',
+        err: 'ns_outcome_unknown',
+      });
+      expect(h.itemMarks.filter((m) => m.status === 'sent')).toHaveLength(3);
+    });
   });
 
   it('fails the item with ns_outcome_unknown on the last attempt', async () => {

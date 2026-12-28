@@ -117,6 +117,7 @@ export async function runEmailForJob(job: RunnableJob, deps: CampaignJobDeps): P
 
   const loop: EmailSendLoopDeps = {
     concurrency: deps.config.emailSendConcurrency,
+    stopOnTransient: !isFinalAttempt(deps.attempt),
     markRecipient: (itemId, status, detail) =>
       deps.client.markItem(job.id, itemId, status, detail?.reason, detail?.providerRef),
     // Keeps a long batch from being marked `stalled` by the watchdog.
@@ -221,8 +222,7 @@ async function settleTransientFailures(
   if (summary.transient.length === 0) return;
 
   const attempt = deps.attempt;
-  const isFinalAttempt = attempt === undefined || attempt.attempt >= attempt.maxAttempts;
-  if (!isFinalAttempt) {
+  if (!isFinalAttempt(attempt)) {
     deps.log.warn({
       ...base,
       status: 'failure',
@@ -242,6 +242,11 @@ async function settleTransientFailures(
   for (const t of summary.transient) {
     await deps.client.markItem(job.id, t.itemId, 'failed', t.code);
   }
+}
+
+/** Whether this is the job's last attempt; an unknown retry position counts as the last. */
+function isFinalAttempt(attempt: CampaignJobDeps['attempt']): boolean {
+  return attempt === undefined || attempt.attempt >= attempt.maxAttempts;
 }
 
 /**
@@ -331,6 +336,11 @@ const HEARTBEAT_EVERY = 25;
 interface EmailSendLoopDeps {
   /** How many recipients to send in parallel (`EMAIL_SEND_CONCURRENCY`). */
   concurrency: number;
+  /**
+   * Start no new recipient after the first transient failure, because the job
+   * will be retried. Otherwise each remaining send would wait out its own time limit.
+   */
+  stopOnTransient?: boolean;
   /** Beats the job's watchdog heartbeat periodically during a long batch. */
   heartbeat?: () => Promise<void>;
   /**
@@ -375,7 +385,9 @@ export interface EmailSendSummary {
 /**
  * Builds and sends the campaign message to every supplied recipient row.
  *
- * One recipient's failure does not stop the batch.
+ * A permanent failure does not stop the batch. With `stopOnTransient`, the
+ * first transient failure does: sends in flight finish and are recorded, and
+ * recipients not started stay open for the job retry.
  *
  * @param rows - Decrypted profile rows to email (already ownership-scoped).
  * @param template - Subject / Markdown body / optional Reply-To.
@@ -394,7 +406,8 @@ export async function sendCampaignEmails(
     'sendMail' in deps ? mailerDelivery(template, deps) : notifyDelivery(template, deps);
   let done = 0;
 
-  await mapWithConcurrency([...rows], deps.concurrency, async (profile) => {
+  const stop = () => deps.stopOnTransient === true && summary.transient.length > 0;
+  await mapWithConcurrency([...rows], deps.concurrency, stop, async (profile) => {
     const email = profile.contact?.email?.value ?? '';
     let status: EmailRecipientStatus;
     let notified: NotifyLogFields | undefined;
@@ -553,18 +566,19 @@ function notifyDelivery(template: EmailTemplate, deps: NotifyEmailSendDeps): Del
 /**
  * Runs `fn` over `items` with at most `limit` in flight at once.
  *
- * After the first rejection no further item starts. It rejects with that error
- * once the items already in flight have finished.
+ * No further item starts once `stop()` is true or after the first rejection.
+ * It rejects with that error once the items already in flight have finished.
  */
 async function mapWithConcurrency<T>(
   items: T[],
   limit: number,
+  stop: () => boolean,
   fn: (item: T) => Promise<void>,
 ): Promise<void> {
   let cursor = 0;
   let failure: { error: unknown } | undefined;
   const runners = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
-    while (cursor < items.length && !failure) {
+    while (cursor < items.length && !failure && !stop()) {
       const index = cursor;
       cursor += 1;
       try {
