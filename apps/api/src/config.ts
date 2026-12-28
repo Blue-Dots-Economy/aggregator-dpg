@@ -179,6 +179,18 @@ const ConfigSchema = z.object({
   // ─── Email transport ────────────────────────────────────────────────────
   // Shared with the worker via @aggregator-dpg/notification-client/config.
   ...notifyConfigFields,
+  /**
+   * notification-service's attachment limits, set to the values of its own
+   * `NOTIFY_ATTACHMENT_MAX_FILES` and `NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES`, whose
+   * defaults these match. With `EMAIL_TRANSPORT=ns` the support form's limits
+   * must fit inside them, checked at boot.
+   */
+  NOTIFY_ATTACHMENT_MAX_FILES: z.coerce.number().int().positive().default(3),
+  NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(5 * 1024 * 1024),
 
   // ─── Stale registrations ──────────────────────────────────────────────────
   /**

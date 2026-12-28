@@ -180,6 +180,8 @@ describe('assertEmailTransportConfig', () => {
     NOTIFY_CLIENT_SECRET: 'not-a-real-secret',
     NOTIFY_TIMEOUT_MS: 5_000,
     NOTIFY_SEND_BUDGET_MS: 15_000,
+    NOTIFY_ATTACHMENT_MAX_FILES: 3,
+    NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES: 5 * 1024 * 1024,
   };
 
   beforeEach(() => {
@@ -245,7 +247,19 @@ describe('assertEmailTransportConfig', () => {
     vi.stubEnv('SUPPORT_ATTACHMENT_MAX_FILES', '4');
     vi.stubEnv('SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES', String(5 * 1024 * 1024 + 1));
     expect(() => assertEmailTransportConfig(nsConfig)).toThrow(
-      /SUPPORT_ATTACHMENT_MAX_FILES is above 3; SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES is above 5242880/,
+      'SUPPORT_ATTACHMENT_MAX_FILES is above NOTIFY_ATTACHMENT_MAX_FILES (3); SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES is above NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES (5242880)',
     );
+  });
+
+  it("accepts larger support limits when notification-service's are raised", () => {
+    vi.stubEnv('SUPPORT_ATTACHMENT_MAX_FILES', '5');
+    vi.stubEnv('SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES', String(8 * 1024 * 1024));
+    expect(() =>
+      assertEmailTransportConfig({
+        ...nsConfig,
+        NOTIFY_ATTACHMENT_MAX_FILES: 5,
+        NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES: 8 * 1024 * 1024,
+      }),
+    ).not.toThrow();
   });
 });

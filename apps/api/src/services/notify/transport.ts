@@ -24,7 +24,13 @@ import {
 } from '@aggregator-dpg/notification-client/config';
 import { ConfigError, UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import { err, ok, type Result } from '@aggregator-dpg/shared-primitives/result';
-import { config, supportAttachmentLimits, supportCc, supportEmail } from '../../config.js';
+import {
+  config,
+  supportAttachmentLimits,
+  supportCc,
+  supportEmail,
+  type Config,
+} from '../../config.js';
 import type { RenderedEmail } from '../email-templates/render-case.js';
 import { splitSupportRecipients, type NotifyContent } from './values.js';
 
@@ -205,18 +211,12 @@ export function _setEmailTransport(t: EmailTransportBase | null): void {
   transport = t ?? undefined;
 }
 
-/** The most `cc` addresses notification-service takes on one email. */
+/** The most `cc` addresses notification-service takes on one email; fixed in its request schema. */
 const NS_MAX_CC = 10;
 
-/**
- * notification-service's attachment limits. They are not visible to the API,
- * so they are fixed here and checked against the support form's limits at boot.
- */
-const NS_MAX_ATTACHMENT_FILES = 3;
-const NS_MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
-
 /** The settings the `ns` path reads. */
-export type EmailTransportConfig = NotifyConfig;
+export type EmailTransportConfig = NotifyConfig &
+  Pick<Config, 'NOTIFY_ATTACHMENT_MAX_FILES' | 'NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES'>;
 
 /** The notification-service client, or every setting it is missing. */
 function notifyClient(c: EmailTransportConfig): Result<NotificationClient, string[]> {
@@ -228,7 +228,7 @@ function notifyClient(c: EmailTransportConfig): Result<NotificationClient, strin
 }
 
 /** Support settings that notification-service would refuse. Never names an address. */
-function supportProblems(): string[] {
+function supportProblems(c: EmailTransportConfig): string[] {
   const problems: string[] = [];
   const to = supportEmail();
   if (to) {
@@ -241,11 +241,15 @@ function supportProblems(): string[] {
     }
   }
   const limits = supportAttachmentLimits();
-  if (limits.maxFiles > NS_MAX_ATTACHMENT_FILES) {
-    problems.push(`SUPPORT_ATTACHMENT_MAX_FILES is above ${NS_MAX_ATTACHMENT_FILES}`);
+  if (limits.maxFiles > c.NOTIFY_ATTACHMENT_MAX_FILES) {
+    problems.push(
+      `SUPPORT_ATTACHMENT_MAX_FILES is above NOTIFY_ATTACHMENT_MAX_FILES (${c.NOTIFY_ATTACHMENT_MAX_FILES})`,
+    );
   }
-  if (limits.maxTotalBytes > NS_MAX_ATTACHMENT_BYTES) {
-    problems.push(`SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES is above ${NS_MAX_ATTACHMENT_BYTES}`);
+  if (limits.maxTotalBytes > c.NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES) {
+    problems.push(
+      `SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES is above NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES (${c.NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES})`,
+    );
   }
   return problems;
 }
@@ -260,7 +264,7 @@ function supportProblems(): string[] {
 export function assertEmailTransportConfig(c: EmailTransportConfig = config): void {
   if (c.EMAIL_TRANSPORT !== 'ns') return;
   const client = notifyClient(c);
-  const problems = [...(client.success ? [] : client.error), ...supportProblems()];
+  const problems = [...(client.success ? [] : client.error), ...supportProblems(c)];
   if (problems.length > 0) {
     throw new ConfigError(`EMAIL_TRANSPORT=ns: ${problems.join('; ')}`, {
       code: 'EMAIL_TRANSPORT_CONFIG_INVALID',
