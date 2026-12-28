@@ -316,7 +316,7 @@ describe('GET /v1/dashboard', () => {
     const spy = vi.spyOn(writer, 'fetchDashboard');
     const res = await app.inject({
       method: 'GET',
-      url: '/v1/dashboard?domain=seeker&joined_on_from=2026-12-01&joined_on_to=2026-12-24&onboarded_via=bulk,self,bulk',
+      url: '/v1/dashboard?domain=seeker&joined_on_from=2026-12-01&joined_on_to=2026-12-24',
       headers: { authorization: 'Bearer agg-a-approved-with-org' },
     });
     expect(res.statusCode).toBe(200);
@@ -324,7 +324,6 @@ describe('GET /v1/dashboard', () => {
       expect.objectContaining({
         joinedOnFrom: '2026-12-01',
         joinedOnTo: '2026-12-24',
-        onboardedVia: ['bulk', 'self'],
       }),
     );
   });
@@ -338,15 +337,13 @@ describe('GET /v1/dashboard', () => {
     });
     const query = spy.mock.calls[0]?.[0];
     expect(query).not.toHaveProperty('joinedOnFrom');
-    expect(query).not.toHaveProperty('onboardedVia');
+    expect(query).not.toHaveProperty('joinedOnTo');
   });
 
   it('rejects bad joining filters with 400', async () => {
     for (const qs of [
       'joined_on_from=2026-13-01',
       'joined_on_to=24-12-2026',
-      'onboarded_via=qr',
-      'onboarded_via=bulk,',
       'joined_on_from=2026-12-24&joined_on_to=2026-12-01',
     ]) {
       const res = await app.inject({

@@ -562,8 +562,6 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
     if (query.verification) params.set('verification', query.verification);
     if (query.joinedOnFrom) params.set('joined_on_from', query.joinedOnFrom);
     if (query.joinedOnTo) params.set('joined_on_to', query.joinedOnTo);
-    if (query.onboardedVia && query.onboardedVia.length > 0)
-      params.set('onboarded_via', query.onboardedVia.join(','));
     const qs = params.toString();
     const url = `${this.baseUrl}/api/v1/aggregator/dashboard${qs ? `?${qs}` : ''}`;
 

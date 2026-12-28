@@ -36547,16 +36547,6 @@
           },
           {
             "schema": {
-              "type": "string",
-              "pattern": "^(bulk|link|self)(,(bulk|link|self))*$"
-            },
-            "in": "query",
-            "name": "onboarded_via",
-            "required": false,
-            "description": "How the participants joined: a comma list of bulk, link, self."
-          },
-          {
-            "schema": {
               "default": false,
               "type": "boolean"
             },

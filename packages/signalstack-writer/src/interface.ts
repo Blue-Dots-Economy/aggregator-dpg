@@ -242,12 +242,7 @@ export interface SignalStackDashboardQuery {
   joinedOnFrom?: string;
   /** Last joining day (`YYYY-MM-DD`, India time, inclusive), sent as `?joined_on_to=`. */
   joinedOnTo?: string;
-  /** How the participants joined, sent as a comma-separated `?onboarded_via=`. */
-  onboardedVia?: readonly SignalStackOnboardedVia[];
 }
-
-/** How a participant joined: a bulk upload, a registration link, or self sign-up. */
-export type SignalStackOnboardedVia = 'bulk' | 'link' | 'self';
 
 /** Verification tabs of the dashboard list. */
 export type SignalStackVerificationTab = 'all' | 'needs_review' | 'verified';

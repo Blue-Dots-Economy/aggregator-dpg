@@ -129,12 +129,11 @@ describe('HttpSignalStackWriter verification', () => {
       actingOrgId: 'org-sig-1',
       joinedOnFrom: '2026-12-01',
       joinedOnTo: '2026-12-24',
-      onboardedVia: ['bulk', 'self'],
     });
     const params = new URL(String(fetchImpl.mock.calls[0]?.[0])).searchParams;
     expect(params.get('joined_on_from')).toBe('2026-12-01');
     expect(params.get('joined_on_to')).toBe('2026-12-24');
-    expect(params.get('onboarded_via')).toBe('bulk,self');
+    expect(params.has('onboarded_via')).toBe(false);
   });
 
   it('puts ticks and removed ticks without a record, with the retry key', async () => {
