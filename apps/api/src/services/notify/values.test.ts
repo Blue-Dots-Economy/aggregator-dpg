@@ -3,13 +3,22 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  AGGREGATOR_EVENT_CONTRACTS,
+  type AggregatorEventType,
+} from '@aggregator-dpg/ns-contracts/interface';
+import {
+  adminActionContent,
   coordinatorJoinedContent,
   formatExpiryDate,
+  inviteContent,
+  inviteExistingAccountContent,
   orgJoinedContent,
   knownAsContent,
   splitSupportRecipients,
   supportRequestContent,
+  type NotifyContent,
 } from './values.js';
+import type { SupportRequestVars } from '../email-templates/index.js';
 
 describe('formatExpiryDate', () => {
   it('writes the day, short month and year', () => {
@@ -93,5 +102,60 @@ describe('splitSupportRecipients', () => {
 
   it('gives an empty cc for a single address', () => {
     expect(splitSupportRecipients('a@x.org', undefined)).toEqual({ to: 'a@x.org', cc: [] });
+  });
+});
+
+describe('the notification-service contract', () => {
+  const invite = {
+    orgName: 'Alpha',
+    inviterEmail: 'owner@x.org',
+    inviteUrl: 'http://portal/register?invite=t',
+    expiresOn: '15 Oct 2026',
+  };
+  const consoleUrl = 'http://portal/console';
+  const support: SupportRequestVars & { link: string } = {
+    type: 'support_request',
+    name: 'Asha',
+    email: 'asha@x.org',
+    phone: '+919876543210',
+    details: 'Help',
+    reference: 'SUP-20261216-ABC123',
+    link: 'http://portal',
+    teamName: 'Blue Dots',
+    submittedAt: new Date('2026-12-16T12:54:00Z'),
+  };
+  const sent: NotifyContent[] = [
+    inviteContent('coordinator', invite),
+    inviteContent('coordinator', { ...invite, recipientName: 'Ravi' }),
+    inviteContent('org_owner', invite),
+    inviteContent('org_owner', { ...invite, recipientName: 'Ravi' }),
+    inviteExistingAccountContent({ orgName: 'Alpha', signInUrl: 'http://portal/login' }),
+    coordinatorJoinedContent({
+      joinerName: 'Ravi',
+      joinerEmail: 'ravi@x.org',
+      orgName: 'Alpha',
+      consoleUrl,
+    }),
+    orgJoinedContent({ orgName: 'Beta', ownerEmail: 'o@x.org', parentName: 'Alpha', consoleUrl }),
+    adminActionContent({ orgName: 'Alpha', action: 'invited users', consoleUrl }),
+    knownAsContent({ orgName: 'Beta', parentName: 'Alpha', consoleUrl }),
+    supportRequestContent(support),
+    supportRequestContent({ ...support, attachments: [{ filename: 'a.png', bytes: 2048 }] }),
+  ];
+  const workerEvents: AggregatorEventType[] = [
+    'aggregator.campaign.message',
+    'aggregator.export.ready',
+  ];
+
+  it.each(sent)('sends exactly the variables $event_type declares', (content) => {
+    const declared = AGGREGATOR_EVENT_CONTRACTS[content.event_type].map((spec) => spec.name);
+    expect(Object.keys(content.variables).sort()).toEqual(declared.sort());
+  });
+
+  it('covers every event the API sends', () => {
+    const apiEvents = Object.keys(AGGREGATOR_EVENT_CONTRACTS).filter(
+      (type) => !workerEvents.some((worker) => worker === type),
+    );
+    expect(sent.map((c) => c.event_type).sort()).toEqual(apiEvents.sort());
   });
 });

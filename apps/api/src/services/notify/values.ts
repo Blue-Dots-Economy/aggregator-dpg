@@ -8,6 +8,7 @@
  */
 
 import type { NotifyAttachment } from '@aggregator-dpg/notification-client';
+import type { AggregatorEventType } from '@aggregator-dpg/ns-contracts/interface';
 import type { InviteRole } from '../registration-invites-store/index.js';
 import {
   formatAttachmentList,
@@ -27,7 +28,7 @@ export const EMPTY_VALUE = '—';
 
 /** What an email says, as a notification-service event type and its variables. */
 export interface NotifyContent {
-  event_type: string;
+  event_type: AggregatorEventType;
   /** Never log these values. */
   variables: Record<string, string>;
 }
