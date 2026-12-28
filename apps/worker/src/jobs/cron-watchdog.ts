@@ -14,6 +14,7 @@
 
 import { and, eq, inArray, isNotNull, lt } from 'drizzle-orm';
 import { bulkRedisKeys } from '@aggregator-dpg/queue';
+import type { BulkUploadFailureReason } from '@aggregator-dpg/shared-primitives/bulk-reasons';
 import { getDb, schema } from '../db.js';
 import { getRedis } from '../services/redis.js';
 import { config } from '../config.js';
@@ -54,7 +55,11 @@ export async function runWatchdog(): Promise<WatchdogOutcome> {
 
   const abandoned = await getDb()
     .update(schema.bulkUploads)
-    .set({ status: 'failed', statusReason: 'upload_abandoned', updatedAt: new Date() })
+    .set({
+      status: 'failed',
+      statusReason: 'upload_abandoned' satisfies BulkUploadFailureReason,
+      updatedAt: new Date(),
+    })
     .where(
       and(eq(schema.bulkUploads.status, 'pending'), lt(schema.bulkUploads.createdAt, abandonedAt)),
     )
@@ -62,7 +67,11 @@ export async function runWatchdog(): Promise<WatchdogOutcome> {
 
   const stuck = await getDb()
     .update(schema.bulkUploads)
-    .set({ status: 'failed', statusReason: 'processing_stuck', updatedAt: new Date() })
+    .set({
+      status: 'failed',
+      statusReason: 'processing_stuck' satisfies BulkUploadFailureReason,
+      updatedAt: new Date(),
+    })
     .where(
       and(
         inArray(schema.bulkUploads.status, [...INFLIGHT_STATUSES]),
