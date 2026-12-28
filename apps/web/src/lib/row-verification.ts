@@ -52,7 +52,7 @@ export function parseVerificationCounts(rollup: unknown): VerificationCounts | n
 
 /** The note under a row's verification pill, worked out from the row alone. */
 export type RowNote =
-  'not_checked_yet' | 'check_again' | 'new_detail' | 'to_check' | 'required_missing' | 'draft';
+  'not_checked_yet' | 'check_again' | 'new_detail' | 'to_check' | 'required_missing';
 
 /** Message keys (`dashboard.verify.*`) for each {@link RowNote}. */
 export const ROW_NOTE_KEYS: Record<RowNote, string> = {
@@ -61,11 +61,10 @@ export const ROW_NOTE_KEYS: Record<RowNote, string> = {
   new_detail: 'note_new_detail',
   to_check: 'note_to_check',
   required_missing: 'note_required_missing',
-  draft: 'note_draft',
 };
 
 /**
- * Picks a row's note; a Verified row with nothing new to check has none.
+ * Picks a row's note; a draft, and a Verified row with nothing new to check, have none.
  *
  * A Pending row with every required detail ticked reads as to check, since one save verifies it.
  *
@@ -78,7 +77,7 @@ export function rowNote(
   lifecycle: string | undefined,
   requiredFields: readonly string[],
 ): RowNote | null {
-  if (lifecycle === 'draft') return 'draft';
+  if (lifecycle === 'draft') return null;
   if (verification.has_check_again) return 'check_again';
   if (verification.status === 'verified') return verification.needs_review ? 'new_detail' : null;
   if (verification.verified_fields.length === 0) return 'not_checked_yet';
@@ -90,7 +89,7 @@ export function rowNote(
 /** Why the Verify action is unavailable for the current selection, or `null` when it is available. */
 export type VerifyBlock = 'none_selected' | 'many_selected' | 'draft' | 'not_verifiable';
 
-/** Message keys (`dashboard.verify.*`) explaining each {@link VerifyBlock}. */
+/** Message keys (`dashboard.verify.*`) explaining each {@link VerifyBlock} on the Verify button. */
 export const VERIFY_BLOCK_KEYS: Record<VerifyBlock, string> = {
   none_selected: 'block_none_selected',
   many_selected: 'block_many_selected',
@@ -98,24 +97,17 @@ export const VERIFY_BLOCK_KEYS: Record<VerifyBlock, string> = {
   not_verifiable: 'error_not_verifiable',
 };
 
+/** Message keys (`dashboard.verify.*`) explaining each {@link VerifyBlock} on the Revoke button. */
+export const REVOKE_BLOCK_KEYS: Record<VerifyBlock, string> = {
+  ...VERIFY_BLOCK_KEYS,
+  none_selected: 'block_none_selected_revoke',
+  many_selected: 'block_many_selected_revoke',
+};
+
 /** The parts of a participant row that decide whether it can be verified. */
 export interface VerifyCandidate {
   verification?: RowVerification | undefined;
   lifecycle_status?: string | undefined;
-}
-
-/** What the toolbar action does for the selection: tick details, or take ticks off a Verified profile. */
-export type VerifyAction = 'verify' | 'revoke';
-
-/**
- * Picks the toolbar action: Revoke when exactly one Verified profile is selected, else Verify.
- *
- * @param selected - The selected rows.
- */
-export function verifyAction(selected: readonly VerifyCandidate[]): VerifyAction {
-  return selected.length === 1 && selected[0]?.verification?.status === 'verified'
-    ? 'revoke'
-    : 'verify';
 }
 
 /**

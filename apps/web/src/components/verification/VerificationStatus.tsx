@@ -33,7 +33,7 @@ export function VerificationStatus({
   let noteClass = 'text-ink-500';
   if (note === 'required_missing') noteClass = 'font-semibold text-rose-600';
   else if (note && BRAND_NOTES.has(note)) noteClass = 'font-semibold text-primary-600';
-  else if (note === 'not_checked_yet' || note === 'draft') noteClass = 'text-ink-400';
+  else if (note === 'not_checked_yet') noteClass = 'text-ink-400';
   return (
     <div className="flex flex-col items-start gap-1">
       <VerificationPill status={verification.status} />

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
 
 const { screenCall, verifyCall } = vi.hoisted(() => ({
@@ -70,7 +70,11 @@ const saved = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function open(fieldLabels?: Record<string, string>, lifecycle: 'live' | 'draft' = 'live') {
+function open(
+  fieldLabels?: Record<string, string>,
+  lifecycle: 'live' | 'draft' = 'live',
+  revoke = false,
+) {
   const onClose = vi.fn();
   const onSaved = vi.fn();
   renderWithProviders(
@@ -83,6 +87,7 @@ function open(fieldLabels?: Record<string, string>, lifecycle: 'live' | 'draft' 
         typeLabel="Seeker"
         lifecycle={lifecycle}
         rowStatus="pending"
+        revoke={revoke}
         fieldLabels={fieldLabels}
         onClose={onClose}
         onSaved={onSaved}
@@ -241,6 +246,65 @@ describe('<VerifyDialog />', () => {
     expect(verifyCall.mock.calls[0]?.[1]).toMatchObject({ verify: [], revoke: ['phone'] });
   });
 
+  it('only removes ticks when opened from Revoke, with the Revoke wording', async () => {
+    screenCall.mockResolvedValue(
+      screenOf(
+        { name: verified(), phone: verified(), dob: verified(), skills: notChecked(false) },
+        { status: 'verified' },
+      ),
+    );
+    verifyCall.mockResolvedValue(saved({ verified_fields: ['name', 'dob'] }));
+    const { onSaved } = open(undefined, 'live', true);
+    expect(await screen.findByText('hint_revoke')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'tick_all' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'action_verify' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'tick_use_verify' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'revoke' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'revoke' })).toHaveClass('text-rose-600');
+    fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[1]!);
+    expect(screen.getByRole('button', { name: 'save_remove:1' })).toHaveClass('text-rose-600');
+    fireEvent.click(screen.getByRole('button', { name: 'save_remove:1' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('toast_back_to_pending:Asha'));
+    expect(verifyCall.mock.calls[0]?.[1]).toMatchObject({ verify: [], revoke: ['phone'] });
+  });
+
+  it('gives a detail never filled in the not-added reason on a draft and from Revoke', async () => {
+    const draftScreen = screenOf(
+      {
+        name: verified(),
+        phone: verified(),
+        dob: verified(),
+        skills: { state: 'not_added', required: false },
+      },
+      { status: 'verified' },
+    );
+    screenCall.mockResolvedValue(draftScreen);
+    open(undefined, 'draft');
+    await screen.findByText('hint_draft');
+    expect(screen.getByRole('button', { name: 'action_not_added' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'not_verifiable_draft' })).not.toBeInTheDocument();
+    cleanup();
+    open(undefined, 'live', true);
+    await screen.findByText('hint_revoke');
+    expect(screen.getByRole('button', { name: 'action_not_added' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'tick_use_verify' })).not.toBeInTheDocument();
+  });
+
+  it('tells a draft with no tick only that it is a draft', async () => {
+    screenCall.mockResolvedValue(
+      screenOf({
+        name: notChecked(),
+        phone: notChecked(),
+        dob: { state: 'not_added', required: true },
+        skills: notChecked(false),
+      }),
+    );
+    open(undefined, 'draft');
+    expect(await screen.findByText('hint_draft_no_ticks')).toBeInTheDocument();
+    expect(screen.queryByText('hint_draft')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'action_remove' })).not.toBeInTheDocument();
+  });
+
   it('names both counts when a save ticks and removes', async () => {
     screenCall.mockResolvedValue(
       screenOf(
@@ -253,6 +317,9 @@ describe('<VerifyDialog />', () => {
     fireEvent.click(screen.getByRole('button', { name: 'action_verify' }));
     fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[2]!);
     expect(screen.getByRole('button', { name: 'save_verify_remove:1|1' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'save_verify_remove:1|1' })).not.toHaveClass(
+      'text-rose-600',
+    );
   });
 
   it('tags a changed detail and a missing one, and blocks a tick on the missing one', async () => {

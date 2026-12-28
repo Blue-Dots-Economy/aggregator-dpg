@@ -1,7 +1,7 @@
 /**
  * BFF proxy for the signalstack-backed aggregator dashboard.
  *
- *   GET /api/dashboard?domain=seeker&page&limit&status
+ *   GET /api/dashboard?domain=seeker&page&limit&status (one value or a comma list)
  *
  * Forwards to the aggregator API's GET /v1/dashboard with the session's
  * access token. Without `status`, the upstream returns the full rollup.
@@ -28,8 +28,9 @@ const DashboardQuerySchema = z.object({
     .string()
     .trim()
     .min(1)
-    .max(32)
-    .regex(/^[a-z0-9_]+$/i)
+    .max(200)
+    .regex(/^[a-z0-9_]{1,32}(,[a-z0-9_]{1,32})*$/i)
+    .refine((v) => new Set(v.split(',')).size === v.split(',').length)
     .optional(),
   lifecycle: z.enum(['draft', 'live']).optional(),
   verification: z.enum(['all', 'needs_review', 'verified']).optional(),

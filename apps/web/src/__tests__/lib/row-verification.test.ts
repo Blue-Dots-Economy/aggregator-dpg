@@ -3,7 +3,6 @@ import {
   parseRowVerification,
   parseVerificationCounts,
   rowNote,
-  verifyAction,
   verifyBlock,
   type RowVerification,
 } from '@/lib/row-verification';
@@ -44,8 +43,8 @@ describe('parseVerificationCounts', () => {
 const REQUIRED = ['name', 'phone'];
 
 describe('rowNote', () => {
-  it('says a draft is a draft before anything else', () => {
-    expect(rowNote(row({ has_check_again: true }), 'draft', REQUIRED)).toBe('draft');
+  it('shows no note on a draft', () => {
+    expect(rowNote(row({ has_check_again: true }), 'draft', REQUIRED)).toBeNull();
   });
 
   it('asks to check again when a ticked detail changed', () => {
@@ -116,21 +115,5 @@ describe('verifyBlock', () => {
     expect(verifyBlock([{ lifecycle_status: 'draft' }])).toBe('draft');
     expect(verifyBlock([pick({}, 'paused')])).toBe('not_verifiable');
     expect(verifyBlock([{ lifecycle_status: 'live' }])).toBe('not_verifiable');
-  });
-});
-
-describe('verifyAction', () => {
-  it('is Revoke for one Verified profile, live or draft', () => {
-    expect(verifyAction([pick({ status: 'verified' }, 'live')])).toBe('revoke');
-    expect(verifyAction([pick({ status: 'verified' }, 'draft')])).toBe('revoke');
-  });
-
-  it('is Verify for a Pending profile, an empty selection, or several profiles', () => {
-    expect(verifyAction([pick({}, 'live')])).toBe('verify');
-    expect(verifyAction([])).toBe('verify');
-    expect(verifyAction([pick({ status: 'verified' }), pick({ status: 'verified' })])).toBe(
-      'verify',
-    );
-    expect(verifyAction([{ lifecycle_status: 'live' }])).toBe('verify');
   });
 });

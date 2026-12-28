@@ -56,7 +56,14 @@ import { VerifyDialog } from '@/components/verification/VerifyDialog';
 import { VerificationStatus } from '@/components/verification/VerificationStatus';
 import { VerificationTabs } from '@/components/verification/VerificationTabs';
 import { SuccessToast } from '@/components/ui/SuccessToast';
-import { DashboardFilters, type ProfileStatusFilter } from '@/components/dashboard/DashboardFilters';
+import { DashboardFilters, type FiltersChange } from '@/components/dashboard/DashboardFilters';
+import { AppliedFilters } from '@/components/dashboard/AppliedFilters';
+import {
+  parseUrlFilters,
+  writeUrlFilters,
+  type DashboardFilterValue,
+  type ProfileStatus,
+} from '@/lib/dashboard-url-filters';
 import {
   parseRowVerification,
   parseVerificationCounts,
@@ -584,8 +591,6 @@ function ProgressTiny({ pct, title }: { pct: number; title?: string }) {
 
 type RowKind = 'seeker' | 'provider' | 'opp';
 
-type StatusFilter = string; // 'all' | any key signalstack returns in rollup.by_status
-
 /**
  * Lifecycle dropdown values.
  *
@@ -593,13 +598,14 @@ type StatusFilter = string; // 'all' | any key signalstack returns in rollup.by_
  */
 type LifecycleFilterValue = 'all' | LifecycleFilter;
 
-// Lifecycle states shown: `draft` (<100% complete) and `live` (100%). A new
-// status needs an entry here, a dropdown <option>, and a `filters.lifecycle_<x>` key.
-const LIFECYCLE_FILTER_VALUES: LifecycleFilterValue[] = ['all', 'draft', 'live'];
+/** The lifecycle filter for the chosen profile statuses; both or neither means no limit. */
+function lifecycleOf(statuses: readonly ProfileStatus[]): LifecycleFilterValue {
+  return statuses.length === 1 && statuses[0] ? statuses[0] : 'all';
+}
 
-/** The filter panel's profile status for a lifecycle filter value. */
-function profileStatusOf(value: LifecycleFilterValue): ProfileStatusFilter {
-  return value === 'draft' || value === 'live' ? value : 'all';
+/** The status filter for the panel's lifecycle chips, sent as one comma list. */
+function statusFilterOf(statuses: readonly string[]): string {
+  return statuses.length > 0 ? statuses.join(',') : 'all';
 }
 
 /** A joining-date range, `YYYY-MM-DD`; empty strings mean no limit. */
@@ -608,19 +614,8 @@ interface JoiningDates {
   to: string;
 }
 
-/** No joining-date limit. */
-const NO_JOINING_DATES: JoiningDates = { from: '', to: '' };
-
-/** Parses `?lifecycle=` from search params. Unknown values resolve to `'all'`. */
-function parseLifecycleParam(raw: string | null): LifecycleFilterValue {
-  if (!raw) return 'all';
-  return (LIFECYCLE_FILTER_VALUES as readonly string[]).includes(raw)
-    ? (raw as LifecycleFilterValue)
-    : 'all';
-}
-
 interface StatusOption {
-  value: StatusFilter;
+  value: string;
   label: string;
   count?: number;
 }
@@ -816,8 +811,7 @@ interface ParticipantTableProps<R extends ParticipantBase> {
   pageSize?: number | undefined;
   onPageChange?: ((next: number) => void) | undefined;
   /** Server-side status filter. `'all'` sends no `?status=`. */
-  statusFilter: StatusFilter;
-  onStatusFilterChange: (next: StatusFilter) => void;
+  statusFilter: string;
   /** Statuses for this domain, from `rollup.by_status`. */
   statusOptions: StatusOption[];
   /** Initiated-column bucket labels from config; falls back to `t('buckets.*')`. */
@@ -826,7 +820,6 @@ interface ParticipantTableProps<R extends ParticipantBase> {
   receivedLabels?: Record<string, string> | undefined;
   /** Profile-status filter. `'all'` hides the URL param. */
   lifecycleFilter: LifecycleFilterValue;
-  onLifecycleFilterChange: (next: LifecycleFilterValue) => void;
   /**
    * Fetches every row matching the current filter in one call.
    *
@@ -839,7 +832,9 @@ interface ParticipantTableProps<R extends ParticipantBase> {
   onVerificationTabChange?: ((next: VerificationTab) => void) | undefined;
   /** The joining-date range. */
   joining: JoiningDates;
-  onJoiningChange: (next: JoiningDates) => void;
+  /** The applied filters, as the Filters panel and the chips show them. */
+  filters: DashboardFilterValue;
+  onFiltersChange: FiltersChange;
 }
 
 function ParticipantTable<R extends ParticipantBase>({
@@ -851,22 +846,26 @@ function ParticipantTable<R extends ParticipantBase>({
   pageSize = 25,
   onPageChange,
   statusFilter,
-  onStatusFilterChange,
   statusOptions,
   initiatedLabels = {},
   receivedLabels = {},
   lifecycleFilter,
-  onLifecycleFilterChange,
   onSelectAllMatching,
   verificationCounts = null,
   verificationTab = 'all',
   onVerificationTabChange,
   joining,
-  onJoiningChange,
+  filters,
+  onFiltersChange,
 }: ParticipantTableProps<R>) {
   const t = useTranslations('dashboard');
   const verificationOn = verificationCounts !== null;
-  const [verifyRow, setVerifyRow] = useState<ParticipantBase | null>(null);
+  const [verifyTarget, setVerifyTarget] = useState<{
+    row: ParticipantBase;
+    fromRowClick: boolean;
+  } | null>(null);
+  const verifyRow = verifyTarget?.row ?? null;
+  const openFromRow = (row: ParticipantBase) => setVerifyTarget({ row, fromRowClick: true });
   const [verifyToast, setVerifyToast] = useState<string | null>(null);
   const { data: tableCfg = DEFAULT_AGGREGATOR_CONFIG } = useAggregatorConfig();
   // Heading entity label from the network config's singular `label`.
@@ -993,14 +992,21 @@ function ParticipantTable<R extends ParticipantBase>({
   return (
     <div className="bd-card bd-shadow overflow-hidden">
       <div className="px-5 py-4 flex flex-wrap sm:flex-nowrap items-center gap-3 border-b border-(--bd-border)">
-        <div className="font-display font-bold text-[15px] text-ink-900">
-          {kind === 'opp'
-            ? t('table.opportunityProviders')
-            : `${headingEntity} ${t('table.activitySuffix')}`}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="font-display font-bold text-[15px] text-ink-900">
+            {kind === 'opp'
+              ? t('table.opportunityProviders')
+              : `${headingEntity} ${t('table.activitySuffix')}`}
+          </div>
+          <span className="text-[12px] text-ink-400">
+            {t('table.count', { shown: visibleRows.length, total: total ?? rows.length })}
+          </span>
+          <AppliedFilters
+            value={filters}
+            statusChoices={statusChoices}
+            onChange={onFiltersChange}
+          />
         </div>
-        <span className="text-[12px] text-ink-400">
-          {t('table.count', { shown: visibleRows.length, total: total ?? rows.length })}
-        </span>
 
         {/* Below `sm` the controls wrap onto a full-width row with the filter
             button on the right. From `sm` up they stay on one row. */}
@@ -1027,22 +1033,9 @@ function ParticipantTable<R extends ParticipantBase>({
           </div>
           <div className="ml-auto sm:ml-0">
             <DashboardFilters
-              value={{
-                status: statusFilter,
-                profileStatus: profileStatusOf(lifecycleFilter),
-                from: joining.from,
-                to: joining.to,
-              }}
+              value={filters}
               statusChoices={statusChoices}
-              onApply={(next) => {
-                if (next.status !== statusFilter) onStatusFilterChange(next.status);
-                if (next.profileStatus !== profileStatusOf(lifecycleFilter)) {
-                  onLifecycleFilterChange(next.profileStatus);
-                }
-                if (next.from !== joining.from || next.to !== joining.to) {
-                  onJoiningChange({ from: next.from, to: next.to });
-                }
-              }}
+              onChange={onFiltersChange}
             />
           </div>
         </div>
@@ -1059,7 +1052,11 @@ function ParticipantTable<R extends ParticipantBase>({
           )}
           <VerifyButton
             selected={selectedRows}
-            onVerify={() => setVerifyRow(selectedRows[0] ?? null)}
+            revoke={verificationTab === 'verified'}
+            onVerify={() => {
+              const row = selectedRows[0];
+              if (row) setVerifyTarget({ row, fromRowClick: false });
+            }}
           />
         </div>
       )}
@@ -1154,8 +1151,19 @@ function ParticipantTable<R extends ParticipantBase>({
           </thead>
           <tbody>
             {visibleRows.map((r) => {
+              const opensPopup = verificationOn && isSelectable(r) && r.verification !== undefined;
               return (
-                <tr key={r.id} className="fade-up">
+                <tr
+                  key={r.id}
+                  className={opensPopup ? 'fade-up cursor-pointer' : 'fade-up'}
+                  onClick={
+                    opensPopup
+                      ? (e) => {
+                          if (!isControl(e.target)) openFromRow(r);
+                        }
+                      : undefined
+                  }
+                >
                   <td
                     className="bd-sticky-col"
                     style={{
@@ -1187,7 +1195,17 @@ function ParticipantTable<R extends ParticipantBase>({
                       <Avatar initials={r.avatar} />
                       <div className="min-w-0">
                         <div className="font-semibold text-ink-900 text-[14px] truncate flex items-center gap-1.5">
-                          {r.name}
+                          {opensPopup ? (
+                            <button
+                              type="button"
+                              onClick={() => openFromRow(r)}
+                              className="truncate rounded-sm text-left hover:underline"
+                            >
+                              {r.name}
+                            </button>
+                          ) : (
+                            r.name
+                          )}
                           {r.profile.verified && (
                             <I.shield
                               size={13}
@@ -1289,11 +1307,12 @@ function ParticipantTable<R extends ParticipantBase>({
           typeLabel={domainCfg?.singular_label ?? headingEntity}
           lifecycle={verifyRow.lifecycle_status}
           rowStatus={verifyRow.verification?.status}
+          revoke={verificationTab === 'verified'}
           fieldLabels={fieldLabels}
-          onClose={() => setVerifyRow(null)}
+          onClose={() => setVerifyTarget(null)}
           onSaved={(message) => {
-            setVerifyRow(null);
-            clearSelection();
+            if (!verifyTarget?.fromRowClick) clearSelection();
+            setVerifyTarget(null);
             setVerifyToast(message);
           }}
         />
@@ -1423,6 +1442,14 @@ function buildPageList(current: number, totalPages: number): Array<number | '…
   return out;
 }
 
+/** Tells whether a click landed on a control inside a row, which handles the click itself. */
+function isControl(target: EventTarget): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('a, button, input, select, textarea, label, [role="button"]') !== null
+  );
+}
+
 function LoadingCard() {
   const t = useTranslations('dashboard');
   return (
@@ -1442,25 +1469,48 @@ function ErrorCard() {
 const PAGE_SIZE = 25;
 
 /**
- * Lifecycle filter state stored in `?lifecycle=`.
+ * Holds the dashboard filters in the page URL; each change returns the list to page one.
  *
- * Updates the URL with `router.replace`. `'all'` removes the param.
+ * Updates the URL with `router.replace`. A bad value in the URL is ignored. Each change builds on
+ * the last one written, so a change made before the URL catches up is not lost.
  *
- * @returns The current value and a setter.
+ * @param setPage - The tab's page setter.
+ * @param knownStatuses - The statuses the network reports; `undefined` until known.
  */
-function useLifecycleUrlFilter(): [LifecycleFilterValue, (next: LifecycleFilterValue) => void] {
+function useUrlFilters(
+  setPage: (page: number) => void,
+  knownStatuses: readonly string[] | undefined,
+) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const value = parseLifecycleParam(searchParams.get('lifecycle'));
-  const setValue = (next: LifecycleFilterValue) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (next === 'all') params.delete('lifecycle');
-    else params.set('lifecycle', next);
-    const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  const query = searchParams.toString();
+  const { filters, statusPending } = parseUrlFilters(searchParams, knownStatuses);
+  const latestQuery = useRef(query);
+  const renderedQuery = useRef(query);
+  if (renderedQuery.current !== query) {
+    renderedQuery.current = query;
+    latestQuery.current = query;
+  }
+  const changeFilters: FiltersChange = (update) => {
+    const prev = new URLSearchParams(latestQuery.current);
+    const next = writeUrlFilters(prev, update(parseUrlFilters(prev, knownStatuses).filters));
+    const nextQuery = next.toString();
+    if (nextQuery === latestQuery.current) return;
+    latestQuery.current = nextQuery;
+    setPage(1);
+    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
   };
-  return [value, setValue];
+  return { filters, statusPending, changeFilters };
+}
+
+/** The status keys the network reports for a domain, from the unfiltered rollup. */
+function knownStatusesOf(
+  data: ReturnType<typeof useDashboard>['data'],
+  domain: string | undefined,
+): string[] | undefined {
+  const byStatus = domain ? data?.by_domain[domain]?.rollup.by_status : undefined;
+  return byStatus ? Object.keys(byStatus) : undefined;
 }
 
 /**
@@ -1493,22 +1543,6 @@ function useVerificationTab(
   return [tab, change];
 }
 
-/**
- * Holds the joining filters; a change returns the list to page one.
- *
- * @param setPage - The tab's page setter.
- */
-function useJoiningFilter(
-  setPage: (page: number) => void,
-): [JoiningDates, (next: JoiningDates) => void] {
-  const [value, setValue] = useState<JoiningDates>(NO_JOINING_DATES);
-  const change = (next: JoiningDates) => {
-    setPage(1);
-    setValue(next);
-  };
-  return [value, change];
-}
-
 /** The dashboard query parts of the joining-date range. */
 function joiningQuery(value: JoiningDates) {
   return {
@@ -1533,25 +1567,24 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
   // fetch.
   const seekerDomainId = domainId;
   const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [lifecycleFilter, setLifecycleFilter] = useLifecycleUrlFilter();
   const [verificationTab, handleVerificationTabChange] = useVerificationTab(setPage);
-  const [joining, setJoining] = useJoiningFilter(setPage);
-  const handleStatusFilterChange = (next: StatusFilter) => {
-    setPage(1);
-    setStatusFilter(next);
-  };
-  const handleLifecycleFilterChange = (next: LifecycleFilterValue) => {
-    setPage(1);
-    setLifecycleFilter(next);
-  };
+  const { data: unfiltered } = useDashboard(
+    seekerDomainId ? { domain: seekerDomainId, page: 1, limit: PAGE_SIZE } : undefined,
+  );
+  const { filters, statusPending, changeFilters } = useUrlFilters(
+    setPage,
+    knownStatusesOf(unfiltered, seekerDomainId),
+  );
+  const statusFilter = statusFilterOf(filters.statuses);
+  const lifecycleFilter = lifecycleOf(filters.profileStatuses);
+  const joining: JoiningDates = { from: filters.from, to: filters.to };
   const filterActive = statusFilter !== 'all';
   const {
     data: dashboard,
     isLoading,
     isError,
   } = useDashboard(
-    seekerDomainId
+    seekerDomainId && !statusPending
       ? {
           domain: seekerDomainId,
           page,
@@ -1741,7 +1774,7 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
         </MetricGroup>
       </div>
 
-      {isLoading ? (
+      {isLoading || statusPending ? (
         <LoadingCard />
       ) : isError ? (
         <ErrorCard />
@@ -1754,18 +1787,17 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
           pageSize={PAGE_SIZE}
           onPageChange={setPage}
           statusFilter={statusFilter}
-          onStatusFilterChange={handleStatusFilterChange}
           statusOptions={statusOptions}
           initiatedLabels={initiatedLabels}
           receivedLabels={receivedLabels}
           lifecycleFilter={lifecycleFilter}
-          onLifecycleFilterChange={handleLifecycleFilterChange}
           domain={seekerDomainId}
           onSelectAllMatching={fetchAllSeekers}
           verificationCounts={verificationCounts}
           verificationTab={verificationTab}
           joining={joining}
-          onJoiningChange={setJoining}
+          filters={filters}
+          onFiltersChange={changeFilters}
           onVerificationTabChange={handleVerificationTabChange}
         />
       )}
@@ -1907,25 +1939,24 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
   // Same rollup shape and fetch as SeekersTab; only the labels differ.
   const providerDomainId = domainId;
   const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [lifecycleFilter, setLifecycleFilter] = useLifecycleUrlFilter();
   const [verificationTab, handleVerificationTabChange] = useVerificationTab(setPage);
-  const [joining, setJoining] = useJoiningFilter(setPage);
-  const handleStatusFilterChange = (next: StatusFilter) => {
-    setPage(1);
-    setStatusFilter(next);
-  };
-  const handleLifecycleFilterChange = (next: LifecycleFilterValue) => {
-    setPage(1);
-    setLifecycleFilter(next);
-  };
+  const { data: unfiltered } = useDashboard(
+    providerDomainId ? { domain: providerDomainId, page: 1, limit: PAGE_SIZE } : undefined,
+  );
+  const { filters, statusPending, changeFilters } = useUrlFilters(
+    setPage,
+    knownStatusesOf(unfiltered, providerDomainId),
+  );
+  const statusFilter = statusFilterOf(filters.statuses);
+  const lifecycleFilter = lifecycleOf(filters.profileStatuses);
+  const joining: JoiningDates = { from: filters.from, to: filters.to };
   const filterActive = statusFilter !== 'all';
   const {
     data: dashboard,
     isLoading,
     isError,
   } = useDashboard(
-    providerDomainId
+    providerDomainId && !statusPending
       ? {
           domain: providerDomainId,
           page,
@@ -2110,7 +2141,7 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
         </MetricGroup>
       </div>
 
-      {isLoading ? (
+      {isLoading || statusPending ? (
         <LoadingCard />
       ) : isError ? (
         <ErrorCard />
@@ -2123,18 +2154,17 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
           pageSize={PAGE_SIZE}
           onPageChange={setPage}
           statusFilter={statusFilter}
-          onStatusFilterChange={handleStatusFilterChange}
           statusOptions={statusOptions}
           initiatedLabels={initiatedLabels}
           receivedLabels={receivedLabels}
           lifecycleFilter={lifecycleFilter}
-          onLifecycleFilterChange={handleLifecycleFilterChange}
           domain={providerDomainId}
           onSelectAllMatching={fetchAllProviders}
           verificationCounts={verificationCounts}
           verificationTab={verificationTab}
           joining={joining}
-          onJoiningChange={setJoining}
+          filters={filters}
+          onFiltersChange={changeFilters}
           onVerificationTabChange={handleVerificationTabChange}
         />
       )}

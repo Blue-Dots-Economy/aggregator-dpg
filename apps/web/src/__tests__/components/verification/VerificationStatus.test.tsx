@@ -57,7 +57,7 @@ describe('<VerificationStatus />', () => {
 
     rerender(<VerificationStatus verification={row()} lifecycle="draft" requiredFields={FOUR} />);
     expect(screen.queryByText(/^progress/)).toBeNull();
-    expect(screen.getByText('note_draft')).toBeInTheDocument();
+    expect(screen.queryByText(/^note_/)).toBeNull();
 
     rerender(<VerificationStatus verification={row()} lifecycle="live" requiredFields={[]} />);
     expect(screen.queryByText(/^progress/)).toBeNull();

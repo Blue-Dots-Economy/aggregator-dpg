@@ -16,6 +16,7 @@ import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { LifecyclePill } from '../LifecyclePill';
 import { VerificationPill } from './VerificationStatus';
+import { REVOKE_BUTTON_CLASS } from './VerifyButton';
 import { HttpError } from '../../services/http';
 import type { VerificationScreen, VerifySaveResponse } from '../../services/verification.service';
 import type { LifecycleStatus } from '../../types';
@@ -68,6 +69,7 @@ export function VerifyDialog({
   typeLabel,
   lifecycle,
   rowStatus,
+  revoke,
   fieldLabels,
   onClose,
   onSaved,
@@ -81,6 +83,8 @@ export function VerifyDialog({
   lifecycle: LifecycleStatus | undefined;
   /** The row's verification status, shown until the profile's details load. */
   rowStatus: RowVerification['status'] | undefined;
+  /** The popup was opened from Revoke, so details can only lose ticks. */
+  revoke: boolean;
   /** The domain's field titles from its item schema. */
   fieldLabels?: FieldLabels | undefined;
   /** Called when the popup closes without saving. */
@@ -110,7 +114,7 @@ export function VerifyDialog({
   }, []);
 
   const data = screen.data && screen.data.status !== 'not_applicable' ? screen.data : undefined;
-  const draft = lifecycle === 'draft';
+  const removeOnly = removeOnlyReason(lifecycle, revoke);
   const plan = data ? planSave(data, edits) : null;
   const errorCode = save.error instanceof HttpError ? save.error.code : undefined;
   let status = rowStatus;
@@ -197,7 +201,7 @@ export function VerifyDialog({
               screen={data}
               edits={edits}
               labels={fieldLabels}
-              draft={draft}
+              removeOnly={removeOnly}
               onEdit={setEdit}
               onTickAll={() => setEdits((prev) => tickAllFilled(data, prev))}
             />
@@ -210,7 +214,7 @@ export function VerifyDialog({
               plan={plan}
               screen={data}
               labels={fieldLabels}
-              draft={draft}
+              removeOnly={removeOnly}
               loading={screen.isPending}
               loadFailed={screen.isError}
               errorKey={
@@ -226,13 +230,13 @@ export function VerifyDialog({
             </Button>
             {data && plan && (
               <Button
-                kind="primary"
-                icon={<ShieldCheck size={15} />}
+                kind={revoke ? 'ghost' : 'primary'}
+                icon={revoke ? <Ban size={15} aria-hidden="true" /> : <ShieldCheck size={15} />}
                 disabled={!plan.canSave || save.isPending}
                 onClick={submit}
-                className="min-h-11 justify-center sm:min-h-0"
+                className={`min-h-11 justify-center sm:min-h-0 ${revoke ? REVOKE_BUTTON_CLASS : ''}`}
               >
-                {save.isPending ? t('saving') : saveLabel(plan, t)}
+                {save.isPending ? t('saving') : saveLabel(plan, revoke, t)}
               </Button>
             )}
           </div>
@@ -245,14 +249,37 @@ export function VerifyDialog({
 
 type Translate = ReturnType<typeof useTranslations<'dashboard.verify'>>;
 
+/** Why the popup only takes ticks off: the profile is a draft, or it was opened from Revoke. */
+type RemoveOnly = 'draft' | 'revoke' | null;
+
+function removeOnlyReason(lifecycle: LifecycleStatus | undefined, revoke: boolean): RemoveOnly {
+  if (lifecycle === 'draft') return 'draft';
+  return revoke ? 'revoke' : null;
+}
+
+/** Message keys for a ✓ that cannot be used, and for the footer when nothing is chosen. */
+const REMOVE_ONLY_KEYS = {
+  draft: { tick: 'not_verifiable_draft', hint: 'hint_draft' },
+  revoke: { tick: 'tick_use_verify', hint: 'hint_revoke' },
+} as const;
+
+/** The footer hint for a popup that only takes ticks off; a draft with no tick says only that it is a draft. */
+function removeOnlyHint(removeOnly: 'draft' | 'revoke', screen: VerificationScreen): string {
+  const anyTick = Object.values(screen.fields).some((f) => f.state === 'verified');
+  return removeOnly === 'draft' && !anyTick
+    ? 'hint_draft_no_ticks'
+    : REMOVE_ONLY_KEYS[removeOnly].hint;
+}
+
 /** The save button's label, naming what the save does. */
-function saveLabel(plan: SavePlan, t: Translate): string {
+function saveLabel(plan: SavePlan, revoke: boolean, t: Translate): string {
   if (plan.revoke.length > 0) {
     return plan.verify.length > 0
       ? t('save_verify_remove', { verify: plan.verify.length, remove: plan.revoke.length })
       : t('save_remove', { remove: plan.revoke.length });
   }
-  return plan.verify.length > 0 ? t('save_verify', { count: plan.verify.length }) : t('verify');
+  if (plan.verify.length > 0) return t('save_verify', { count: plan.verify.length });
+  return t(revoke ? 'revoke' : 'verify');
 }
 
 /** The toast after a save, from the status before and after it. */
@@ -298,7 +325,7 @@ function FooterText({
   plan,
   screen,
   labels,
-  draft,
+  removeOnly,
   loading,
   loadFailed,
   errorKey,
@@ -306,8 +333,8 @@ function FooterText({
   plan: SavePlan | null;
   screen: VerificationScreen | undefined;
   labels: FieldLabels | undefined;
-  /** The profile is a draft, so details can only lose ticks. */
-  draft: boolean;
+  /** Why details can only lose ticks, or `null` when they can also be ticked. */
+  removeOnly: RemoveOnly;
   loading: boolean;
   loadFailed: boolean;
   errorKey: string | null;
@@ -319,7 +346,8 @@ function FooterText({
     return <span className="text-rose-600">{t('load_failed')}</span>;
   }
   if (plan.result === 'nothing') {
-    if (draft) return <span className="text-ink-500">{t('hint_draft')}</span>;
+    if (removeOnly)
+      return <span className="text-ink-500">{t(removeOnlyHint(removeOnly, screen))}</span>;
     const anyTickable = Object.values(screen.fields).some((f) => isTickable(f.state));
     return (
       <span className="text-ink-500">{t(anyTickable ? 'hint_start' : 'hint_all_verified')}</span>
@@ -382,22 +410,22 @@ function ScreenBody({
   screen,
   edits,
   labels,
-  draft,
+  removeOnly,
   onEdit,
   onTickAll,
 }: Readonly<{
   screen: VerificationScreen;
   edits: Readonly<Record<string, VerifyEdit>>;
   labels: FieldLabels | undefined;
-  /** The profile is a draft, so details can only lose ticks. */
-  draft: boolean;
+  /** Why details can only lose ticks, or `null` when they can also be ticked. */
+  removeOnly: RemoveOnly;
   onEdit: (field: string, edit: VerifyEdit | null) => void;
   onTickAll: () => void;
 }>) {
   const t = useTranslations('dashboard.verify');
   const shown = (fields: string[]) => fields.filter((f) => Object.hasOwn(screen.fields, f));
   const canTickAll =
-    !draft &&
+    !removeOnly &&
     Object.entries(screen.fields).some(([field, f]) => !edits[field] && isTickable(f.state));
   const optional = shown(screen.optional);
   return (
@@ -422,7 +450,7 @@ function ScreenBody({
         screen={screen}
         edits={edits}
         labels={labels}
-        draft={draft}
+        removeOnly={removeOnly}
         onEdit={onEdit}
       />
       {optional.length > 0 && (
@@ -435,7 +463,7 @@ function ScreenBody({
             screen={screen}
             edits={edits}
             labels={labels}
-            draft={draft}
+            removeOnly={removeOnly}
             onEdit={onEdit}
           />
         </>
@@ -449,14 +477,14 @@ function FieldList({
   screen,
   edits,
   labels,
-  draft,
+  removeOnly,
   onEdit,
 }: Readonly<{
   fields: string[];
   screen: VerificationScreen;
   edits: Readonly<Record<string, VerifyEdit>>;
   labels: FieldLabels | undefined;
-  draft: boolean;
+  removeOnly: RemoveOnly;
   onEdit: (field: string, edit: VerifyEdit | null) => void;
 }>) {
   return (
@@ -468,7 +496,7 @@ function FieldList({
           screen={screen}
           edit={edits[field]}
           labels={labels}
-          draft={draft}
+          removeOnly={removeOnly}
           onEdit={(edit) => onEdit(field, edit)}
         />
       ))}
@@ -521,14 +549,14 @@ function FieldRow({
   screen,
   edit,
   labels,
-  draft,
+  removeOnly,
   onEdit,
 }: Readonly<{
   field: string;
   screen: VerificationScreen;
   edit: VerifyEdit | undefined;
   labels: FieldLabels | undefined;
-  draft: boolean;
+  removeOnly: RemoveOnly;
   onEdit: (edit: VerifyEdit | null) => void;
 }>) {
   const t = useTranslations('dashboard.verify');
@@ -561,21 +589,30 @@ function FieldRow({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
-        <FieldActions state={state.state} edit={edit} draft={draft} onEdit={onEdit} />
+        <FieldActions state={state.state} edit={edit} removeOnly={removeOnly} onEdit={onEdit} />
       </div>
     </li>
   );
 }
 
+/** Why a detail's ✓ cannot be used, or `null` when it can; a detail never filled in says so first. */
+function blockedTickKey(
+  state: VerificationScreen['fields'][string]['state'],
+  removeOnly: RemoveOnly,
+): string | null {
+  if (state === 'not_added') return 'action_not_added';
+  return removeOnly ? REMOVE_ONLY_KEYS[removeOnly].tick : null;
+}
+
 function FieldActions({
   state,
   edit,
-  draft,
+  removeOnly,
   onEdit,
 }: Readonly<{
   state: VerificationScreen['fields'][string]['state'];
   edit: VerifyEdit | undefined;
-  draft: boolean;
+  removeOnly: RemoveOnly;
   onEdit: (edit: VerifyEdit | null) => void;
 }>) {
   const t = useTranslations('dashboard.verify');
@@ -620,8 +657,9 @@ function FieldActions({
       </button>
     );
   }
-  if (state === 'not_added' || draft) {
-    const reason = t(draft ? 'not_verifiable_draft' : 'action_not_added');
+  const blockedKey = blockedTickKey(state, removeOnly);
+  if (blockedKey) {
+    const reason = t(blockedKey);
     return (
       <button
         type="button"
