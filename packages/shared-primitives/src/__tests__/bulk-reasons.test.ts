@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BULK_UPLOAD_FAILURE_REASONS } from './index.js';
+import { BULK_UPLOAD_FAILURE_REASONS } from '../bulk-reasons/index.js';
 
 describe('BULK_UPLOAD_FAILURE_REASONS', () => {
   it('lists each code once, without a detail suffix', () => {
