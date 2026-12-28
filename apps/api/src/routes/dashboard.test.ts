@@ -303,6 +303,17 @@ describe('GET /v1/dashboard', () => {
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({ verification: 'needs_review' }));
   });
 
+  it('forwards a status list to signalstack unchanged', async () => {
+    const spy = vi.spyOn(writer, 'fetchDashboard');
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/dashboard?domain=seeker&status=new,active',
+      headers: { authorization: 'Bearer agg-a-approved-with-org' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ status: 'new,active' }));
+  });
+
   it('rejects an unknown ?verification= tab with 400', async () => {
     const res = await app.inject({
       method: 'GET',
@@ -521,6 +532,17 @@ describe('GET /v1/dashboard', () => {
       headers: { authorization: 'Bearer agg-a-approved-with-org' },
     });
     expect(res.statusCode).toBe(400);
+  });
+
+  it('400 on a status list with an empty or repeated value', async () => {
+    for (const status of ['new,', ',new', 'new,,active', 'new,new', 'new,at-risk!']) {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/v1/dashboard?status=${encodeURIComponent(status)}`,
+        headers: { authorization: 'Bearer agg-a-approved-with-org' },
+      });
+      expect(res.statusCode, status).toBe(400);
+    }
   });
 
   it('exports the seeded CSV body with the right headers', async () => {

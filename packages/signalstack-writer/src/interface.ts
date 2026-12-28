@@ -226,6 +226,7 @@ export interface SignalStackDashboardQuery {
   actingOrgId: string;
   page?: number;
   limit?: number;
+  /** One profile status, or a comma list matching any of them. */
   status?: string;
   domain?: string;
   /**

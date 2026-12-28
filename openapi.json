@@ -36491,12 +36491,13 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 32,
-              "pattern": "^[a-z0-9_]+$"
+              "maxLength": 200,
+              "pattern": "^[a-z0-9_]{1,32}(,[a-z0-9_]{1,32})*$"
             },
             "in": "query",
             "name": "status",
-            "required": false
+            "required": false,
+            "description": "One profile status, or a comma list matching any of them (status=new,active)."
           },
           {
             "schema": {

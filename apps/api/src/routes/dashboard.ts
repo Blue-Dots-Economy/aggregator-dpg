@@ -34,6 +34,9 @@ const DASHBOARD_LIFECYCLE = ['draft', 'live'] as const;
  */
 const EXPORT_MAX_ITEM_IDS = 1000;
 
+/** One status value or a comma list of them, each alphanumeric + underscore. */
+const STATUS_LIST = /^[a-z0-9_]{1,32}(,[a-z0-9_]{1,32})*$/i;
+
 /**
  * Dashboard query schema.
  *
@@ -48,9 +51,11 @@ const DashboardQuerySchema = z.object({
     .string()
     .trim()
     .min(1)
-    .max(32)
-    .regex(/^[a-z0-9_]+$/i, 'status must be alphanumeric + underscore')
-    .optional(),
+    .max(200)
+    .regex(STATUS_LIST, 'status must be one value or a comma list, each alphanumeric + underscore')
+    .refine((v) => new Set(v.split(',')).size === v.split(',').length, 'status repeats a value')
+    .optional()
+    .describe('One profile status, or a comma list matching any of them (status=new,active).'),
   /**
    * Narrows the participant list to one lifecycle, filtered and paginated upstream.
    * When absent, {@link DASHBOARD_LIFECYCLE} is used.
