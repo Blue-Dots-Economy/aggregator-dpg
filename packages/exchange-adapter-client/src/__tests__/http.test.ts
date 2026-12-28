@@ -8,6 +8,9 @@ import {
   buildExchangePreview,
   buildHandshakeEvent,
   buildHandshakeRequest,
+  buildMappingContent,
+  buildSchemaView,
+  buildSelfView,
 } from '../testing.js';
 
 const CTX: ExchangeCallContext = { actor: 'admin@example.org', requestId: 'req-abc' };
@@ -138,6 +141,21 @@ describe('HttpExchangeAdapterClient requests', () => {
       run: (c) => c.resendRequest(CTX, 'req-1'),
     },
     {
+      name: 'setRequestMappings',
+      method: 'PUT',
+      url: '/requests/req-1/mappings',
+      body: { mappings },
+      reply: req,
+      run: (c) => c.setRequestMappings(CTX, 'req-1', { mappings }),
+    },
+    {
+      name: 'withdrawRequest',
+      method: 'POST',
+      url: '/requests/req-1/withdraw',
+      reply: { ...req, state: 'withdrawn' },
+      run: (c) => c.withdrawRequest(CTX, 'req-1'),
+    },
+    {
       name: 'suspendExchange',
       method: 'POST',
       url: '/exchanges/x/suspend',
@@ -165,6 +183,75 @@ describe('HttpExchangeAdapterClient requests', () => {
       url: '/exchanges/x',
       reply: { status: 'absent', deleted: 1 },
       run: (c) => c.removeExchange(CTX, 'x'),
+    },
+    {
+      name: 'getSelf',
+      method: 'GET',
+      url: '/self',
+      reply: buildSelfView({ registered: true, published: true, revision: 2, projectionTtl: 7200 }),
+      run: (c) => c.getSelf(CTX),
+    },
+    {
+      name: 'publishSelf',
+      method: 'POST',
+      url: '/self/publish',
+      body: { projectionTtl: 3600 },
+      reply: buildSelfView({ registered: true, published: true, revision: 3 }),
+      run: (c) => c.publishSelf(CTX, { projectionTtl: 3600 }),
+    },
+    {
+      name: 'setMappings with content',
+      method: 'PUT',
+      url: '/exchanges/x/mappings',
+      body: { mappings: [{ ...mappings[0], content: '{"request":"$"}' }] },
+      reply: peer,
+      run: (c) =>
+        c.setMappings(CTX, 'x', { mappings: [{ ...mappings[0]!, content: '{"request":"$"}' }] }),
+    },
+    {
+      name: 'getMapping',
+      method: 'GET',
+      url: '/exchanges/x/mapping?schemaPack=https%3A%2F%2Fb.example.org%2Fp',
+      reply: buildMappingContent(),
+      run: (c) => c.getMapping(CTX, 'x', { schemaPack: 'https://b.example.org/p' }),
+    },
+    {
+      name: 'checkMapping',
+      method: 'POST',
+      url: '/mappings/check',
+      body: { content: 'a: 1' },
+      reply: { valid: false, format: 'yaml', errors: [{ message: 'bad', line: 3 }] },
+      run: (c) => c.checkMapping(CTX, { content: 'a: 1' }),
+    },
+    {
+      name: 'testMapping',
+      method: 'POST',
+      url: '/mappings/test',
+      body: { exchangeId: 'x', schemaPack: 'p', mapTo: 'q', content: 'a: 1', sample: { id: 1 } },
+      reply: {
+        source: 'sample',
+        input: { id: 1 },
+        output: { id: '1' },
+        errors: [{ message: 'm' }],
+      },
+      run: (c) =>
+        c.testMapping(CTX, {
+          exchangeId: 'x',
+          schemaPack: 'p',
+          mapTo: 'q',
+          content: 'a: 1',
+          sample: { id: 1 },
+        }),
+    },
+    {
+      name: 'getSchema',
+      method: 'GET',
+      url: '/schemas?pack=https%3A%2F%2Fa.example.org%2Fp',
+      reply: buildSchemaView({
+        sections: [{ title: 'Basics', fields: ['name'] }],
+        fields: [{ name: 'name', required: true, private: false, enum: ['a', 1, true] }],
+      }),
+      run: (c) => c.getSchema(CTX, { pack: 'https://a.example.org/p' }),
     },
     {
       name: 'listEvents with exchange',
@@ -320,6 +407,42 @@ describe('HttpExchangeAdapterClient timeout and retry', () => {
     const { client } = build(fetchMock as unknown as typeof fetch, { maxRetries: 1 });
     expect((await client.removeExchange(CTX, 'b.test')).success).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not resend a publish after a timeout or a 5xx, but does after a 429', async () => {
+    const timeout = Object.assign(new Error('t'), { name: 'TimeoutError' });
+    const lost = vi
+      .fn()
+      .mockRejectedValueOnce(timeout)
+      .mockResolvedValue(json(200, buildSelfView()));
+    await build(lost as unknown as typeof fetch, { maxRetries: 2 }).client.publishSelf(CTX, {});
+    expect(lost).toHaveBeenCalledTimes(1);
+
+    const down = vi.fn(async () => json(500, { error: 'INTERNAL', message: 'sign failed' }));
+    await build(down as unknown as typeof fetch, { maxRetries: 2 }).client.publishSelf(CTX, {});
+    expect(down).toHaveBeenCalledTimes(1);
+
+    const busy = vi
+      .fn()
+      .mockResolvedValueOnce(json(429, { error: 'BUSY', message: 'later' }))
+      .mockResolvedValueOnce(json(200, buildSelfView({ published: true })));
+    const r = await build(busy as unknown as typeof fetch, { maxRetries: 1 }).client.publishSelf(
+      CTX,
+      {},
+    );
+    expect(r.success).toBe(true);
+    expect(busy).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports getSelf 404 (publishing not configured) as REJECTED with status 404', async () => {
+    const fetchMock = vi.fn(async () =>
+      json(404, { error: 'NOT_FOUND', message: 'not configured' }),
+    );
+    const { client } = build(fetchMock as unknown as typeof fetch, { maxRetries: 2 });
+    const r = await client.getSelf(CTX);
+    expect(!r.success && r.error.code).toBe(CODES.REJECTED);
+    expect(!r.success && r.error.details).toMatchObject({ status: 404 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('does not retry a 4xx answer', async () => {
@@ -490,6 +613,92 @@ describe('HttpExchangeAdapterClient error mapping', () => {
     expect(r.error.code).toBe(CODES.REJECTED);
     expect(r.error.message).toBe('the reason');
     expect(r.error.details).toMatchObject({ status, adapterCode });
+  });
+
+  it('keeps the errors of a refused mapping in the details', async () => {
+    const errors = [{ message: 'bad expression', line: 4 }, { message: 'no required' }];
+    const fetchMock = vi.fn(async () =>
+      json(400, { error: 'MAPPING_INVALID', message: 'the mapping does not check', errors }),
+    );
+    const { client } = build(fetchMock as unknown as typeof fetch);
+    const r = await client.setMappings(CTX, 'x', { mappings: [] });
+    expect(!r.success && r.error.code).toBe(CODES.REJECTED);
+    expect(!r.success && r.error.details).toMatchObject({
+      status: 400,
+      adapterCode: 'MAPPING_INVALID',
+      errors,
+    });
+  });
+
+  it('drops a malformed errors list but keeps the refusal', async () => {
+    const fetchMock = vi.fn(async () =>
+      json(400, { error: 'MAPPING_INVALID', message: 'no', errors: 'x' }),
+    );
+    const { client } = build(fetchMock as unknown as typeof fetch);
+    const r = await client.setMappings(CTX, 'x', { mappings: [] });
+    expect(!r.success && r.error.details).toMatchObject({ adapterCode: 'MAPPING_INVALID' });
+    expect(!r.success && r.error.details).not.toHaveProperty('errors');
+  });
+
+  it('keeps the packs of a refused connect in the details', async () => {
+    const fetchMock = vi.fn(async () =>
+      json(409, {
+        error: 'PACKS_ALREADY_GRANTED',
+        message: 'already granted',
+        packs: ['p1', 'p2'],
+      }),
+    );
+    const { client } = build(fetchMock as unknown as typeof fetch);
+    const r = await client.connectExchange(CTX, { domain: 'b', schemaPacks: ['p1'], mappings: [] });
+    expect(!r.success && r.error.code).toBe(CODES.REJECTED);
+    expect(!r.success && r.error.details).toMatchObject({
+      status: 409,
+      adapterCode: 'PACKS_ALREADY_GRANTED',
+      packs: ['p1', 'p2'],
+    });
+  });
+
+  it('drops a malformed packs list but keeps the refusal', async () => {
+    const fetchMock = vi.fn(async () =>
+      json(409, { error: 'REQUEST_PENDING', message: 'pending', packs: 'x' }),
+    );
+    const { client } = build(fetchMock as unknown as typeof fetch);
+    const r = await client.connectExchange(CTX, { domain: 'b', schemaPacks: ['p1'], mappings: [] });
+    expect(!r.success && r.error.details).toMatchObject({ adapterCode: 'REQUEST_PENDING' });
+    expect(!r.success && r.error.details).not.toHaveProperty('packs');
+  });
+
+  it('reports a 409 NOT_PENDING on withdraw with its adapter code', async () => {
+    const fetchMock = vi.fn(async () =>
+      json(409, { error: 'NOT_PENDING', message: 'not pending' }),
+    );
+    const { client } = build(fetchMock as unknown as typeof fetch);
+    const r = await client.withdrawRequest(CTX, 'req-1');
+    expect(!r.success && r.error.details).toMatchObject({
+      status: 409,
+      adapterCode: 'NOT_PENDING',
+    });
+  });
+
+  it('reports a 409 NO_SAMPLE as REJECTED with its adapter code', async () => {
+    const fetchMock = vi.fn(async () => json(409, { error: 'NO_SAMPLE', message: 'paste one' }));
+    const { client } = build(fetchMock as unknown as typeof fetch);
+    const r = await client.testMapping(CTX, {
+      exchangeId: 'x',
+      schemaPack: 'p',
+      mapTo: 'q',
+      content: 'a',
+    });
+    expect(!r.success && r.error.details).toMatchObject({ status: 409, adapterCode: 'NO_SAMPLE' });
+  });
+
+  it('reports a 502 for an unfetchable mapping URL as PEER_FAILED', async () => {
+    const fetchMock = vi.fn(async () =>
+      json(502, { error: 'FETCH_FAILED', message: 'cannot fetch' }),
+    );
+    const { client } = build(fetchMock as unknown as typeof fetch);
+    const r = await client.getMapping(CTX, 'x', { schemaPack: 'p' });
+    expect(!r.success && r.error.code).toBe(CODES.PEER_FAILED);
   });
 
   it('keeps a 4xx without a JSON body, with the status as the message', async () => {

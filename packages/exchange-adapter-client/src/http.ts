@@ -19,14 +19,22 @@ import type { SignalStackTokenProviderBase } from '@aggregator-dpg/signalstack-w
 import {
   EXCHANGE_ADAPTER_ERROR_CODES,
   ExchangeAdapterClientBase,
+  CheckMappingResponseSchema,
   ExchangePreviewSchema,
   ExchangeSchema,
   HandshakeEventSchema,
   HandshakeRequestSchema,
+  MappingContentSchema,
+  MappingErrorSchema,
   RemoveExchangeResponseSchema,
   ResumeExchangeResponseSchema,
+  SchemaViewSchema,
+  SelfViewSchema,
   SuspendExchangeResponseSchema,
+  TestMappingResponseSchema,
   type ApproveRequestBody,
+  type CheckMappingRequest,
+  type CheckMappingResponse,
   type ConnectExchangeRequest,
   type EventFilter,
   type Exchange,
@@ -35,12 +43,20 @@ import {
   type ExchangeResult,
   type HandshakeEvent,
   type HandshakeRequest,
+  type MappingContent,
+  type MappingQuery,
   type PreviewExchangeRequest,
+  type PublishSelfRequest,
   type RemoveExchangeResponse,
   type RequestFilter,
   type ResumeExchangeResponse,
+  type SchemaQuery,
+  type SchemaView,
+  type SelfView,
   type SetMappingsRequest,
   type SuspendExchangeResponse,
+  type TestMappingRequest,
+  type TestMappingResponse,
 } from './interface.js';
 
 /** Path prefix of the Adapter's Operator APIs. */
@@ -66,8 +82,18 @@ export interface HttpExchangeAdapterClientConfig {
   fetchImpl?: typeof fetch;
 }
 
-/** The error body of the Adapter: `{error, message}`. */
-const AdapterErrorSchema = z.object({ error: z.string(), message: z.string() });
+/**
+ * The error body of the Adapter: `{error, message}`. A refused mapping
+ * (`MAPPING_INVALID`) also carries `errors`, and a refused connect
+ * (`PACKS_ALREADY_GRANTED`, `REQUEST_PENDING`) carries `packs`, both kept in the
+ * error's details; a malformed `errors` or `packs` is dropped.
+ */
+const AdapterErrorSchema = z.object({
+  error: z.string(),
+  message: z.string(),
+  errors: z.array(MappingErrorSchema).optional().catch(undefined),
+  packs: z.array(z.string()).optional().catch(undefined),
+});
 
 /** True when `s` is a status worth retrying: `429` or any `5xx`. */
 function isRetryableStatus(s: number): boolean {
@@ -224,6 +250,32 @@ export class HttpExchangeAdapterClient extends ExchangeAdapterClientBase {
     });
   }
 
+  override setRequestMappings(
+    ctx: ExchangeCallContext,
+    requestId: string,
+    input: SetMappingsRequest,
+  ): Promise<ExchangeResult<HandshakeRequest>> {
+    return this.send(ctx, {
+      operation: 'setRequestMappings',
+      method: 'PUT',
+      path: `/requests/${encodeURIComponent(requestId)}/mappings`,
+      body: input,
+      schema: HandshakeRequestSchema,
+    });
+  }
+
+  override withdrawRequest(
+    ctx: ExchangeCallContext,
+    requestId: string,
+  ): Promise<ExchangeResult<HandshakeRequest>> {
+    return this.send(ctx, {
+      operation: 'withdrawRequest',
+      method: 'POST',
+      path: `/requests/${encodeURIComponent(requestId)}/withdraw`,
+      schema: HandshakeRequestSchema,
+    });
+  }
+
   override suspendExchange(
     ctx: ExchangeCallContext,
     id: string,
@@ -284,6 +336,81 @@ export class HttpExchangeAdapterClient extends ExchangeAdapterClientBase {
       path: '/events',
       query: { exchangeId: filter.exchangeId },
       schema: z.array(HandshakeEventSchema),
+    });
+  }
+
+  override getSelf(ctx: ExchangeCallContext): Promise<ExchangeResult<SelfView>> {
+    return this.send(ctx, {
+      operation: 'getSelf',
+      method: 'GET',
+      path: '/self',
+      schema: SelfViewSchema,
+    });
+  }
+
+  override publishSelf(
+    ctx: ExchangeCallContext,
+    input: PublishSelfRequest,
+  ): Promise<ExchangeResult<SelfView>> {
+    return this.send(ctx, {
+      operation: 'publishSelf',
+      method: 'POST',
+      path: '/self/publish',
+      body: input,
+      schema: SelfViewSchema,
+    });
+  }
+
+  override getMapping(
+    ctx: ExchangeCallContext,
+    id: string,
+    query: MappingQuery,
+  ): Promise<ExchangeResult<MappingContent>> {
+    return this.send(ctx, {
+      operation: 'getMapping',
+      method: 'GET',
+      path: `/exchanges/${encodeURIComponent(id)}/mapping`,
+      query: { schemaPack: query.schemaPack },
+      schema: MappingContentSchema,
+    });
+  }
+
+  override checkMapping(
+    ctx: ExchangeCallContext,
+    input: CheckMappingRequest,
+  ): Promise<ExchangeResult<CheckMappingResponse>> {
+    return this.send(ctx, {
+      operation: 'checkMapping',
+      method: 'POST',
+      path: '/mappings/check',
+      body: input,
+      schema: CheckMappingResponseSchema,
+    });
+  }
+
+  override testMapping(
+    ctx: ExchangeCallContext,
+    input: TestMappingRequest,
+  ): Promise<ExchangeResult<TestMappingResponse>> {
+    return this.send(ctx, {
+      operation: 'testMapping',
+      method: 'POST',
+      path: '/mappings/test',
+      body: input,
+      schema: TestMappingResponseSchema,
+    });
+  }
+
+  override getSchema(
+    ctx: ExchangeCallContext,
+    query: SchemaQuery,
+  ): Promise<ExchangeResult<SchemaView>> {
+    return this.send(ctx, {
+      operation: 'getSchema',
+      method: 'GET',
+      path: '/schemas',
+      query: { pack: query.pack },
+      schema: SchemaViewSchema,
     });
   }
 
@@ -463,7 +590,13 @@ export class HttpExchangeAdapterClient extends ExchangeAdapterClientBase {
       0,
       MAX_MESSAGE_CHARS,
     );
-    const details = { operation: call.operation, status, adapterCode };
+    const details = {
+      operation: call.operation,
+      status,
+      adapterCode,
+      ...(body.success && body.data.errors ? { errors: body.data.errors } : {}),
+      ...(body.success && body.data.packs ? { packs: body.data.packs } : {}),
+    };
 
     if (status === 401 || status === 403) {
       return err(

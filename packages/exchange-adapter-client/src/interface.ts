@@ -21,7 +21,11 @@ export const EXCHANGE_ADAPTER_ERROR_CODES = {
   UNREACHABLE: 'EXCHANGE_ADAPTER_UNREACHABLE',
   /** The Adapter refused this service's token (401 or 403) after one token refresh. */
   AUTH_FAILED: 'EXCHANGE_ADAPTER_AUTH_FAILED',
-  /** The Adapter refused the call (4xx other than 401 and 403). `details.status` is the HTTP status. */
+  /**
+   * The Adapter refused the call (4xx other than 401 and 403). `details.status` is the HTTP status,
+   * `details.adapterCode` its error code (e.g. `PACKS_ALREADY_GRANTED`, `REQUEST_PENDING`, `NOT_PENDING`)
+   * and `details.packs` the packs a 409 names.
+   */
   REJECTED: 'EXCHANGE_ADAPTER_REJECTED',
   /** The Adapter could not fetch or verify the other exchange (502 with an error body). */
   PEER_FAILED: 'EXCHANGE_ADAPTER_PEER_FAILED',
@@ -41,6 +45,16 @@ export const MappingSchema = z.object({
 });
 export type Mapping = z.infer<typeof MappingSchema>;
 
+/**
+ * One mapping in a connect or set-mappings body. `content` is the mapping text
+ * (JSON or YAML) in place of `mapping`: the Adapter checks it, saves it, and
+ * answers with the resulting `mapping` URL.
+ */
+export const MappingInputSchema = MappingSchema.extend({
+  content: z.string().min(1).optional(),
+});
+export type MappingInput = z.infer<typeof MappingInputSchema>;
+
 /** A peer exchange. `status` is `active`, `inactive` or `suspended`. */
 export const ExchangeSchema = z.object({
   id: z.string(),
@@ -56,6 +70,20 @@ export const ExchangeSchema = z.object({
 });
 export type Exchange = z.infer<typeof ExchangeSchema>;
 
+/**
+ * How this exchange stands with another one: `status` is `active`, `suspended`
+ * or `none`. `grantedPacks` are the packs it grants us (active or suspended);
+ * `pendingPacks` are the packs of our pending outgoing request(s), whose id
+ * (the newest) is `pendingRequestId`.
+ */
+export const ConnectionSchema = z.object({
+  status: z.string(),
+  grantedPacks: z.array(z.string()),
+  pendingRequestId: z.string().optional(),
+  pendingPacks: z.array(z.string()),
+});
+export type Connection = z.infer<typeof ConnectionSchema>;
+
 /** Another exchange's verified documents, before connecting. */
 export const ExchangePreviewSchema = z.object({
   id: z.string(),
@@ -68,10 +96,12 @@ export const ExchangePreviewSchema = z.object({
   ageGatedDomains: z.array(z.string()),
   operatingProfile: z.array(z.string()).nullable(),
   ownSchemas: z.array(z.string()),
+  /** Our current relationship with this exchange. */
+  connection: ConnectionSchema,
 });
 export type ExchangePreview = z.infer<typeof ExchangePreviewSchema>;
 
-/** A handshake request. `direction` is `incoming` or `outgoing`; `state` is `pending`, `granted`, `denied` or `expired`. */
+/** A handshake request. `direction` is `incoming` or `outgoing`; `state` is `pending`, `granted`, `denied`, `expired` or `withdrawn`. */
 export const HandshakeRequestSchema = z.object({
   requestId: z.string(),
   peer: z.string(),
@@ -120,6 +150,85 @@ export const RemoveExchangeResponseSchema = z.object({
 });
 export type RemoveExchangeResponse = z.infer<typeof RemoveExchangeResponseSchema>;
 
+/** This exchange's own publishing state. `registered` and `published` are false until the first publish. */
+export const SelfViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  registered: z.boolean(),
+  published: z.boolean(),
+  revision: z.number().int().optional(),
+  issuedAt: z.string().optional(),
+  /** Seconds a peer may cache the published documents. */
+  projectionTtl: z.number().int().optional(),
+  keyFingerprint: z.string().optional(),
+  schemaPacks: z.array(z.string()),
+});
+export type SelfView = z.infer<typeof SelfViewSchema>;
+
+/** The saved mapping of one pack, as text. `format` is `json` or `yaml`; `url` is where it is served. */
+export const MappingContentSchema = z.object({
+  schemaPack: z.string(),
+  mapTo: z.string(),
+  url: z.string(),
+  format: z.string(),
+  content: z.string(),
+});
+export type MappingContent = z.infer<typeof MappingContentSchema>;
+
+/** A problem found in a mapping; `line` (1-based) is present when the Adapter knows it. */
+export const MappingErrorSchema = z.object({
+  message: z.string(),
+  line: z.number().int().optional(),
+});
+export type MappingError = z.infer<typeof MappingErrorSchema>;
+
+/** Result of checking a mapping. `format` is what the text was read as. */
+export const CheckMappingResponseSchema = z.object({
+  valid: z.boolean(),
+  format: z.string().optional(),
+  errors: z.array(MappingErrorSchema),
+});
+export type CheckMappingResponse = z.infer<typeof CheckMappingResponseSchema>;
+
+/** A problem our schema finds in the converted record; `field` is present when it names one. */
+export const MappingTestErrorSchema = z.object({
+  field: z.string().optional(),
+  message: z.string(),
+});
+export type MappingTestError = z.infer<typeof MappingTestErrorSchema>;
+
+/** Result of running a mapping on one record: where the record came from, it, its conversion, and our schema's errors. */
+export const TestMappingResponseSchema = z.object({
+  source: z.enum(['live', 'sample']),
+  input: z.unknown(),
+  output: z.unknown(),
+  errors: z.array(MappingTestErrorSchema),
+});
+export type TestMappingResponse = z.infer<typeof TestMappingResponseSchema>;
+
+/** One field of a schema pack. `private` fields are held back from other exchanges. */
+export const SchemaFieldSchema = z.object({
+  name: z.string(),
+  title: z.string().optional(),
+  type: z.string().optional(),
+  required: z.boolean(),
+  private: z.boolean(),
+  enum: z.array(z.union([z.string(), z.number(), z.boolean()])).optional(),
+  format: z.string().optional(),
+  pattern: z.string().optional(),
+  description: z.string().optional(),
+});
+export type SchemaField = z.infer<typeof SchemaFieldSchema>;
+
+/** One of this exchange's schema packs, readable: its fields, grouped into sections when the schema has them. */
+export const SchemaViewSchema = z.object({
+  pack: z.string(),
+  title: z.string(),
+  sections: z.array(z.object({ title: z.string(), fields: z.array(z.string()) })).optional(),
+  fields: z.array(SchemaFieldSchema),
+});
+export type SchemaView = z.infer<typeof SchemaViewSchema>;
+
 // ─── Request bodies and queries ─────────────────────────────────────────────
 
 /** Body of the preview call. */
@@ -130,7 +239,7 @@ export type PreviewExchangeRequest = z.infer<typeof PreviewExchangeRequestSchema
 export const ConnectExchangeRequestSchema = z.object({
   domain: z.string().min(1),
   schemaPacks: z.array(z.string().min(1)),
-  mappings: z.array(MappingSchema),
+  mappings: z.array(MappingInputSchema),
 });
 export type ConnectExchangeRequest = z.infer<typeof ConnectExchangeRequestSchema>;
 
@@ -139,8 +248,39 @@ export const ApproveRequestBodySchema = z.object({ schemaPacks: z.array(z.string
 export type ApproveRequestBody = z.infer<typeof ApproveRequestBodySchema>;
 
 /** Body of the set-mappings call. */
-export const SetMappingsRequestSchema = z.object({ mappings: z.array(MappingSchema) });
+export const SetMappingsRequestSchema = z.object({ mappings: z.array(MappingInputSchema) });
 export type SetMappingsRequest = z.infer<typeof SetMappingsRequestSchema>;
+
+/** Body of the publish-self call. `projectionTtl` is positive seconds; 0 or absent means the Adapter's default (7200). */
+export const PublishSelfRequestSchema = z.object({
+  projectionTtl: z.number().int().nonnegative().optional(),
+});
+export type PublishSelfRequest = z.infer<typeof PublishSelfRequestSchema>;
+
+/** Query of the get-mapping call: the peer's pack whose mapping to read. */
+export const MappingQuerySchema = z.object({ schemaPack: z.string().min(1) });
+export type MappingQuery = z.infer<typeof MappingQuerySchema>;
+
+/** Body of the check-mapping call. */
+export const CheckMappingRequestSchema = z.object({ content: z.string().min(1) });
+export type CheckMappingRequest = z.infer<typeof CheckMappingRequestSchema>;
+
+/**
+ * Body of the test-mapping call. `sample` is one record of the peer's pack,
+ * needed only when this exchange has no live access to the peer for that pack.
+ */
+export const TestMappingRequestSchema = z.object({
+  exchangeId: z.string().min(1),
+  schemaPack: z.string().min(1),
+  mapTo: z.string().min(1),
+  content: z.string().min(1),
+  sample: z.record(z.string(), z.unknown()).optional(),
+});
+export type TestMappingRequest = z.infer<typeof TestMappingRequestSchema>;
+
+/** Query of the get-schema call: one of this exchange's own packs. */
+export const SchemaQuerySchema = z.object({ pack: z.string().min(1) });
+export type SchemaQuery = z.infer<typeof SchemaQuerySchema>;
 
 /** Filter of the list-requests call. */
 export const RequestFilterSchema = z.object({
@@ -209,7 +349,8 @@ export abstract class ExchangeAdapterClientBase {
    *
    * @param ctx - The acting person and trace id.
    * @param input - The domain, the packs asked for and this exchange's mappings.
-   * @returns ok(outgoing pending request); err with status 409 when one to that peer is pending.
+   * @returns ok(outgoing pending request); err with status 409 and adapter code PACKS_ALREADY_GRANTED
+   *   or REQUEST_PENDING (`details.packs` names the packs) when a pack asked for is already granted or pending.
    */
   abstract connectExchange(
     ctx: ExchangeCallContext,
@@ -252,12 +393,40 @@ export abstract class ExchangeAdapterClientBase {
   ): Promise<ExchangeResult<HandshakeRequest>>;
 
   /**
-   * Sends a request, or the answer to one, again.
+   * Sends a request, the answer to one, or a withdrawal again.
    *
    * @param ctx - The acting person and trace id.
    * @param requestId - The request to send again.
    */
   abstract resendRequest(
+    ctx: ExchangeCallContext,
+    requestId: string,
+  ): Promise<ExchangeResult<HandshakeRequest>>;
+
+  /**
+   * Replaces the mappings of our own pending outgoing request.
+   *
+   * @param ctx - The acting person and trace id.
+   * @param requestId - The outgoing pending request.
+   * @param input - The new mappings.
+   * @returns ok(request with the new mappings); err with status 409 and adapter code NOT_PENDING
+   *   unless it is our pending outgoing request, 400 MAPPING_INVALID for a mapping that does not check.
+   */
+  abstract setRequestMappings(
+    ctx: ExchangeCallContext,
+    requestId: string,
+    input: SetMappingsRequest,
+  ): Promise<ExchangeResult<HandshakeRequest>>;
+
+  /**
+   * Withdraws our pending outgoing request and tells the other exchange.
+   *
+   * @param ctx - The acting person and trace id.
+   * @param requestId - The outgoing pending request.
+   * @returns ok(request, state `withdrawn`, with `deliveredAt` or `deliveryError`); err with status 409
+   *   and adapter code NOT_PENDING unless it is our pending outgoing request.
+   */
+  abstract withdrawRequest(
     ctx: ExchangeCallContext,
     requestId: string,
   ): Promise<ExchangeResult<HandshakeRequest>>;
@@ -319,4 +488,74 @@ export abstract class ExchangeAdapterClientBase {
     ctx: ExchangeCallContext,
     filter: EventFilter,
   ): Promise<ExchangeResult<HandshakeEvent[]>>;
+
+  /**
+   * Reads this exchange's own publishing state.
+   *
+   * @param ctx - The acting person and trace id.
+   * @returns ok(self view); err with status 404 when publishing is not configured on the Adapter.
+   */
+  abstract getSelf(ctx: ExchangeCallContext): Promise<ExchangeResult<SelfView>>;
+
+  /**
+   * Registers this exchange the first time, then signs and writes its documents at the next revision.
+   *
+   * @param ctx - The acting person and trace id.
+   * @param input - The projection TTL in seconds.
+   * @returns ok(self view after publishing); err with status 400 for a bad body, 404 when publishing is not configured.
+   */
+  abstract publishSelf(
+    ctx: ExchangeCallContext,
+    input: PublishSelfRequest,
+  ): Promise<ExchangeResult<SelfView>>;
+
+  /**
+   * Reads the saved mapping of one of a peer's packs, as text.
+   *
+   * @param ctx - The acting person and trace id.
+   * @param id - The peer's exchange id.
+   * @param query - The peer's pack.
+   * @returns ok(mapping); err with status 404 when the pack has no mapping, code PEER_FAILED when its URL cannot be fetched.
+   */
+  abstract getMapping(
+    ctx: ExchangeCallContext,
+    id: string,
+    query: MappingQuery,
+  ): Promise<ExchangeResult<MappingContent>>;
+
+  /**
+   * Parses a mapping and compiles its expressions, without saving it.
+   *
+   * @param ctx - The acting person and trace id.
+   * @param input - The mapping text (JSON or YAML).
+   * @returns ok({valid, format, errors}); a mapping with errors is still ok, with `valid` false.
+   */
+  abstract checkMapping(
+    ctx: ExchangeCallContext,
+    input: CheckMappingRequest,
+  ): Promise<ExchangeResult<CheckMappingResponse>>;
+
+  /**
+   * Runs a mapping on one record and reports the result and our schema's errors.
+   *
+   * @param ctx - The acting person and trace id.
+   * @param input - The peer, its pack, our schema, the mapping text, and a sample record when there is no live access.
+   * @returns ok(result); err with status 409 and adapter code NO_SAMPLE when there is no live access and no sample.
+   */
+  abstract testMapping(
+    ctx: ExchangeCallContext,
+    input: TestMappingRequest,
+  ): Promise<ExchangeResult<TestMappingResponse>>;
+
+  /**
+   * Reads one of this exchange's own schema packs as a field list.
+   *
+   * @param ctx - The acting person and trace id.
+   * @param query - The pack.
+   * @returns ok(schema view); err with status 404 when the pack is not one of this exchange's.
+   */
+  abstract getSchema(
+    ctx: ExchangeCallContext,
+    query: SchemaQuery,
+  ): Promise<ExchangeResult<SchemaView>>;
 }
