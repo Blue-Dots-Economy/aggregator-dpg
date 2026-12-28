@@ -85,8 +85,6 @@ For each task in order:
 feat(T-XX.X.X): <imperative description>
 
 Refs #<sub-issue-number>
-
-Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
 ```
 
 Examples:
@@ -95,8 +93,6 @@ Examples:
 feat(T-01.1.1): init pnpm and pnpm-workspace.yaml
 
 Refs #312
-
-Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
 ```
 
 Rules:
@@ -105,6 +101,7 @@ Rules:
 - Never mix two T-references in one commit
 - Use `fix`/`chore`/`test`/`docs` instead of `feat` when more accurate
 - Sub-issue reference goes in commit **body** (`Refs #NNN`), never in the header — commitlint rejects `#NNN` in the header
+- No AI attribution trailers (see `CLAUDE.md`).
 
 ## Step 6 — Create PR (only after ALL tasks done)
 
@@ -129,8 +126,6 @@ Closes #NNN T-XX.X.X <description>
 Closes #NNN T-XX.X.X <description>
 
 Closes #<feature-issue-number>
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
 EOF
 )"
 ```

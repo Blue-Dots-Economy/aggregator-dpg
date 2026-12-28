@@ -63,8 +63,9 @@ docker-compose.dev.yml --profile storage up -d --build`. Three things that matte
 - **Onboarding is by invite only.** There is no public sign-up: an owner invites
   (`/v1/user/invite`, `/v1/org/invite`), the invitee registers from the link and
   becomes active after signing in with the emailed code (`/v1/user/activate`).
-- **`--build` is required, not optional.** `NEXT_PUBLIC_*` is baked into the web
-  image at build time.
+- **`--build` is required, not optional.** It rebuilds the images from the
+  working tree, so the run tests the current code. The web image takes no
+  `NEXT_PUBLIC_*` build args.
 
 Confirm from `wait_for_stack` that `config network` equals `$NETWORK`. If it
 prints something else, the api is reading a stale `AGGREGATOR_CONFIG_PATH` —
