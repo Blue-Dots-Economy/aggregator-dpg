@@ -12,6 +12,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { HexColorSchema } from '@aggregator-dpg/network-config/interface';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import { assertMessagesComplete, loadEmailMessageOverrides } from './legacy/messages.js';
@@ -34,13 +35,13 @@ const KEY_PREFIX = 'aggregator.';
 const AGGREGATOR_CONFIG_FILE = 'aggregator.config.yaml';
 const MESSAGES_FILE = join('emails', 'messages.properties');
 
-/** The brand fields the email shell needs; each must be set. */
+/** The brand fields the email shell needs; each must be set, and the colour must pass the live loader's rule. */
 const BrandFileSchema = z.object({
   aggregator: z.object({
     brand: z.object({
       short_name: z.string().min(1),
       long_name: z.string().min(1),
-      primary_color: z.string().min(1),
+      primary_color: HexColorSchema,
     }),
   }),
 });

@@ -16,13 +16,7 @@
  * @module ns-catalogue
  */
 
-/** One variable of a template's contract. */
-export interface NsVariableSpec {
-  name: string;
-  required: boolean;
-  type: 'string' | 'url';
-  sensitive?: true;
-}
+import type { NsVariableSpec } from '@aggregator-dpg/ns-contracts/interface';
 
 /** One email template entry. `locale` is left out so NS applies its default. */
 export interface NsTemplateEntry {

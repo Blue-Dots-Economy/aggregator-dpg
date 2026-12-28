@@ -13,7 +13,8 @@
  * @module ns-catalogue
  */
 
-import type { NsTemplateEntry, NsVariableSpec } from '../ns-rules.js';
+import type { NsVariableSpec } from '@aggregator-dpg/ns-contracts/interface';
+import type { NsTemplateEntry } from '../ns-rules.js';
 
 const TOKEN = /\{\{(\w+)\}\}/g;
 

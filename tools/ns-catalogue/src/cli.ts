@@ -26,16 +26,37 @@ const GIT_SEARCH_PATH = '/usr/bin:/bin';
  * Builds the default version, `<schemas short sha>-<yyyymmdd>` (UTC date).
  *
  * @param schemasDir - bluedots-schemas checkout.
- * @throws {Error} If the directory is not a git checkout.
+ * @throws {Error} If `git` cannot be run or cannot read the checkout's commit.
  */
 export function defaultVersion(schemasDir: string, now: Date): string {
   const sha = execFileSync('git', ['-C', schemasDir, 'rev-parse', '--short', 'HEAD'], {
     encoding: 'utf8',
     timeout: GIT_TIMEOUT_MS,
-    stdio: ['ignore', 'pipe', 'ignore'],
-    env: { ...process.env, PATH: GIT_SEARCH_PATH },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, PATH: GIT_SEARCH_PATH, LC_ALL: 'C' },
   }).trim();
   return `${sha}-${now.toISOString().slice(0, 10).replaceAll('-', '')}`;
+}
+
+/**
+ * Explains why {@link defaultVersion} failed, so the user can fix it or pass `--version`.
+ *
+ * `git` runs with `LC_ALL=C`, so its messages are in English.
+ *
+ * @param error - What `execFileSync` threw.
+ */
+export function gitFailure(schemasDir: string, error: unknown): string {
+  if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+    return `git was not found in ${GIT_SEARCH_PATH}; install it or pass --version`;
+  }
+  const stderr =
+    error instanceof Error && 'stderr' in error && typeof error.stderr === 'string'
+      ? error.stderr.trim()
+      : '';
+  if (stderr.includes('not a git repository')) {
+    return `${schemasDir} is not a git checkout; pass --version`;
+  }
+  return `git failed in ${schemasDir}: ${stderr || String(error)}; pass --version`;
 }
 
 /**
@@ -62,8 +83,8 @@ export async function runCli(
   let resolvedVersion: string;
   try {
     resolvedVersion = version ?? defaultVersion(schemasDir, opts.now);
-  } catch {
-    opts.print(`${schemasDir} is not a git checkout; pass --version`);
+  } catch (e) {
+    opts.print(gitFailure(schemasDir, e));
     return 1;
   }
 

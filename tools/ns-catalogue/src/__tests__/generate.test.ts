@@ -7,6 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { AGGREGATOR_EVENT_CONTRACTS } from '@aggregator-dpg/ns-contracts/interface';
 import { describe, expect, it } from 'vitest';
 import {
   CATALOGUE_FILE,
@@ -16,41 +17,6 @@ import {
   stableJson,
 } from '../generate.js';
 import { DIRECTORIES, makeConfigRoot, makeSchemasRepo, REPO_CONFIG } from './helpers.js';
-
-/** The fixed contracts: variable names, with `url` and `sensitive` marked. */
-const INVITE = ['expiresOn', 'inviteUrl:url:sensitive', 'inviterEmail', 'orgName'];
-const SUPPORT = [
-  'details:sensitive',
-  'email',
-  'link:url',
-  'name',
-  'phone',
-  'reference',
-  'submittedAt',
-  'type',
-];
-const CONTRACTS: Record<string, string[]> = {
-  'aggregator.campaign.message': ['body:sensitive', 'subject'],
-  'aggregator.export.ready': [
-    'downloadUrl:url:sensitive',
-    'expiresAt',
-    'exported',
-    'orgId',
-    'purpose',
-    'skipped',
-  ],
-  'aggregator.invite.coordinator': INVITE,
-  'aggregator.invite.coordinator.named': [...INVITE, 'recipientName'],
-  'aggregator.invite.existing_account': ['orgName', 'signInUrl:url'],
-  'aggregator.invite.org': INVITE,
-  'aggregator.invite.org.named': [...INVITE, 'recipientName'],
-  'aggregator.joined.coordinator': ['consoleUrl:url', 'joinerEmail', 'joinerName', 'orgName'],
-  'aggregator.joined.org': ['consoleUrl:url', 'orgName', 'ownerEmail', 'parentName'],
-  'aggregator.org.admin_action': ['action', 'consoleUrl:url', 'orgName'],
-  'aggregator.org.known_as': ['consoleUrl:url', 'orgName', 'parentName'],
-  'aggregator.support.request': SUPPORT,
-  'aggregator.support.request.with_attachments': [...SUPPORT, 'attachmentCount', 'attachmentList'],
-};
 
 const OPTS = { version: 'test' };
 
@@ -98,20 +64,14 @@ describe('generateForDir', () => {
     if (!result.ok) throw new Error(result.errors.join('\n'));
     const { templates, policies } = result.catalogue;
 
-    const contracts = Object.fromEntries(
-      templates.map((t) => [
-        t.template_key,
-        t.variables.map((v) =>
-          [v.name, v.type === 'url' ? 'url' : '', v.sensitive ? 'sensitive' : '']
-            .filter(Boolean)
-            .join(':'),
-        ),
-      ]),
+    expect(Object.fromEntries(templates.map((t) => [t.template_key, t.variables]))).toEqual(
+      Object.fromEntries(
+        Object.entries(AGGREGATOR_EVENT_CONTRACTS).map(([key, variables]) => [
+          key,
+          [...variables].sort((a, b) => (a.name < b.name ? -1 : 1)),
+        ]),
+      ),
     );
-    expect(contracts).toEqual(
-      Object.fromEntries(Object.entries(CONTRACTS).map(([key, names]) => [key, [...names].sort()])),
-    );
-    expect(templates.every((t) => t.variables.every((v) => v.required))).toBe(true);
     expect(policies).toEqual(
       templates.map((t) => ({
         domain: null,
@@ -240,6 +200,20 @@ describe('generateForDir', () => {
       expect(result.ok ? '' : result.errors.join('\n')).toContain(`aggregator.brand.${field}`);
     },
   );
+
+  it('fails on a brand colour that is not #RRGGBB', async () => {
+    const config = makeConfigRoot();
+    const file = join(config, 'purple_dot/alimco/aggregator.config.yaml');
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8').replace(/^(\s+primary_color:).*$/m, '$1 "red;background:url(x)"'),
+    );
+    const result = await generateForDir('purple_dot/alimco', { ...OPTS, configRoot: config });
+
+    expect(result.ok ? [] : result.errors).toEqual([
+      `${file}: aggregator.brand.primary_color: must be #RRGGBB`,
+    ]);
+  });
 
   it('fails on a directory with no aggregator config', async () => {
     const config = makeConfigRoot();

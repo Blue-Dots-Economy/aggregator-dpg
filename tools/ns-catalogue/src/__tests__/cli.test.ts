@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { runCli } from '../cli.js';
+import { gitFailure, runCli } from '../cli.js';
 import { CATALOGUE_FILE } from '../generate.js';
 import { makeConfigRoot, makeSchemasRepo, REPO_CONFIG } from './helpers.js';
 
@@ -76,10 +76,31 @@ describe('runCli', () => {
     expect(lines[0]).toContain('is not a git checkout; pass --version');
   });
 
+  it("exits 1 with git's message when the checkout has no commit", async () => {
+    const schemas = makeSchemasRepo(['blue_dot']);
+    execFileSync('git', ['-C', schemas, 'init', '-q']);
+    const { code, lines } = await run([schemas]);
+
+    expect(code).toBe(1);
+    expect(lines[0]).toBe(
+      `git failed in ${schemas}: fatal: Needed a single revision; pass --version`,
+    );
+  });
+
   it.each([[[]], [['a', 'b']], [['a', '--version']]])(
     'prints usage and exits 2 for %j',
     async (argv) => {
       expect(await run(argv)).toEqual({ code: 2, lines: [expect.stringContaining('usage:')] });
     },
   );
+});
+
+describe('gitFailure', () => {
+  it('reports git missing from the search path', () => {
+    const missing = Object.assign(new Error('spawnSync git ENOENT'), { code: 'ENOENT' });
+
+    expect(gitFailure('/s', missing)).toBe(
+      'git was not found in /usr/bin:/bin; install it or pass --version',
+    );
+  });
 });
