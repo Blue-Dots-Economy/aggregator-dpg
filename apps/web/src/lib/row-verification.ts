@@ -10,6 +10,7 @@ import { z } from 'zod';
 export const RowVerificationSchema = z.object({
   status: z.enum(['pending', 'verified']),
   can_verify: z.boolean(),
+  can_revoke: z.boolean().optional(),
   changed_fields: z.array(z.string()),
   fields_to_check_again: z.array(z.string()),
   required_verified: z.number().int().min(0),
@@ -120,7 +121,7 @@ export function verifyAction(selected: readonly VerifyCandidate[]): VerifyAction
 /**
  * Decides whether the verify popup can open for the selection: exactly one live profile with verification on.
  *
- * A Verified profile opens too, so a coordinator can remove a tick. A Verified draft opens only for that.
+ * A Verified profile opens too, so a coordinator can remove a tick. A draft with a tick opens only for that.
  *
  * @param selected - The selected rows.
  */
@@ -129,7 +130,8 @@ export function verifyBlock(selected: readonly VerifyCandidate[]): VerifyBlock |
   if (selected.length > 1) return 'many_selected';
   const only = selected[0];
   if (only?.lifecycle_status === 'draft') {
-    return only.verification?.status === 'verified' ? null : 'draft';
+    const revocable = only.verification?.can_revoke ?? only.verification?.status === 'verified';
+    return revocable ? null : 'draft';
   }
   return only?.verification && (only.lifecycle_status ?? 'live') === 'live'
     ? null

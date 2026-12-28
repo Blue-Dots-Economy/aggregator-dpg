@@ -93,8 +93,22 @@ describe('verifyBlock', () => {
     expect(verifyBlock([pick()])).toBeNull();
   });
 
-  it('opens for a Verified draft, so its ticks can be removed', () => {
+  it('opens for a draft with a tick, so its ticks can be removed', () => {
+    expect(
+      verifyBlock([pick({ status: 'verified', needs_review: false, can_revoke: true }, 'draft')]),
+    ).toBeNull();
+    expect(
+      verifyBlock([pick({ verified_fields: ['name'], can_revoke: true }, 'draft')]),
+    ).toBeNull();
+  });
+
+  it('falls back to the Verified status when the row has no can_revoke', () => {
     expect(verifyBlock([pick({ status: 'verified', needs_review: false }, 'draft')])).toBeNull();
+    expect(verifyBlock([pick({ verified_fields: ['name'] }, 'draft')])).toBe('draft');
+  });
+
+  it('blocks a draft with no tick to remove', () => {
+    expect(verifyBlock([pick({ can_revoke: false }, 'draft')])).toBe('draft');
   });
 
   it('blocks a Pending draft, a profile that is not live, and one without verification', () => {

@@ -127,4 +127,40 @@ describe('<VerifyButton />', () => {
     expect(onVerify).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
+
+  it('keeps Verify but opens the popup for a Pending draft with a tick to remove', () => {
+    const onVerify = vi.fn();
+    render(
+      <VerifyButton
+        selected={[
+          {
+            verification: { ...pending.verification, can_verify: false, can_revoke: true },
+            lifecycle_status: 'draft',
+          },
+        ]}
+        onVerify={onVerify}
+      />,
+    );
+    expect(verifyButton()).toHaveAttribute('aria-disabled', 'false');
+    fireEvent.click(verifyButton());
+    expect(onVerify).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks a Pending draft with nothing to remove', () => {
+    const onVerify = vi.fn();
+    render(
+      <VerifyButton
+        selected={[
+          {
+            verification: { ...pending.verification, can_verify: false, can_revoke: false },
+            lifecycle_status: 'draft',
+          },
+        ]}
+        onVerify={onVerify}
+      />,
+    );
+    fireEvent.click(verifyButton());
+    expect(onVerify).not.toHaveBeenCalled();
+    expect(screen.getByRole('tooltip')).toHaveTextContent('not_verifiable_draft');
+  });
 });
