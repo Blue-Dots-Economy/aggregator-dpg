@@ -792,6 +792,41 @@ export const ERR = {
     detail: 'The request has expired.',
     hint: 'The Adapter answered 410; its message replaces the detail.',
   },
+  EXCHANGE_MAPPING_INVALID: {
+    code: 'EXCHANGE_MAPPING_INVALID',
+    status: 400,
+    title: 'Mapping does not check',
+    detail: 'The mapping has errors.',
+    hint: 'The Adapter answered 400 MAPPING_INVALID; its errors ({message, line?}) are in fields.errors.',
+  },
+  EXCHANGE_NO_SAMPLE: {
+    code: 'EXCHANGE_NO_SAMPLE',
+    status: 409,
+    title: 'No sample record',
+    detail: 'There is no live record to test on. Paste a sample record.',
+    hint: 'The Adapter answered 409 NO_SAMPLE: no live access to the other exchange for that pack and no sample in the body.',
+  },
+  EXCHANGE_PACKS_ALREADY_GRANTED: {
+    code: 'EXCHANGE_PACKS_ALREADY_GRANTED',
+    status: 409,
+    title: 'Packs already granted',
+    detail: 'The other exchange already grants some of these packs.',
+    hint: 'The Adapter answered 409 PACKS_ALREADY_GRANTED; the packs are in fields.packs.',
+  },
+  EXCHANGE_REQUEST_PENDING: {
+    code: 'EXCHANGE_REQUEST_PENDING',
+    status: 409,
+    title: 'Request already pending',
+    detail: 'A request for some of these packs is already pending.',
+    hint: 'The Adapter answered 409 REQUEST_PENDING; the packs are in fields.packs.',
+  },
+  EXCHANGE_NOT_PENDING: {
+    code: 'EXCHANGE_NOT_PENDING',
+    status: 409,
+    title: 'Request is not pending',
+    detail: 'Only our own pending request can be changed or withdrawn.',
+    hint: 'The Adapter answered 409 NOT_PENDING.',
+  },
 } as const satisfies Record<string, ErrorCatalogueEntry>;
 
 export type ErrorCode = keyof typeof ERR;

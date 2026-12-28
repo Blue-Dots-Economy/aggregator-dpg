@@ -168,7 +168,28 @@
     },
     {
       "method": "GET",
+      "path": "/v1/exchange/exchanges/:id/mapping",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "GET",
       "path": "/v1/exchange/requests",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/exchange/schemas",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/exchange/self",
       "access": {
         "capability": "exchange.operate"
       }
@@ -461,6 +482,20 @@
     },
     {
       "method": "POST",
+      "path": "/v1/exchange/mappings/check",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/exchange/mappings/test",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "POST",
       "path": "/v1/exchange/requests/:requestId/approve",
       "access": {
         "capability": "exchange.operate"
@@ -476,6 +511,20 @@
     {
       "method": "POST",
       "path": "/v1/exchange/requests/:requestId/resend",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/exchange/requests/:requestId/withdraw",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/exchange/self/publish",
       "access": {
         "capability": "exchange.operate"
       }
@@ -638,6 +687,13 @@
     {
       "method": "PUT",
       "path": "/v1/exchange/exchanges/:id/mappings",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/exchange/requests/:requestId/mappings",
       "access": {
         "capability": "exchange.operate"
       }

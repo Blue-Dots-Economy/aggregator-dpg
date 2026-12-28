@@ -15,6 +15,8 @@ import {
   buildExchangePreview,
   buildHandshakeEvent,
   buildHandshakeRequest,
+  buildMappingContent,
+  buildSchemaView,
 } from '@aggregator-dpg/exchange-adapter-client/testing';
 import { buildApp } from '../app.js';
 import { _resetJwks, _setAccessTokenVerifier } from '../services/auth/access-token.js';
@@ -31,6 +33,8 @@ import { _setExchangeAdapterClient } from '../services/exchange-adapter.js';
 
 const AGGREGATOR_ORG = '00000000-0000-4000-8000-0000000000f1';
 const PEER = 'exchange-b.example.org';
+const PEER_PACK = 'https://exchange-b.example.org/schemas/n/d/profile_1.0/attributes.yaml';
+const OWN_PACK = 'https://exchange-a.example.org/schemas/n/d/profile_2.0/attributes.yaml';
 
 /** Token → claims the fake verifier returns. */
 const TOKENS: Record<string, Record<string, unknown>> = {
@@ -151,6 +155,72 @@ const ROUTES: RouteCase[] = [
     status: 200,
     operation: 'listEvents',
   },
+  {
+    name: 'get self',
+    method: 'GET',
+    url: '/v1/exchange/self',
+    status: 200,
+    operation: 'getSelf',
+  },
+  {
+    name: 'publish self',
+    method: 'POST',
+    url: '/v1/exchange/self/publish',
+    payload: { projectionTtl: 3600 },
+    status: 200,
+    operation: 'publishSelf',
+  },
+  {
+    name: 'get mapping',
+    method: 'GET',
+    url: `/v1/exchange/exchanges/${PEER}/mapping?schemaPack=${encodeURIComponent(PEER_PACK)}`,
+    status: 200,
+    operation: 'getMapping',
+  },
+  {
+    name: 'check mapping',
+    method: 'POST',
+    url: '/v1/exchange/mappings/check',
+    payload: { content: '{"request":"$"}' },
+    status: 200,
+    operation: 'checkMapping',
+  },
+  {
+    name: 'test mapping',
+    method: 'POST',
+    url: '/v1/exchange/mappings/test',
+    payload: {
+      exchangeId: PEER,
+      schemaPack: PEER_PACK,
+      mapTo: OWN_PACK,
+      content: '{"request":"$"}',
+      sample: { id: 1 },
+    },
+    status: 200,
+    operation: 'testMapping',
+  },
+  {
+    name: 'get schema',
+    method: 'GET',
+    url: `/v1/exchange/schemas?pack=${encodeURIComponent(OWN_PACK)}`,
+    status: 200,
+    operation: 'getSchema',
+  },
+  {
+    name: 'set request mappings',
+    method: 'PUT',
+    url: '/v1/exchange/requests/req-seed-out/mappings',
+    payload: { mappings: [{ schemaPack: PEER_PACK, mapTo: OWN_PACK, content: 'a: 1' }] },
+    status: 200,
+    operation: 'setRequestMappings',
+  },
+  {
+    name: 'withdraw',
+    method: 'POST',
+    url: '/v1/exchange/requests/req-seed-out/withdraw',
+    status: 200,
+    operation: 'withdrawRequest',
+  },
 ];
 
 describe('exchange routes /v1/exchange', () => {
@@ -161,8 +231,18 @@ describe('exchange routes /v1/exchange', () => {
   function seedFake(): void {
     fake.seedExchanges([buildExchange({ id: PEER })]);
     fake.seedPreviews([buildExchangePreview({ id: PEER })]);
-    fake.seedRequests([buildHandshakeRequest({ requestId: 'req-seed-1', peer: PEER })]);
+    fake.seedRequests([
+      buildHandshakeRequest({ requestId: 'req-seed-1', peer: PEER }),
+      buildHandshakeRequest({
+        requestId: 'req-seed-out',
+        peer: PEER,
+        direction: 'outgoing',
+        schemaPacks: [PEER_PACK],
+      }),
+    ]);
     fake.seedEvents([buildHandshakeEvent({ exchangeId: PEER })]);
+    fake.seedMappings(PEER, [buildMappingContent({ schemaPack: PEER_PACK, mapTo: OWN_PACK })]);
+    fake.seedSchemas([buildSchemaView({ pack: OWN_PACK })]);
   }
 
   beforeEach(async () => {
@@ -317,6 +397,119 @@ describe('exchange routes /v1/exchange', () => {
       expect((events.json() as { actor: string }[])[0]?.actor).toBeDefined();
     });
 
+    it('reads this exchange, publishes it, and records the acting person', async () => {
+      const before = await call(ROUTES[13]!, 'na');
+      expect(before.json()).toMatchObject({ registered: false, published: false });
+      const published = await call(ROUTES[14]!, 'na');
+      expect(published.json()).toMatchObject({
+        registered: true,
+        published: true,
+        revision: 1,
+        projectionTtl: 3600,
+      });
+      const events = await fake.listEvents(
+        { actor: 'x' },
+        { exchangeId: 'exchange-a.example.org' },
+      );
+      expect(events.success && events.value[0]).toMatchObject({
+        action: 'publish',
+        actor: 'na@network.example',
+      });
+    });
+
+    it('answers 404 EXCHANGE_NOT_FOUND on self when publishing is not configured', async () => {
+      fake.seedSelf(null);
+      for (const r of [ROUTES[13]!, ROUTES[14]!]) {
+        const res = await call(r, 'na');
+        expect(res.statusCode).toBe(404);
+        expect((res.json() as { error: { code: string } }).error.code).toBe('EXCHANGE_NOT_FOUND');
+      }
+    });
+
+    it('reads a saved mapping, checks one, and tests one on a sample', async () => {
+      const got = await call(ROUTES[15]!, 'na');
+      expect(got.json()).toMatchObject({ schemaPack: PEER_PACK, format: 'json' });
+      expect(fake.calls[0]?.operation).toBe('getMapping');
+
+      const bad = await call(
+        { method: 'POST', url: '/v1/exchange/mappings/check', payload: { content: '{' } },
+        'na',
+      );
+      expect(bad.statusCode).toBe(200);
+      expect(bad.json()).toMatchObject({ valid: false, errors: [{ line: 1 }] });
+
+      const tested = await call(ROUTES[17]!, 'na');
+      expect(tested.json()).toMatchObject({ source: 'sample', input: { id: 1 }, errors: [] });
+
+      const schema = await call(ROUTES[18]!, 'na');
+      expect(schema.json()).toMatchObject({ pack: OWN_PACK, fields: [{ name: 'name' }] });
+    });
+
+    it('sends mapping content through connect and set-mappings and returns the saved URL', async () => {
+      const put = await call(
+        {
+          method: 'PUT',
+          url: `/v1/exchange/exchanges/${PEER}/mappings`,
+          payload: { mappings: [{ schemaPack: PEER_PACK, mapTo: OWN_PACK, content: 'a: 1' }] },
+        },
+        'na',
+      );
+      expect(put.statusCode).toBe(200);
+      const saved = (put.json() as { schemaMappings: { mapping?: string }[] }).schemaMappings[0]!;
+      expect(saved.mapping).toMatch(/^https:\/\//);
+      expect(saved).not.toHaveProperty('content');
+
+      const connect = await call(
+        {
+          method: 'POST',
+          url: '/v1/exchange/exchanges',
+          payload: {
+            domain: 'c.example.org',
+            schemaPacks: [PEER_PACK],
+            mappings: [{ schemaPack: PEER_PACK, mapTo: OWN_PACK, content: 'a: 1' }],
+          },
+        },
+        'na',
+      );
+      expect(connect.statusCode).toBe(201);
+      expect((connect.json() as { mappings: { mapping?: string }[] }).mappings[0]?.mapping).toMatch(
+        /\.yaml$/,
+      );
+    });
+
+    it('changes the mappings of a pending request and withdraws it', async () => {
+      const put = await call(ROUTES[19]!, 'na');
+      expect(put.json()).toMatchObject({
+        requestId: 'req-seed-out',
+        mappings: [{ schemaPack: PEER_PACK, mapTo: OWN_PACK }],
+      });
+      expect((put.json() as { mappings: { mapping?: string }[] }).mappings[0]?.mapping).toMatch(
+        /^https:\/\//,
+      );
+      const out = await call(ROUTES[20]!, 'na');
+      expect(out.json()).toMatchObject({ state: 'withdrawn' });
+      const events = await fake.listEvents({ actor: 'x' }, { exchangeId: PEER });
+      expect(events.success && events.value[0]).toMatchObject({
+        action: 'withdraw',
+        actor: 'na@network.example',
+      });
+    });
+
+    it('answers the preview with the connection', async () => {
+      const res = await call(
+        { method: 'POST', url: '/v1/exchange/exchanges/preview', payload: { domain: PEER } },
+        'na',
+      );
+      expect(res.json()).toMatchObject({
+        connection: {
+          status: 'active',
+          grantedPacks: [],
+          pendingRequestId: 'req-seed-out',
+          pendingPacks: [PEER_PACK],
+        },
+      });
+    });
+
     it('records the acting person on the Adapter event', async () => {
       await call(ROUTES[10]!, 'na');
       const events = await fake.listEvents({ actor: 'x' }, { exchangeId: PEER });
@@ -355,6 +548,42 @@ describe('exchange routes /v1/exchange', () => {
       ['preview without a domain', 'POST', '/v1/exchange/exchanges/preview', {}],
       ['connect without packs', 'POST', '/v1/exchange/exchanges', { domain: 'x' }],
       ['approve without a pack list', 'POST', '/v1/exchange/requests/r/approve', {}],
+      ['publish with a negative ttl', 'POST', '/v1/exchange/self/publish', { projectionTtl: -5 }],
+      [
+        'publish with a fractional ttl',
+        'POST',
+        '/v1/exchange/self/publish',
+        { projectionTtl: 1.5 },
+      ],
+      [
+        'request mappings with an empty target',
+        'PUT',
+        '/v1/exchange/requests/r/mappings',
+        { mappings: [{ schemaPack: 'a', mapTo: '' }] },
+      ],
+      ['request mappings without a list', 'PUT', '/v1/exchange/requests/r/mappings', {}],
+      ['check without content', 'POST', '/v1/exchange/mappings/check', {}],
+      ['check with empty content', 'POST', '/v1/exchange/mappings/check', { content: '' }],
+      [
+        'test without a mapTo',
+        'POST',
+        '/v1/exchange/mappings/test',
+        { exchangeId: 'x', schemaPack: 'p', content: 'a' },
+      ],
+      [
+        'test with a sample that is not an object',
+        'POST',
+        '/v1/exchange/mappings/test',
+        { exchangeId: 'x', schemaPack: 'p', mapTo: 'q', content: 'a', sample: [1] },
+      ],
+      ['get mapping without a pack', 'GET', `/v1/exchange/exchanges/${PEER}/mapping`, undefined],
+      ['get schema without a pack', 'GET', '/v1/exchange/schemas', undefined],
+      [
+        'mappings with empty content',
+        'PUT',
+        `/v1/exchange/exchanges/${PEER}/mappings`,
+        { mappings: [{ schemaPack: 'a', mapTo: 'b', content: '' }] },
+      ],
       [
         'mappings with an empty target',
         'PUT',
@@ -364,7 +593,7 @@ describe('exchange routes /v1/exchange', () => {
         },
       ],
     ] as const)('%s: 400 and no Adapter call', async (_n, method, url, payload) => {
-      const res = await call({ method, url, payload }, 'na');
+      const res = await call({ method, url, ...(payload ? { payload } : {}) }, 'na');
       expect(res.statusCode).toBe(400);
       expect(fake.calls).toEqual([]);
     });
@@ -394,6 +623,131 @@ describe('exchange routes /v1/exchange', () => {
       const body = res.json() as { error: { code: string; detail: string } };
       expect(body.error.code).toBe(code);
       expect(body.error.detail).toBe('the Adapter says no');
+    });
+
+    it.each([
+      ['PUT', `/v1/exchange/exchanges/${PEER}/mappings`, { mappings: [] }],
+      [
+        'POST',
+        '/v1/exchange/exchanges',
+        { domain: 'c.example.org', schemaPacks: [PEER_PACK], mappings: [] },
+      ],
+    ] as const)(
+      'passes a refused mapping on %s %s as 400 EXCHANGE_MAPPING_INVALID with its errors',
+      async (method, url, payload) => {
+        const errors = [{ message: 'bad expression', line: 4 }, { message: 'missing check' }];
+        fake.failNext(
+          new UpstreamError('the mapping does not check', {
+            code: CODES.REJECTED,
+            details: { status: 400, adapterCode: 'MAPPING_INVALID', errors },
+          }),
+        );
+        const res = await call({ method, url, payload }, 'na');
+        expect(res.statusCode).toBe(400);
+        const body = res.json() as {
+          error: { code: string; detail: string; fields: { errors: unknown } };
+        };
+        expect(body.error).toMatchObject({
+          code: 'EXCHANGE_MAPPING_INVALID',
+          detail: 'the mapping does not check',
+        });
+        expect(body.error.fields.errors).toEqual(errors);
+      },
+    );
+
+    it.each([
+      ['PACKS_ALREADY_GRANTED', 'EXCHANGE_PACKS_ALREADY_GRANTED'],
+      ['REQUEST_PENDING', 'EXCHANGE_REQUEST_PENDING'],
+    ])('passes a refused connect (%s) as 409 %s with the packs', async (adapterCode, code) => {
+      fake.failNext(
+        new UpstreamError('some packs are taken', {
+          code: CODES.REJECTED,
+          details: { status: 409, adapterCode, packs: [PEER_PACK] },
+        }),
+      );
+      const res = await call(
+        {
+          method: 'POST',
+          url: '/v1/exchange/exchanges',
+          payload: { domain: PEER, schemaPacks: [PEER_PACK], mappings: [] },
+        },
+        'na',
+      );
+      expect(res.statusCode).toBe(409);
+      const body = res.json() as { error: { code: string; detail: string; fields: unknown } };
+      expect(body.error).toMatchObject({
+        code,
+        detail: 'some packs are taken',
+        fields: { packs: [PEER_PACK] },
+      });
+    });
+
+    it('answers 409 EXCHANGE_NOT_PENDING for a change to a request that is not ours and pending', async () => {
+      for (const r of [
+        { method: 'POST', url: '/v1/exchange/requests/req-seed-1/withdraw' },
+        {
+          method: 'PUT',
+          url: '/v1/exchange/requests/req-seed-1/mappings',
+          payload: { mappings: [] },
+        },
+      ] as const) {
+        const res = await call(r, 'na');
+        expect(res.statusCode).toBe(409);
+        const body = res.json() as { error: { code: string; fields?: unknown } };
+        expect(body.error.code).toBe('EXCHANGE_NOT_PENDING');
+        expect(body.error.fields).toBeUndefined();
+      }
+    });
+
+    it('passes a refused mapping with no errors list as an empty list', async () => {
+      fake.failNext(rejected(400, 'MAPPING_INVALID', 'no'));
+      const res = await call(ROUTES[0]!, 'na');
+      expect(
+        (res.json() as { error: { fields: { errors: unknown } } }).error.fields.errors,
+      ).toEqual([]);
+    });
+
+    it('keeps another 400 as EXCHANGE_BAD_REQUEST, without fields', async () => {
+      fake.failNext(rejected(400, 'INVALID_REQUEST', 'bad'));
+      const res = await call(ROUTES[0]!, 'na');
+      const body = res.json() as { error: { code: string; fields?: unknown } };
+      expect(body.error.code).toBe('EXCHANGE_BAD_REQUEST');
+      expect(body.error.fields).toBeUndefined();
+    });
+
+    it('answers 409 EXCHANGE_NO_SAMPLE when there is no live record and no sample', async () => {
+      const res = await call(
+        {
+          method: 'POST',
+          url: '/v1/exchange/mappings/test',
+          payload: { exchangeId: PEER, schemaPack: PEER_PACK, mapTo: OWN_PACK, content: '{}' },
+        },
+        'na',
+      );
+      expect(res.statusCode).toBe(409);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('EXCHANGE_NO_SAMPLE');
+    });
+
+    it('answers 404 EXCHANGE_NOT_FOUND for a pack with no mapping or an unknown schema', async () => {
+      for (const url of [
+        `/v1/exchange/exchanges/${PEER}/mapping?schemaPack=nothing`,
+        '/v1/exchange/schemas?pack=nothing',
+      ]) {
+        const res = await call({ method: 'GET', url }, 'na');
+        expect(res.statusCode).toBe(404);
+        expect((res.json() as { error: { code: string } }).error.code).toBe('EXCHANGE_NOT_FOUND');
+      }
+    });
+
+    it('answers 502 EXCHANGE_ADAPTER_UNAVAILABLE for an Adapter that is down, on the new routes', async () => {
+      for (const r of ROUTES.slice(15)) {
+        fake.failNext();
+        const res = await call(r, 'na');
+        expect(res.statusCode).toBe(502);
+        expect((res.json() as { error: { code: string } }).error.code).toBe(
+          'EXCHANGE_ADAPTER_UNAVAILABLE',
+        );
+      }
     });
 
     it('maps a peer failure to 502 EXCHANGE_PEER_FAILED with the Adapter message', async () => {

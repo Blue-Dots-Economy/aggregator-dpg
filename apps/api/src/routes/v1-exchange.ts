@@ -14,8 +14,16 @@
  *   GET    /v1/exchange/requests                      handshake requests
  *   POST   /v1/exchange/requests/:requestId/approve   approve an incoming request
  *   POST   /v1/exchange/requests/:requestId/reject    reject an incoming request
- *   POST   /v1/exchange/requests/:requestId/resend    send a request or its answer again
+ *   POST   /v1/exchange/requests/:requestId/resend    send a request, its answer or its withdrawal again
+ *   PUT    /v1/exchange/requests/:requestId/mappings  replace the mappings of our pending outgoing request
+ *   POST   /v1/exchange/requests/:requestId/withdraw  withdraw our pending outgoing request
  *   GET    /v1/exchange/events                        handshake events
+ *   GET    /v1/exchange/self                          this exchange's publishing state
+ *   POST   /v1/exchange/self/publish                  register (first time) and publish this exchange
+ *   GET    /v1/exchange/exchanges/:id/mapping         the saved mapping of one pack, as text
+ *   POST   /v1/exchange/mappings/check                parse a mapping and compile its expressions
+ *   POST   /v1/exchange/mappings/test                 run a mapping on one record
+ *   GET    /v1/exchange/schemas                       one of this exchange's schema packs, as fields
  *
  * Every route needs the `exchange.operate` permission. A caller without it, and
  * every caller when `EXCHANGE_ADAPTER_URL` is not configured, gets 404. The
@@ -28,6 +36,8 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import {
   ApproveRequestBodySchema,
+  CheckMappingRequestSchema,
+  CheckMappingResponseSchema,
   ConnectExchangeRequestSchema,
   EXCHANGE_ADAPTER_ERROR_CODES,
   EventFilterSchema,
@@ -35,12 +45,20 @@ import {
   ExchangeSchema,
   HandshakeEventSchema,
   HandshakeRequestSchema,
+  MappingContentSchema,
+  MappingQuerySchema,
   PreviewExchangeRequestSchema,
+  PublishSelfRequestSchema,
   RemoveExchangeResponseSchema,
   RequestFilterSchema,
   ResumeExchangeResponseSchema,
+  SchemaQuerySchema,
+  SchemaViewSchema,
+  SelfViewSchema,
   SetMappingsRequestSchema,
   SuspendExchangeResponseSchema,
+  TestMappingRequestSchema,
+  TestMappingResponseSchema,
   type ExchangeAdapterClientBase,
   type ExchangeCallContext,
   type ExchangeResult,
@@ -72,6 +90,13 @@ const PASS_THROUGH: Record<number, ErrorCode> = {
   410: 'EXCHANGE_GONE',
 };
 
+/** The Adapter's named 409s, by its error code. `fields.packs` names the packs of the first two. */
+const CONFLICTS: Record<string, ErrorCode> = {
+  PACKS_ALREADY_GRANTED: 'EXCHANGE_PACKS_ALREADY_GRANTED',
+  REQUEST_PENDING: 'EXCHANGE_REQUEST_PENDING',
+  NOT_PENDING: 'EXCHANGE_NOT_PENDING',
+};
+
 /** Statuses a route documents for its errors. */
 const ERROR_STATUSES = [400, 401, 403, 404, 409, 410, 502] as const;
 
@@ -79,7 +104,11 @@ const ERROR_STATUSES = [400, 401, 403, 404, 409, 410, 502] as const;
  * Turns an Adapter client error into the HTTP error the route answers with.
  *
  * @param e - The client error.
- * @returns A 400, 404, 409 or 410 carrying the Adapter's message; 502 when the other
+ * @returns A 400, 404, 409 or 410 carrying the Adapter's message (a refused mapping is 400
+ *   `EXCHANGE_MAPPING_INVALID` with its errors in `fields.errors`; a test with no record to
+ *   run on is 409 `EXCHANGE_NO_SAMPLE`; a connect for packs already granted or pending is 409
+ *   `EXCHANGE_PACKS_ALREADY_GRANTED` or `EXCHANGE_REQUEST_PENDING` with the packs in `fields.packs`;
+ *   a change to a request that is not our pending one is 409 `EXCHANGE_NOT_PENDING`); 502 when the other
  *   exchange failed, this server's token was refused, or the Adapter is unavailable.
  */
 function toHttpError(e: {
@@ -89,6 +118,28 @@ function toHttpError(e: {
 }): HttpError {
   const status = typeof e.details?.status === 'number' ? e.details.status : undefined;
   if (e.code === EXCHANGE_ADAPTER_ERROR_CODES.REJECTED) {
+    const adapterCode = e.details?.adapterCode;
+    if (status === 400 && adapterCode === 'MAPPING_INVALID') {
+      const errors = Array.isArray(e.details?.errors) ? e.details.errors : [];
+      return httpError('EXCHANGE_MAPPING_INVALID', {
+        detail: e.message,
+        fields: { errors },
+        cause: e,
+      });
+    }
+    if (status === 409 && adapterCode === 'NO_SAMPLE') {
+      return httpError('EXCHANGE_NO_SAMPLE', { detail: e.message, cause: e });
+    }
+    const conflict =
+      status === 409 && typeof adapterCode === 'string' ? CONFLICTS[adapterCode] : undefined;
+    if (conflict) {
+      const packs = Array.isArray(e.details?.packs) ? e.details.packs : [];
+      return httpError(conflict, {
+        detail: e.message,
+        ...(packs.length > 0 ? { fields: { packs } } : {}),
+        cause: e,
+      });
+    }
     const code = status === undefined ? undefined : PASS_THROUGH[status];
     if (code) return httpError(code, { detail: e.message, cause: e });
   }
@@ -380,7 +431,7 @@ export function registerV1ExchangeRoutes(base: FastifyInstance): void {
       config: access,
       schema: {
         tags: ['exchange'],
-        summary: 'Send a request, or the answer to one, again',
+        summary: 'Send a request, the answer to one, or a withdrawal again',
         params: RequestIdParamsSchema,
         response: { 200: HandshakeRequestSchema, ...errors },
       },
@@ -390,6 +441,51 @@ export function registerV1ExchangeRoutes(base: FastifyInstance): void {
         .status(200)
         .send(
           await run(req, 'resendRequest', (c, ctx) => c.resendRequest(ctx, req.params.requestId)),
+        ),
+  );
+
+  app.put(
+    '/v1/exchange/requests/:requestId/mappings',
+    {
+      config: access,
+      schema: {
+        tags: ['exchange'],
+        summary:
+          'Replace the mappings of our own pending outgoing request (409 EXCHANGE_NOT_PENDING when it is not one)',
+        params: RequestIdParamsSchema,
+        body: SetMappingsRequestSchema,
+        response: { 200: HandshakeRequestSchema, ...errors },
+      },
+    },
+    async (req, reply) =>
+      reply
+        .status(200)
+        .send(
+          await run(req, 'setRequestMappings', (c, ctx) =>
+            c.setRequestMappings(ctx, req.params.requestId, req.body),
+          ),
+        ),
+  );
+
+  app.post(
+    '/v1/exchange/requests/:requestId/withdraw',
+    {
+      config: access,
+      schema: {
+        tags: ['exchange'],
+        summary:
+          'Withdraw our own pending outgoing request and tell the other exchange (409 EXCHANGE_NOT_PENDING when it is not one)',
+        params: RequestIdParamsSchema,
+        response: { 200: HandshakeRequestSchema, ...errors },
+      },
+    },
+    async (req, reply) =>
+      reply
+        .status(200)
+        .send(
+          await run(req, 'withdrawRequest', (c, ctx) =>
+            c.withdrawRequest(ctx, req.params.requestId),
+          ),
         ),
   );
 
@@ -408,5 +504,110 @@ export function registerV1ExchangeRoutes(base: FastifyInstance): void {
       reply
         .status(200)
         .send(await run(req, 'listEvents', (c, ctx) => c.listEvents(ctx, req.query))),
+  );
+
+  app.get(
+    '/v1/exchange/self',
+    {
+      config: access,
+      schema: {
+        tags: ['exchange'],
+        summary:
+          "This exchange's own publishing state (404 EXCHANGE_NOT_FOUND when publishing is not configured)",
+        response: { 200: SelfViewSchema, ...errors },
+      },
+    },
+    async (req, reply) =>
+      reply.status(200).send(await run(req, 'getSelf', (c, ctx) => c.getSelf(ctx))),
+  );
+
+  app.post(
+    '/v1/exchange/self/publish',
+    {
+      config: access,
+      schema: {
+        tags: ['exchange'],
+        summary:
+          'Register this exchange the first time, then sign and publish its documents at the next revision',
+        body: PublishSelfRequestSchema,
+        response: { 200: SelfViewSchema, ...errors },
+      },
+    },
+    async (req, reply) =>
+      reply
+        .status(200)
+        .send(await run(req, 'publishSelf', (c, ctx) => c.publishSelf(ctx, req.body))),
+  );
+
+  app.get(
+    '/v1/exchange/exchanges/:id/mapping',
+    {
+      config: access,
+      schema: {
+        tags: ['exchange'],
+        summary:
+          "The saved mapping of one of a peer's packs, as text (404 EXCHANGE_NOT_FOUND when the pack has no mapping)",
+        params: ExchangeIdParamsSchema,
+        querystring: MappingQuerySchema,
+        response: { 200: MappingContentSchema, ...errors },
+      },
+    },
+    async (req, reply) =>
+      reply
+        .status(200)
+        .send(
+          await run(req, 'getMapping', (c, ctx) => c.getMapping(ctx, req.params.id, req.query)),
+        ),
+  );
+
+  app.post(
+    '/v1/exchange/mappings/check',
+    {
+      config: access,
+      schema: {
+        tags: ['exchange'],
+        summary:
+          'Parse a mapping (JSON or YAML) and compile its expressions, without saving it; 200 with valid false lists the errors',
+        body: CheckMappingRequestSchema,
+        response: { 200: CheckMappingResponseSchema, ...errors },
+      },
+    },
+    async (req, reply) =>
+      reply
+        .status(200)
+        .send(await run(req, 'checkMapping', (c, ctx) => c.checkMapping(ctx, req.body))),
+  );
+
+  app.post(
+    '/v1/exchange/mappings/test',
+    {
+      config: access,
+      schema: {
+        tags: ['exchange'],
+        summary:
+          'Run a mapping on one record of the other exchange (live, else the pasted sample) and report the output and our schema errors (409 EXCHANGE_NO_SAMPLE when there is neither)',
+        body: TestMappingRequestSchema,
+        response: { 200: TestMappingResponseSchema, ...errors },
+      },
+    },
+    async (req, reply) =>
+      reply
+        .status(200)
+        .send(await run(req, 'testMapping', (c, ctx) => c.testMapping(ctx, req.body))),
+  );
+
+  app.get(
+    '/v1/exchange/schemas',
+    {
+      config: access,
+      schema: {
+        tags: ['exchange'],
+        summary: "One of this exchange's own schema packs as a field list, grouped into sections",
+        querystring: SchemaQuerySchema,
+        response: { 200: SchemaViewSchema, ...errors },
+      },
+    },
+    async (req, reply) =>
+      reply.status(200).send(await run(req, 'getSchema', (c, ctx) => c.getSchema(ctx, req.query))),
   );
 }
