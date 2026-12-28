@@ -180,7 +180,8 @@ describe('<VerifyDialog />', () => {
     expect(await screen.findByText('hint_all_verified')).toBeInTheDocument();
     expect(screen.getByText(/^verified_by:Sahayak Trust\|/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'verify' })).toBeDisabled();
-    expect(screen.getAllByLabelText('status_verified')).toHaveLength(4);
+    expect(screen.getAllByRole('button', { name: 'action_remove' })).toHaveLength(4);
+    expect(screen.queryByRole('button', { name: 'action_verify' })).not.toBeInTheDocument();
   });
 
   it('removes an optional tick and keeps the profile Verified', async () => {

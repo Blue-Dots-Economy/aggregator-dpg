@@ -564,20 +564,15 @@ function FieldActions({
   const cross = <Ban size={16} aria-hidden="true" />;
   if (edit === 'revoke') {
     return (
-      <>
-        <span className={`${ACTION_BASE} border-(--bd-border) text-ink-200`} aria-hidden="true">
-          {tick}
-        </span>
-        <button
-          type="button"
-          onClick={() => onEdit(null)}
-          aria-label={t('action_undo_remove')}
-          title={t('action_undo_remove')}
-          className={`${ACTION_BASE} border-rose-500 bg-rose-500 text-white`}
-        >
-          {cross}
-        </button>
-      </>
+      <button
+        type="button"
+        onClick={() => onEdit(null)}
+        aria-label={t('action_undo_remove')}
+        title={t('action_undo_remove')}
+        className={`${ACTION_BASE} border-rose-500 bg-rose-500 text-white`}
+      >
+        {cross}
+      </button>
     );
   }
   if (edit === 'verify') {
@@ -595,24 +590,15 @@ function FieldActions({
   }
   if (state === 'verified') {
     return (
-      <>
-        <span
-          role="img"
-          aria-label={t('status_verified')}
-          className={`${ACTION_BASE} border-emerald-200 bg-emerald-50 text-emerald-600`}
-        >
-          {tick}
-        </span>
-        <button
-          type="button"
-          onClick={() => onEdit('revoke')}
-          aria-label={t('action_remove')}
-          title={t('action_remove')}
-          className={`${ACTION_BASE} border-rose-200 bg-white text-rose-600 hover:bg-rose-50`}
-        >
-          {cross}
-        </button>
-      </>
+      <button
+        type="button"
+        onClick={() => onEdit('revoke')}
+        aria-label={t('action_remove')}
+        title={t('action_remove')}
+        className={`${ACTION_BASE} border-rose-200 bg-white text-rose-600 hover:bg-rose-50`}
+      >
+        {cross}
+      </button>
     );
   }
   if (state === 'not_added') {
