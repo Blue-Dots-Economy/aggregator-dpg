@@ -36,7 +36,7 @@ export type NotifyResult =
   | {
       ok: false;
       status: number;
-      /** NS's `error` code, or `http_<status>` when the body has none. */
+      /** NS's `error` code, or `http_<status>` when the body has none or only a human title. */
       error: string;
       kind?: NotifyErrorKind;
     };

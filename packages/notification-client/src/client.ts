@@ -14,7 +14,7 @@ import {
 } from './interface.js';
 
 export interface NotificationClientConfig {
-  /** NS base URL. Any path on it is replaced by `/v1/notify`. */
+  /** NS base URL. A path on it, such as a proxy prefix, is kept before `/v1/notify`. */
   baseUrl: string;
   /** Usually a `KeycloakClientCredentialsTokenProvider` for the `aggregator-notify` client. */
   tokens: SignalStackTokenProviderBase;
@@ -24,6 +24,12 @@ export interface NotificationClientConfig {
 }
 
 export const DEFAULT_NOTIFY_TIMEOUT_MS = 5_000;
+
+/**
+ * NS's own codes are snake_case, kebab-case or UPPER_SNAKE. Anything else is a
+ * human title such as `Payload Too Large`, which is not stored as a code.
+ */
+const NS_CODE_PATTERN = /^(?:[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)$/;
 
 const AcceptedResponseSchema = z.object({
   notification_event_id: z.string().min(1),
@@ -46,7 +52,10 @@ export class NotificationClient extends NotificationClientBase {
 
   constructor(config: NotificationClientConfig) {
     super();
-    this.url = new URL('/v1/notify', config.baseUrl).toString();
+    const url = new URL(config.baseUrl);
+    const prefix = url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
+    url.pathname = `${prefix}/v1/notify`;
+    this.url = url.toString();
     this.tokens = config.tokens;
     this.fetchImpl = config.fetchImpl ?? fetch;
     this.timeoutMs = config.timeoutMs ?? DEFAULT_NOTIFY_TIMEOUT_MS;
@@ -91,7 +100,7 @@ export class NotificationClient extends NotificationClientBase {
     return {
       ok: false,
       status: res.status,
-      error: error ?? `http_${res.status}`,
+      error: error !== undefined && NS_CODE_PATTERN.test(error) ? error : `http_${res.status}`,
       ...(kind ? { kind } : {}),
     };
   }

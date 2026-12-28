@@ -76,7 +76,7 @@ describe('NotificationClient.send', () => {
 
     const result = await server.client().send(event);
 
-    expect(result).toEqual(ok({ ok: false, status: 401, error: 'Token client not accepted' }));
+    expect(result).toEqual(ok({ ok: false, status: 401, error: 'http_401' }));
     expect(server.notifyRequests).toHaveLength(2);
   });
 
@@ -103,6 +103,34 @@ describe('NotificationClient.send', () => {
     const result = await server.client().send(event);
 
     expect(result).toEqual(ok({ ok: false, status: 502, error: 'http_502' }));
+  });
+
+  it.each([
+    ['Payload Too Large', 413, 'http_413'],
+    ['Not Found', 404, 'http_404'],
+    ['Token expired', 401, 'http_401'],
+    ['VALIDATION_ERROR', 400, 'VALIDATION_ERROR'],
+    ['duplicate-fallback', 409, 'duplicate-fallback'],
+    ['idempotency_in_progress', 409, 'idempotency_in_progress'],
+  ])('reads the error %j as code %s', async (text, status, code) => {
+    const server = fakeServer();
+    server.notifyReplies.push(problem(status, text), problem(status, text));
+
+    const result = await server.client().send(event);
+
+    expect(result).toEqual(ok({ ok: false, status, error: code }));
+  });
+
+  it.each([
+    ['http://ns.test', 'http://ns.test/v1/notify'],
+    ['http://gw.test/ns', 'http://gw.test/ns/v1/notify'],
+    ['http://gw.test/ns/', 'http://gw.test/ns/v1/notify'],
+  ])('posts to %s as %s', async (baseUrl, url) => {
+    const server = fakeServer();
+
+    await server.client(1_000, baseUrl).send(event);
+
+    expect(server.notifyRequests.map((r) => r.url)).toEqual([url]);
   });
 
   it.each([400, 401])(

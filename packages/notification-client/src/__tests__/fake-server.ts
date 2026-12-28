@@ -41,7 +41,7 @@ export function accepted(status = 202, id = 'evt-1'): Response {
 export function fakeServer() {
   const tokenReplies: Reply[] = [];
   const notifyReplies: Reply[] = [];
-  const notifyRequests: { headers: Headers; body: Record<string, unknown> }[] = [];
+  const notifyRequests: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
   let tokenCalls = 0;
 
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -49,6 +49,7 @@ export function fakeServer() {
     if (isToken) tokenCalls += 1;
     else
       notifyRequests.push({
+        url: String(input),
         headers: new Headers(init?.headers),
         body: JSON.parse(String(init?.body)),
       });
@@ -72,9 +73,9 @@ export function fakeServer() {
     notifyReplies,
     notifyRequests,
     tokenCalls: () => tokenCalls,
-    client: (timeoutMs = 1_000) =>
+    client: (timeoutMs = 1_000, baseUrl = 'http://ns.test') =>
       new NotificationClient({
-        baseUrl: 'http://ns.test',
+        baseUrl,
         tokens: new KeycloakClientCredentialsTokenProvider({
           baseUrl: 'http://keycloak.test',
           realm: 'bluedots',

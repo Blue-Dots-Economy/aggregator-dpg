@@ -61,6 +61,46 @@ describe('sendNotification', () => {
     expect(keys()).toEqual([event.idempotency_key, event.idempotency_key]);
   });
 
+  it('waits before retrying a send that got no verdict', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { server, send } = setup();
+    server.notifyReplies.push(new TypeError('fetch failed'), accepted(200));
+
+    const outcome = send();
+    await vi.advanceTimersByTimeAsync(249);
+    expect(server.notifyRequests).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await outcome).toMatchObject({ result: 'accepted', status: 200 });
+  });
+
+  it('waits and retries when the retry after a timeout finds the key in progress', async () => {
+    const { server, keys } = setup();
+    server.notifyReplies.push('hang', problem(409, 'idempotency_in_progress'), accepted(200));
+
+    expect(await sendNotification(event, { client: server.client(20) })).toMatchObject({
+      result: 'accepted',
+      status: 200,
+    });
+    expect(keys()).toEqual([event.idempotency_key, event.idempotency_key, event.idempotency_key]);
+  });
+
+  it('retries a send with no verdict once, even after an in-progress wait', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { server, send } = setup();
+    server.notifyReplies.push(
+      new TypeError('fetch failed'),
+      problem(409, 'idempotency_in_progress'),
+      new TypeError('fetch failed'),
+    );
+
+    const outcome = send();
+    await vi.advanceTimersByTimeAsync(1_250);
+
+    expect(await outcome).toEqual({ result: 'unknown', code: 'transport_error' });
+    expect(server.notifyRequests).toHaveLength(3);
+  });
+
   it('retries once after a Keycloak 5xx', async () => {
     const { server, send } = setup();
     server.tokenReplies.push(json(503, {}));
@@ -135,8 +175,9 @@ describe('sendNotification', () => {
   });
 
   it.each([
-    [problem(400, 'VALIDATION_ERROR'), { code: 'VALIDATION_ERROR', status: 400 }],
-    [problem(413, 'Payload Too Large'), { code: 'Payload Too Large', status: 413 }],
+    [problem(400, 'VALIDATION_ERROR'), { code: 'VALIDATION_ERROR', kind: 'caller', status: 400 }],
+    [new Response('', { status: 400 }), { code: 'http_400', kind: 'caller', status: 400 }],
+    [problem(413, 'Payload Too Large'), { code: 'http_413', kind: 'caller', status: 413 }],
     [
       problem(422, 'template_missing', { kind: 'configuration' }),
       { code: 'template_missing', kind: 'configuration', status: 422 },
@@ -147,10 +188,19 @@ describe('sendNotification', () => {
     ],
     [
       problem(409, 'idempotency_key_priority_mismatch'),
-      { code: 'idempotency_key_priority_mismatch', status: 409 },
+      { code: 'idempotency_key_priority_mismatch', kind: 'caller', status: 409 },
     ],
-    [problem(409, 'duplicate-fallback'), { code: 'duplicate-fallback', status: 409 }],
-    [new Response('', { status: 404 }), { code: 'http_404', status: 404 }],
+    [
+      problem(409, 'duplicate-fallback'),
+      { code: 'duplicate-fallback', kind: 'caller', status: 409 },
+    ],
+    [new Response('', { status: 404 }), { code: 'http_404', kind: 'configuration', status: 404 }],
+    [problem(404, 'Not Found'), { code: 'http_404', kind: 'configuration', status: 404 }],
+    [problem(405, 'Method Not Allowed'), { code: 'http_405', kind: 'configuration', status: 405 }],
+    [
+      json(415, { message: 'unsupported' }),
+      { code: 'http_415', kind: 'configuration', status: 415 },
+    ],
   ])('refuses without a retry: %#', async (reply, expected) => {
     const { server, send } = setup();
     server.notifyReplies.push(reply);
@@ -168,7 +218,7 @@ describe('sendNotification', () => {
 
     expect(await send()).toEqual({
       result: 'refused',
-      code: 'Token client not accepted',
+      code: 'http_401',
       kind: 'configuration',
       status: 401,
     });
@@ -180,7 +230,7 @@ describe('sendNotification', () => {
 
     expect(await send()).toEqual({
       result: 'refused',
-      code: 'Insufficient scope',
+      code: 'http_403',
       kind: 'configuration',
       status: 403,
     });

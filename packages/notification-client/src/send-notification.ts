@@ -19,24 +19,37 @@ export type SendNotificationEvent = Omit<NotifyEvent, 'to' | 'idempotency_key'> 
 
 export type NotifyOutcome =
   | { result: 'accepted'; status: number; notification_event_id: string }
-  | { result: 'refused'; code: string; kind?: NotifyErrorKind; status?: number }
+  | { result: 'refused'; code: string; kind: NotifyErrorKind; status?: number }
   | { result: 'unknown'; code: string; status?: number };
 
 export interface SendNotificationOptions {
   client: NotificationClientBase;
-  /** Covers the token, the post, the 401 refresh, the retry and the 409 wait. */
+  /** Covers the token, the post, the 401 refresh, the retries and their waits. */
   budgetMs?: number;
 }
 
 export const DEFAULT_SEND_BUDGET_MS = 15_000;
 
-/** Time given to NS's earlier claim on the same key to finish before the one retry. */
-const IN_PROGRESS_WAIT_MS = 1_000;
+/** Why an attempt is retried. Each reason earns at most one retry per send. */
+type Retry = 'after_backoff' | 'after_wait';
+
+const RETRY_DELAY_MS: Record<Retry, number> = {
+  /** Backoff before retrying a send that got no verdict or a 5xx. */
+  after_backoff: 250,
+  /** Time given to NS's earlier claim on the same key to finish. */
+  after_wait: 1_000,
+};
+
+/**
+ * Who is blamed for a 4xx that NS gave no `kind` for. The request itself is at
+ * fault for these; any other 4xx means a wrong endpoint, path or credentials.
+ */
+const CALLER_STATUSES: ReadonlySet<number> = new Set([400, 409, 413, 422]);
 
 /** NS's `to.email` rule; applied to `cc` and `reply_to` too, which is stricter than NS. */
 export const NotifyAddressSchema = z.email().max(254);
 
-type Step = { outcome: NotifyOutcome; retry?: 'now' | 'after_wait' };
+type Step = { outcome: NotifyOutcome; retry?: Retry };
 
 /**
  * Sends one event and reports `accepted`, `refused` (retrying cannot help) or
@@ -53,14 +66,16 @@ export async function sendNotification(
   const budget = new AbortController();
   const timer = setTimeout(() => budget.abort(), options.budgetMs ?? DEFAULT_SEND_BUDGET_MS);
   try {
-    const first = await attempt(options.client, event, budget.signal);
-    if (!first.retry) return first.outcome;
-    if (first.retry === 'after_wait') {
-      await Promise.race([delay(IN_PROGRESS_WAIT_MS), whenAborted(budget.signal)]);
+    const used = new Set<Retry>();
+    let step = await attempt(options.client, event, budget.signal);
+    while (step.retry && !used.has(step.retry)) {
+      used.add(step.retry);
+      await Promise.race([delay(RETRY_DELAY_MS[step.retry]), whenAborted(budget.signal)]);
+      step = await attempt(options.client, event, budget.signal);
     }
-    return (await attempt(options.client, event, budget.signal)).outcome;
+    return step.outcome;
   } catch {
-    // Only the wait rejects, and only when the budget runs out.
+    // Only a wait rejects, and only when the budget runs out.
     return { result: 'unknown', code: 'budget_exhausted' };
   } finally {
     clearTimeout(timer);
@@ -79,7 +94,7 @@ export function notifyLogFields(eventType: string, outcome: NotifyOutcome) {
     ...(outcome.result === 'accepted'
       ? { notification_event_id: outcome.notification_event_id }
       : { error: outcome.code }),
-    ...(outcome.result === 'refused' && outcome.kind ? { kind: outcome.kind } : {}),
+    ...(outcome.result === 'refused' ? { kind: outcome.kind } : {}),
   };
 }
 
@@ -112,7 +127,7 @@ async function attempt(
   if (sent.error instanceof NotifyTokenRefusedError) {
     return { outcome: { result: 'refused', code: 'token_refused', kind: 'configuration' } };
   }
-  return { outcome: { result: 'unknown', code: 'transport_error' }, retry: 'now' };
+  return { outcome: { result: 'unknown', code: 'transport_error' }, retry: 'after_backoff' };
 }
 
 function classify(res: NotifyResult): Step {
@@ -129,14 +144,12 @@ function classify(res: NotifyResult): Step {
   if (status === 409 && error === 'idempotency_in_progress') {
     return { outcome: { result: 'unknown', code: error, status }, retry: 'after_wait' };
   }
-  if (status >= 500) return { outcome: { result: 'unknown', code: error, status }, retry: 'now' };
-  // 401 here already follows the client's one token refresh.
-  if (status === 401 || status === 403) {
-    return { outcome: { result: 'refused', code: error, kind: 'configuration', status } };
+  if (status >= 500) {
+    return { outcome: { result: 'unknown', code: error, status }, retry: 'after_backoff' };
   }
-  return {
-    outcome: { result: 'refused', code: error, status, ...(res.kind ? { kind: res.kind } : {}) },
-  };
+  // A 401 here already follows the client's one token refresh.
+  const kind = res.kind ?? (CALLER_STATUSES.has(status) ? 'caller' : 'configuration');
+  return { outcome: { result: 'refused', code: error, kind, status } };
 }
 
 function delay(ms: number): Promise<void> {
