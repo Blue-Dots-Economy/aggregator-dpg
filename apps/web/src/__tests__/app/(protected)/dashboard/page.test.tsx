@@ -34,9 +34,7 @@ import { AuthProvider } from '@/lib/auth-context';
 import messages from '@/i18n/messages/en.json';
 import { ResponseShapeError } from '@/lib/response-shape-error';
 import { HttpError } from '@/services/http';
-import { chooseOption } from '@/__tests__/test-utils';
 import type * as DashboardServiceModule from '@/services/dashboard.service';
-import { chooseOption } from '@/__tests__/test-utils';
 
 // ---------------------------------------------------------------------------
 // next/navigation — locally overridden (not the global setup.ts stub) so the
@@ -532,91 +530,91 @@ describe('<DashboardPageRoot />', () => {
     });
   });
 
-  describe('lifecycle filter', () => {
-    it('narrows table rows by lifecycle while the stat cards keep reflecting the full rollup', async () => {
-      renderPage();
-      const select = screen.getByLabelText('Lifecycle');
-      expect(screen.getByText('Alice Seeker')).toBeInTheDocument();
-      expect(screen.getByText('Bob Draft')).toBeInTheDocument();
+  describe('filters panel', () => {
+    async function openFilters() {
+      await userEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+      return screen.getByRole('dialog', { name: 'All filters' });
+    }
 
-      await chooseOption(select, messages.dashboard.filters.lifecycle_draft);
+    it('keeps only the search box and the Filters button in the bar', () => {
+      renderPage();
+      expect(screen.queryByLabelText('Lifecycle')).toBeNull();
+      expect(screen.queryByLabelText('From')).toBeNull();
+      expect(screen.queryByRole('combobox', { name: /joined/i })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Filters' })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+    });
+
+    it('shows the sections in order: lifecycle, profile status, date joined', async () => {
+      renderPage();
+      const panel = await openFilters();
+      const legends = within(panel)
+        .getAllByRole('group')
+        .map((g) => g.querySelector('legend')?.textContent);
+      expect(legends).toEqual(['Lifecycle', 'Profile status', 'Date joined']);
+      expect(within(panel).getByRole('button', { name: 'Clear all' })).toBeInTheDocument();
+      expect(within(panel).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+      expect(within(panel).getByRole('button', { name: 'Apply' })).toBeInTheDocument();
+    });
+
+    it('narrows rows by profile status on Apply, keeps the rollup and counts the filter', async () => {
+      renderPage();
+      let panel = await openFilters();
+      await userEvent.click(within(panel).getByRole('button', { name: 'Draft' }));
+      expect(screen.getByText('Alice Seeker')).toBeInTheDocument();
+      await userEvent.click(within(panel).getByRole('button', { name: 'Apply' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
       expect(screen.queryByText('Alice Seeker')).not.toBeInTheDocument();
       expect(screen.getByText('Bob Draft')).toBeInTheDocument();
-      // The rollup-driven total is unaffected by the row-level filter.
       expect(screen.getByText('120 total')).toBeInTheDocument();
       expect(mockReplace).toHaveBeenCalledWith('/dashboard?lifecycle=draft', { scroll: false });
+      expect(screen.getByRole('button', { name: /^Filters\s*1$/ })).toBeInTheDocument();
 
-      await chooseOption(select, messages.dashboard.filters.lifecycle_live);
+      panel = await openFilters();
+      expect(within(panel).getByRole('button', { name: 'Draft' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await userEvent.click(within(panel).getByRole('button', { name: 'Draft' }));
+      await userEvent.click(within(panel).getByRole('button', { name: 'Apply' }));
       expect(screen.getByText('Alice Seeker')).toBeInTheDocument();
-      expect(screen.queryByText('Bob Draft')).not.toBeInTheDocument();
-
-      await chooseOption(select, messages.dashboard.filters.lifecycle_all);
-      expect(screen.getByText('Alice Seeker')).toBeInTheDocument();
-      expect(screen.getByText('Bob Draft')).toBeInTheDocument();
       expect(mockReplace).toHaveBeenLastCalledWith('/dashboard', { scroll: false });
+      expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument();
     });
 
-    it('reads the initial lifecycle value from the URL on mount', () => {
+    it('reads the profile status from the URL on mount', async () => {
       nav.resetSearchParams('lifecycle=draft');
       renderPage();
-      expect(screen.getByLabelText('Lifecycle')).toHaveTextContent(
-        messages.dashboard.filters.lifecycle_draft,
-      );
       expect(screen.queryByText('Alice Seeker')).not.toBeInTheDocument();
-      expect(screen.getByText('Bob Draft')).toBeInTheDocument();
+      const panel = await openFilters();
+      expect(within(panel).getByRole('button', { name: 'Draft' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
     });
 
-    it('falls back an unknown lifecycle URL value to "all"', () => {
+    it('treats an unknown profile status in the URL as no filter', async () => {
       nav.resetSearchParams('lifecycle=bogus');
       renderPage();
-      expect(screen.getByLabelText('Lifecycle')).toHaveTextContent(
-        messages.dashboard.filters.lifecycle_all,
-      );
       expect(screen.getByText('Alice Seeker')).toBeInTheDocument();
       expect(screen.getByText('Bob Draft')).toBeInTheDocument();
-    });
-  });
-
-  describe('status filter popover', () => {
-    it('bounds its own height so options stay reachable on a short page', async () => {
-      // The panel hangs below a trigger that sits at the bottom of the
-      // toolbar. Applying a filter that matches nothing collapses the table,
-      // so the page stops scrolling and anything past the fold used to be
-      // unreachable — no page scroll, and the panel did not scroll either.
-      renderPage();
-      await userEvent.click(screen.getByRole('button', { name: /All filters/i }));
-
-      const menu = screen.getByRole('menu');
-      expect(menu.className).toContain('overflow-y-auto');
-      expect(menu.className).toMatch(/max-h-/);
+      const panel = await openFilters();
+      for (const name of ['Live', 'Draft']) {
+        expect(within(panel).getByRole('button', { name })).toHaveAttribute(
+          'aria-pressed',
+          'false',
+        );
+      }
     });
 
-    it('labels the reset option distinctly from the lifecycle filter', async () => {
-      // "All statuses" sat next to "All lifecycles" and read as its twin.
+    it('lists the rollup statuses as lifecycle chips and refetches with the chosen one', async () => {
       renderPage();
-      await userEvent.click(screen.getByRole('button', { name: /All filters/i }));
-
-      const menu = screen.getByRole('menu');
-      expect(within(menu).getByText('Any status')).toBeInTheDocument();
-      expect(within(menu).queryByText('All statuses')).toBeNull();
-    });
-
-    it('closes on a click outside it and stays open on a click inside it', async () => {
-      renderPage();
-      await userEvent.click(screen.getByRole('button', { name: /All filters/i }));
-      fireEvent.mouseDown(within(screen.getByRole('menu')).getByText('Any status'));
-      expect(screen.getByRole('menu')).toBeInTheDocument();
-      fireEvent.mouseDown(document.body);
-      expect(screen.queryByRole('menu')).toBeNull();
-    });
-
-    it('lists rollup-derived status options and refetches with the selected status', async () => {
-      renderPage();
-      await userEvent.click(screen.getByRole('button', { name: /All filters/i }));
-      const menu = screen.getByRole('menu');
-      expect(within(menu).getByText('At Risk')).toBeInTheDocument();
-      await userEvent.click(within(menu).getByText('At Risk'));
-
+      const panel = await openFilters();
+      expect(within(panel).queryByRole('button', { name: 'Any status' })).toBeNull();
+      await userEvent.click(within(panel).getByRole('button', { name: 'At Risk' }));
+      await userEvent.click(within(panel).getByRole('button', { name: 'Apply' }));
       await waitFor(() =>
         expect(mockUseDashboard).toHaveBeenLastCalledWith(
           expect.objectContaining({ domain: 'seeker', page: 1, status: 'at_risk' }),
@@ -624,20 +622,78 @@ describe('<DashboardPageRoot />', () => {
       );
     });
 
-    it('refetches from page one with the joining date range and way of joining', async () => {
+    it('refetches from page one with the joining date range', async () => {
       renderPage();
-      fireEvent.change(screen.getByLabelText('Joined from'), { target: { value: '2026-11-01' } });
+      const panel = await openFilters();
+      fireEvent.change(within(panel).getByLabelText('From'), { target: { value: '2026-11-01' } });
+      fireEvent.change(within(panel).getByLabelText('To'), { target: { value: '2026-11-30' } });
+      expect(within(panel).getByLabelText('From')).toHaveAttribute('max', '2026-11-30');
+      await userEvent.click(within(panel).getByRole('button', { name: 'Apply' }));
       await waitFor(() =>
         expect(mockUseDashboard).toHaveBeenLastCalledWith(
-          expect.objectContaining({ domain: 'seeker', page: 1, joinedOnFrom: '2026-11-01' }),
+          expect.objectContaining({
+            domain: 'seeker',
+            page: 1,
+            joinedOnFrom: '2026-11-01',
+            joinedOnTo: '2026-11-30',
+          }),
         ),
       );
-      await chooseOption(screen.getByRole('combobox', { name: 'How they joined' }), 'Link');
-      await waitFor(() =>
-        expect(mockUseDashboard).toHaveBeenLastCalledWith(
-          expect.objectContaining({ joinedOnFrom: '2026-11-01', onboardedVia: ['link'] }),
-        ),
+      expect(mockUseDashboard).not.toHaveBeenLastCalledWith(
+        expect.objectContaining({ onboardedVia: expect.anything() }),
       );
+    });
+
+    it('drops the choices on Cancel, Escape and a tap outside', async () => {
+      renderPage();
+      const calls = mockUseDashboard.mock.calls.length;
+      let panel = await openFilters();
+      await userEvent.click(within(panel).getByRole('button', { name: 'At Risk' }));
+      await userEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      panel = await openFilters();
+      expect(within(panel).getByRole('button', { name: 'At Risk' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      await userEvent.click(within(panel).getByRole('button', { name: 'Draft' }));
+      await userEvent.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      panel = await openFilters();
+      const backdrop = panel.parentElement?.querySelector('button[aria-hidden="true"]');
+      expect(backdrop).toBeTruthy();
+      await userEvent.click(backdrop!);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(
+        mockUseDashboard.mock.calls
+          .slice(calls)
+          .some(([q]) => q?.status !== undefined || q?.lifecycle !== undefined),
+      ).toBe(false);
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it('clears every filter with Clear all and Apply', async () => {
+      nav.resetSearchParams('lifecycle=draft');
+      renderPage();
+      let panel = await openFilters();
+      await userEvent.click(within(panel).getByRole('button', { name: 'At Risk' }));
+      fireEvent.change(within(panel).getByLabelText('From'), { target: { value: '2026-11-01' } });
+      await userEvent.click(within(panel).getByRole('button', { name: 'Apply' }));
+      expect(screen.getByRole('button', { name: /^Filters\s*3$/ })).toBeInTheDocument();
+
+      panel = await openFilters();
+      await userEvent.click(within(panel).getByRole('button', { name: 'Clear all' }));
+      expect(within(panel).getByLabelText('From')).toHaveValue('');
+      await userEvent.click(within(panel).getByRole('button', { name: 'Apply' }));
+      await waitFor(() => {
+        const last = mockUseDashboard.mock.calls.at(-1)?.[0];
+        expect(last).not.toHaveProperty('status');
+        expect(last).not.toHaveProperty('joinedOnFrom');
+      });
+      expect(mockReplace).toHaveBeenLastCalledWith('/dashboard', { scroll: false });
+      expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument();
     });
   });
 

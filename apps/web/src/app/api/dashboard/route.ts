@@ -35,10 +35,6 @@ const DashboardQuerySchema = z.object({
   verification: z.enum(['all', 'needs_review', 'verified']).optional(),
   joined_on_from: z.iso.date().optional(),
   joined_on_to: z.iso.date().optional(),
-  onboarded_via: z
-    .string()
-    .regex(/^(bulk|link|self)(,(bulk|link|self))*$/)
-    .optional(),
   refresh: z.string().optional(),
 });
 

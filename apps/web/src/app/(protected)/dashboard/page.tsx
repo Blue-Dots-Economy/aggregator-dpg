@@ -51,17 +51,12 @@ import type {
   Provider,
   Seeker,
 } from '../../../types';
-import { SelectField } from '@/components/ui/SelectField';
 import { VerifyButton } from '@/components/verification/VerifyButton';
 import { VerifyDialog } from '@/components/verification/VerifyDialog';
 import { VerificationStatus } from '@/components/verification/VerificationStatus';
 import { VerificationTabs } from '@/components/verification/VerificationTabs';
 import { SuccessToast } from '@/components/ui/SuccessToast';
-import {
-  JoiningFilter,
-  NO_JOINING_FILTER,
-  type JoiningFilterValue,
-} from '@/components/dashboard/JoiningFilter';
+import { DashboardFilters, type ProfileStatusFilter } from '@/components/dashboard/DashboardFilters';
 import {
   parseRowVerification,
   parseVerificationCounts,
@@ -602,6 +597,20 @@ type LifecycleFilterValue = 'all' | LifecycleFilter;
 // status needs an entry here, a dropdown <option>, and a `filters.lifecycle_<x>` key.
 const LIFECYCLE_FILTER_VALUES: LifecycleFilterValue[] = ['all', 'draft', 'live'];
 
+/** The filter panel's profile status for a lifecycle filter value. */
+function profileStatusOf(value: LifecycleFilterValue): ProfileStatusFilter {
+  return value === 'draft' || value === 'live' ? value : 'all';
+}
+
+/** A joining-date range, `YYYY-MM-DD`; empty strings mean no limit. */
+interface JoiningDates {
+  from: string;
+  to: string;
+}
+
+/** No joining-date limit. */
+const NO_JOINING_DATES: JoiningDates = { from: '', to: '' };
+
 /** Parses `?lifecycle=` from search params. Unknown values resolve to `'all'`. */
 function parseLifecycleParam(raw: string | null): LifecycleFilterValue {
   if (!raw) return 'all';
@@ -807,17 +816,17 @@ interface ParticipantTableProps<R extends ParticipantBase> {
   pageSize?: number | undefined;
   onPageChange?: ((next: number) => void) | undefined;
   /** Server-side status filter. `'all'` sends no `?status=`. */
-  statusFilter?: StatusFilter | undefined;
-  onStatusFilterChange?: ((next: StatusFilter) => void) | undefined;
+  statusFilter: StatusFilter;
+  onStatusFilterChange: (next: StatusFilter) => void;
   /** Statuses for this domain, from `rollup.by_status`. */
-  statusOptions?: StatusOption[] | undefined;
+  statusOptions: StatusOption[];
   /** Initiated-column bucket labels from config; falls back to `t('buckets.*')`. */
   initiatedLabels?: Record<string, string> | undefined;
   /** Received-column bucket labels from config; falls back to `t('buckets.*')`. */
   receivedLabels?: Record<string, string> | undefined;
-  /** Active lifecycle dropdown value. `'all'` hides the URL param. */
-  lifecycleFilter?: LifecycleFilterValue | undefined;
-  onLifecycleFilterChange?: ((next: LifecycleFilterValue) => void) | undefined;
+  /** Profile-status filter. `'all'` hides the URL param. */
+  lifecycleFilter: LifecycleFilterValue;
+  onLifecycleFilterChange: (next: LifecycleFilterValue) => void;
   /**
    * Fetches every row matching the current filter in one call.
    *
@@ -828,9 +837,9 @@ interface ParticipantTableProps<R extends ParticipantBase> {
   verificationCounts?: VerificationCounts | null | undefined;
   verificationTab?: VerificationTab | undefined;
   onVerificationTabChange?: ((next: VerificationTab) => void) | undefined;
-  /** The joining filters' values. */
-  joining: JoiningFilterValue;
-  onJoiningChange: (next: JoiningFilterValue) => void;
+  /** The joining-date range. */
+  joining: JoiningDates;
+  onJoiningChange: (next: JoiningDates) => void;
 }
 
 function ParticipantTable<R extends ParticipantBase>({
@@ -841,12 +850,12 @@ function ParticipantTable<R extends ParticipantBase>({
   page = 1,
   pageSize = 25,
   onPageChange,
-  statusFilter = 'all',
+  statusFilter,
   onStatusFilterChange,
   statusOptions,
   initiatedLabels = {},
   receivedLabels = {},
-  lifecycleFilter = 'all',
+  lifecycleFilter,
   onLifecycleFilterChange,
   onSelectAllMatching,
   verificationCounts = null,
@@ -876,26 +885,14 @@ function ParticipantTable<R extends ParticipantBase>({
     };
     return map[key] ?? key;
   };
-  const options: StatusOption[] = statusOptions ?? [
-    { value: 'all', label: t('filters.all_statuses') },
-  ];
+  const statusChoices = statusOptions
+    .filter((o) => o.value !== 'all')
+    .map((o) => ({
+      value: o.value,
+      label: t.has(`statuses.${o.value}`) ? t(`statuses.${o.value}`) : o.label,
+    }));
   const searchId = `bd-search-${kind}`;
   const [query, setQuery] = useState('');
-  const [filterOpen, setFilterOpen] = useState(false);
-  const filterRef = useRef<HTMLDivElement | null>(null);
-
-  // Close the filter popover on outside `mousedown`.
-  useEffect(() => {
-    if (!filterOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (filterRef.current && e.target instanceof Node && !filterRef.current.contains(e.target)) {
-        setFilterOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [filterOpen]);
-
   // Client-side search; filters the current page only.
   const visibleRows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -907,8 +904,6 @@ function ParticipantTable<R extends ParticipantBase>({
       return hay.includes(q);
     });
   }, [rows, query]);
-
-  const filterActive = statusFilter !== 'all';
 
   // Domain id for bulk actions. Falls back to `kind` when no domain is passed.
   const bulkDomain: string = domain ?? (kind === 'seeker' ? 'seeker' : 'provider');
@@ -923,7 +918,7 @@ function ParticipantTable<R extends ParticipantBase>({
   useEffect(() => {
     setSelected(new Map());
     setSelectedAllMatching(false);
-  }, [statusFilter, lifecycleFilter, verificationTab]);
+  }, [statusFilter, lifecycleFilter, verificationTab, joining.from, joining.to]);
 
   // Rows with synthetic `row-<index>` keys are not selectable.
   const isSelectable = (r: ParticipantBase): boolean => !r.id.startsWith('row-');
@@ -1030,68 +1025,25 @@ function ParticipantTable<R extends ParticipantBase>({
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          {onLifecycleFilterChange ? (
-            <SelectField
-              aria-label={t('filters.lifecycle_label')}
-              className="w-auto max-w-[170px] flex-1 px-2.5 py-1.5 text-[12.5px] sm:flex-initial"
-              value={lifecycleFilter}
-              onChange={(v) => onLifecycleFilterChange(parseLifecycleParam(v))}
-              options={[
-                { value: 'all', label: t('filters.lifecycle_all') },
-                { value: 'draft', label: t('filters.lifecycle_draft') },
-                { value: 'live', label: t('filters.lifecycle_live') },
-              ]}
+          <div className="ml-auto sm:ml-0">
+            <DashboardFilters
+              value={{
+                status: statusFilter,
+                profileStatus: profileStatusOf(lifecycleFilter),
+                from: joining.from,
+                to: joining.to,
+              }}
+              statusChoices={statusChoices}
+              onApply={(next) => {
+                if (next.status !== statusFilter) onStatusFilterChange(next.status);
+                if (next.profileStatus !== profileStatusOf(lifecycleFilter)) {
+                  onLifecycleFilterChange(next.profileStatus);
+                }
+                if (next.from !== joining.from || next.to !== joining.to) {
+                  onJoiningChange({ from: next.from, to: next.to });
+                }
+              }}
             />
-          ) : null}
-          <JoiningFilter value={joining} onChange={onJoiningChange} />
-          <div ref={filterRef} className="relative ml-auto sm:ml-0">
-            <Button
-              kind={filterActive ? 'primary' : 'ghost'}
-              icon={<I.filter size={14} />}
-              onClick={() => setFilterOpen((v) => !v)}
-              aria-haspopup="menu"
-              aria-expanded={filterOpen}
-              className="whitespace-nowrap px-3 py-1.5 text-[12.5px]"
-            >
-              {filterActive
-                ? (options.find((o) => o.value === statusFilter)?.label ?? 'Filtered')
-                : 'All filters'}
-            </Button>
-            {filterOpen && (
-              <div
-                role="menu"
-                // Max height with its own scroll so every option stays reachable.
-                className="absolute right-0 top-full mt-1 z-20 min-w-[180px] max-w-[calc(100vw-2rem)] max-h-[min(320px,60vh)] overflow-y-auto bg-white border border-(--bd-border) rounded-[10px] bd-shadow-lg p-1"
-              >
-                {options.map((opt) => {
-                  const active = statusFilter === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={active}
-                      onClick={() => {
-                        onStatusFilterChange?.(opt.value);
-                        setFilterOpen(false);
-                      }}
-                      className={`w-full text-left px-2.5 py-1.5 rounded-md text-[12.5px] flex items-center justify-between ${
-                        active
-                          ? 'bg-(--bd-primary-50) text-primary-600 font-semibold'
-                          : 'text-ink-700 hover:bg-ink-50'
-                      }`}
-                    >
-                      <span>{opt.label}</span>
-                      {opt.count !== undefined ? (
-                        <span className="text-[11px] tabular-nums text-ink-400">{opt.count}</span>
-                      ) : active ? (
-                        <I.check size={12} />
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
         </div>
       </div>
@@ -1548,21 +1500,20 @@ function useVerificationTab(
  */
 function useJoiningFilter(
   setPage: (page: number) => void,
-): [JoiningFilterValue, (next: JoiningFilterValue) => void] {
-  const [value, setValue] = useState<JoiningFilterValue>(NO_JOINING_FILTER);
-  const change = (next: JoiningFilterValue) => {
+): [JoiningDates, (next: JoiningDates) => void] {
+  const [value, setValue] = useState<JoiningDates>(NO_JOINING_DATES);
+  const change = (next: JoiningDates) => {
     setPage(1);
     setValue(next);
   };
   return [value, change];
 }
 
-/** The dashboard query parts of the joining filters. */
-function joiningQuery(value: JoiningFilterValue) {
+/** The dashboard query parts of the joining-date range. */
+function joiningQuery(value: JoiningDates) {
   return {
     ...(value.from ? { joinedOnFrom: value.from } : {}),
     ...(value.to ? { joinedOnTo: value.to } : {}),
-    ...(value.via ? { onboardedVia: [value.via] } : {}),
   };
 }
 
