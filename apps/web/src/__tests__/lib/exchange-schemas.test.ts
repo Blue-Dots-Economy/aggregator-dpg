@@ -5,6 +5,9 @@ import {
   ExchangeListSchema,
   ExchangePreviewSchema,
   ExchangeRequestListSchema,
+  MappingCheckSchema,
+  MappingTestSchema,
+  SchemaViewSchema,
 } from '@/lib/exchange-schemas';
 
 describe('exchange schemas', () => {
@@ -86,8 +89,77 @@ describe('exchange schemas', () => {
     ).toBe(false);
   });
 
+  it('reads a preview without a connection as no relationship, and one with it as sent', () => {
+    const base = {
+      id: 'b',
+      name: 'B',
+      operator: 'o',
+      status: 'Active',
+      revision: 1,
+      keyFingerprint: 'f',
+    };
+    expect(ExchangePreviewSchema.parse(base).connection).toEqual({
+      status: 'none',
+      grantedPacks: [],
+      pendingPacks: [],
+    });
+    expect(
+      ExchangePreviewSchema.parse({
+        ...base,
+        connection: {
+          status: 'active',
+          grantedPacks: ['p'],
+          pendingRequestId: 'r',
+          pendingPacks: null,
+        },
+      }).connection,
+    ).toEqual({ status: 'active', grantedPacks: ['p'], pendingRequestId: 'r', pendingPacks: [] });
+  });
+
   it('reads an action result with or without a count', () => {
     expect(ExchangeActionResultSchema.parse({ status: 'suspended', deleted: 4 }).deleted).toBe(4);
     expect(ExchangeActionResultSchema.parse({ status: 'active' }).deleted).toBeUndefined();
+  });
+});
+
+describe('mapping editor schemas', () => {
+  it('reads a check with null errors as having none', () => {
+    expect(MappingCheckSchema.parse({ valid: true, errors: null })).toEqual({
+      valid: true,
+      errors: [],
+    });
+    expect(
+      MappingCheckSchema.parse({
+        valid: false,
+        format: 'yaml',
+        errors: [{ message: 'm', line: 3 }],
+      }),
+    ).toEqual({ valid: false, format: 'yaml', errors: [{ message: 'm', line: 3 }] });
+  });
+
+  it('refuses a test whose source is neither live nor sample', () => {
+    expect(
+      MappingTestSchema.safeParse({ source: 'cache', input: {}, output: {}, errors: [] }).success,
+    ).toBe(false);
+    expect(
+      MappingTestSchema.parse({ source: 'live', input: { a: 1 }, output: null, errors: null }),
+    ).toMatchObject({
+      source: 'live',
+      errors: [],
+    });
+  });
+
+  it('reads a schema with no sections or null lists', () => {
+    expect(SchemaViewSchema.parse({ pack: 'p', title: 'T', sections: null, fields: null })).toEqual(
+      { pack: 'p', title: 'T', sections: [], fields: [] },
+    );
+    const v = SchemaViewSchema.parse({
+      pack: 'p',
+      title: 'T',
+      sections: [{ title: 'S', fields: null }],
+      fields: [{ name: 'a', required: true, private: false, enum: ['x', 1, true] }],
+    });
+    expect(v.sections).toEqual([{ title: 'S', fields: [] }]);
+    expect(v.fields[0]?.enum).toEqual(['x', 1, true]);
   });
 });

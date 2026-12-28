@@ -1,19 +1,21 @@
 /**
- * One exchange: facts, mappings, actions and history. Needs capability
+ * One exchange: key facts, data flow, actions and history. Needs capability
  * `exchange.operate` and the Exchange feature.
  */
 
 import { notFound } from 'next/navigation';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import { consoleRead } from '@/lib/console-api.server';
 import { requireExchangeOperator } from '@/lib/exchange-access.server';
 import { EXCHANGE_HREF } from '@/lib/exchange-client';
-import { PEER_ACTOR, formatTime, isExchangeId } from '@/lib/exchange-packs';
+import { connectedSince, isExchangeId } from '@/lib/exchange-packs';
 import { ExchangeEventListSchema, ExchangeSchema } from '@/lib/exchange-schemas';
 import { Topbar } from '@/components/shell/Topbar';
-import { BackLink, ConsoleSection, DetailList, EmptyState } from '@/components/console/ConsoleUi';
+import { BackLink, ConsoleSection, EmptyState } from '@/components/console/ConsoleUi';
 import { ExchangeActions } from '@/components/console/exchange/ExchangeActions';
-import { ExchangeStatePill, PackList } from '@/components/console/exchange/ExchangeUi';
+import { ExchangeStats } from '@/components/console/exchange/ExchangeStats';
+import { ExchangeStatePill, Fingerprint } from '@/components/console/exchange/ExchangeUi';
+import { HistoryTimeline } from '@/components/console/exchange/HistoryTimeline';
 import { MappingsPanel } from '@/components/console/exchange/MappingsPanel';
 
 /** The URL-decoded segment; a malformed one reads as empty, which no id is. */
@@ -32,78 +34,54 @@ export default async function ExchangeDetailPage({
   const { id: raw } = await params;
   const id = decodeSegment(raw);
   if (!isExchangeId(id)) notFound();
-  const [t, format] = await Promise.all([getTranslations('console.exchange'), getFormatter()]);
+  const t = await getTranslations('console.exchange');
   const key = encodeURIComponent(id);
   const [exchange, events] = await Promise.all([
     consoleRead(`/v1/exchange/exchanges/${key}`, ExchangeSchema),
     consoleRead(`/v1/exchange/events?exchangeId=${key}`, ExchangeEventListSchema),
   ]);
+  const since = connectedSince(events);
   return (
     <>
       <BackLink href={EXCHANGE_HREF}>{t('detail.back')}</BackLink>
       <Topbar
         title={exchange.name}
-        subtitle={<ExchangeStatePill status={exchange.status} />}
+        subtitle={
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <ExchangeStatePill status={exchange.status} />
+            <span className="font-mono text-[12.5px]">{exchange.id}</span>
+            {exchange.descriptorRevision === undefined ? null : (
+              <span>· {t('detail.revision_short', { revision: exchange.descriptorRevision })}</span>
+            )}
+            {exchange.keyFingerprint ? (
+              <>
+                <span aria-hidden>·</span>
+                <Fingerprint value={exchange.keyFingerprint} />
+              </>
+            ) : null}
+          </span>
+        }
         right={<ExchangeActions id={exchange.id} status={exchange.status} />}
       />
       <div className="flex flex-col gap-4">
-        <ConsoleSection title={t('detail.facts')}>
-          <DetailList
-            items={[
-              { label: t('detail.id'), value: <span className="font-mono">{exchange.id}</span> },
-              {
-                label: t('detail.fingerprint'),
-                value: (
-                  <span className="font-mono text-[12.5px]">{exchange.keyFingerprint ?? '—'}</span>
-                ),
-              },
-              { label: t('detail.revision'), value: exchange.descriptorRevision ?? '—' },
-              { label: t('detail.copy_from'), value: <PackList packs={exchange.source} /> },
-              { label: t('detail.copied_by'), value: <PackList packs={exchange.requester} /> },
-            ]}
-          />
-        </ConsoleSection>
-        <ConsoleSection title={t('detail.mappings')}>
+        <ExchangeStats
+          weCopy={exchange.source.length}
+          theyCopy={exchange.requester.length}
+          since={since}
+          mappings={exchange.schemaMappings.length}
+        />
+        <ConsoleSection title={t('detail.flow')}>
           <MappingsPanel
             id={exchange.id}
             packs={exchange.source}
             mappings={exchange.schemaMappings}
           />
         </ConsoleSection>
-        <ConsoleSection title={t('detail.history')} flush>
+        <ConsoleSection title={t('detail.history')}>
           {events.length === 0 ? (
             <EmptyState>{t('detail.history_empty')}</EmptyState>
           ) : (
-            <table className="bd-table">
-              <thead>
-                <tr>
-                  <th>{t('detail.col_time')}</th>
-                  <th>{t('detail.col_action')}</th>
-                  <th>{t('detail.col_by')}</th>
-                  <th>{t('detail.col_status')}</th>
-                  <th>{t('detail.col_result')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {events.map((e) => (
-                  <tr key={`${e.time}-${e.action}-${e.requestId ?? ''}`}>
-                    <td className="whitespace-nowrap">{formatTime(format, e.time)}</td>
-                    <td>{e.action.replaceAll('_', ' ')}</td>
-                    <td>
-                      {e.actor === PEER_ACTOR ? t('detail.by_peer', { id: e.exchangeId }) : e.actor}
-                    </td>
-                    <td>
-                      {e.statusBefore || e.statusAfter
-                        ? `${e.statusBefore ?? ''} → ${e.statusAfter ?? ''}`
-                        : ''}
-                    </td>
-                    <td className={e.error ? 'text-rose-700' : undefined}>
-                      {e.error ? e.error : e.result}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <HistoryTimeline events={events} peer={exchange.name} now={new Date()} />
           )}
         </ConsoleSection>
       </div>

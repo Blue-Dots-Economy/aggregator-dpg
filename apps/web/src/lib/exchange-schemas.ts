@@ -45,6 +45,19 @@ export const ExchangeListSchema = z
   .nullish()
   .transform((v) => v ?? []);
 
+/**
+ * How we stand with another exchange: `status` is `active`, `suspended` or
+ * `none`; `grantedPacks` are the packs it grants us; `pendingPacks` are the packs
+ * of our pending requests to it. A preview with no `connection` reads as `none`.
+ */
+export const ExchangeConnectionSchema = z.object({
+  status: z.string(),
+  grantedPacks: StringList,
+  pendingRequestId: z.string().optional(),
+  pendingPacks: StringList,
+});
+export type ExchangeConnection = z.infer<typeof ExchangeConnectionSchema>;
+
 /** Another exchange's verified descriptor, before connecting. */
 export const ExchangePreviewSchema = z.object({
   id: z.string(),
@@ -57,10 +70,13 @@ export const ExchangePreviewSchema = z.object({
   ageGatedDomains: StringList,
   operatingProfile: StringList,
   ownSchemas: StringList,
+  connection: ExchangeConnectionSchema.nullish().transform(
+    (v): ExchangeConnection => v ?? { status: 'none', grantedPacks: [], pendingPacks: [] },
+  ),
 });
 export type ExchangePreview = z.infer<typeof ExchangePreviewSchema>;
 
-/** A handshake request, sent or received. */
+/** A handshake request, sent or received. `state` is `pending`, `granted`, `denied`, `expired` or `withdrawn`. */
 export const ExchangeRequestSchema = z.object({
   requestId: z.string(),
   peer: z.string(),
@@ -105,3 +121,86 @@ export const ExchangeActionResultSchema = z.object({
   deleted: z.number().optional(),
 });
 export type ExchangeActionResult = z.infer<typeof ExchangeActionResultSchema>;
+
+/** This exchange's own publishing state. `revision`, `issuedAt`, `projectionTtl` and `keyFingerprint` are absent until it is published. */
+export const ExchangeSelfSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  registered: z.boolean(),
+  published: z.boolean(),
+  revision: z.number().optional(),
+  issuedAt: z.string().optional(),
+  projectionTtl: z.number().optional(),
+  keyFingerprint: z.string().optional(),
+  schemaPacks: StringList,
+});
+export type ExchangeSelf = z.infer<typeof ExchangeSelfSchema>;
+
+/** The saved mapping of one pack, as text. `format` is `json` or `yaml`. */
+export const ExchangeMappingContentSchema = z.object({
+  schemaPack: z.string(),
+  mapTo: z.string(),
+  url: z.string(),
+  format: z.string(),
+  content: z.string(),
+});
+export type ExchangeMappingContent = z.infer<typeof ExchangeMappingContentSchema>;
+
+/** A problem in a mapping; `line` is 1-based and present when the Adapter knows it. */
+export const MappingProblemSchema = z.object({
+  message: z.string(),
+  line: z.number().optional(),
+});
+export type MappingProblem = z.infer<typeof MappingProblemSchema>;
+
+/** The answer to checking a mapping. */
+export const MappingCheckSchema = z.object({
+  valid: z.boolean(),
+  format: z.string().optional(),
+  errors: z
+    .array(MappingProblemSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+});
+export type MappingCheck = z.infer<typeof MappingCheckSchema>;
+
+/** The answer to running a mapping on one record: where the record came from, it, its conversion, and our schema's errors. */
+export const MappingTestSchema = z.object({
+  source: z.enum(['live', 'sample']),
+  input: z.unknown(),
+  output: z.unknown(),
+  errors: z
+    .array(z.object({ field: z.string().optional(), message: z.string() }))
+    .nullish()
+    .transform((v) => v ?? []),
+});
+export type MappingTest = z.infer<typeof MappingTestSchema>;
+
+/** One field of one of our schema packs. `private` fields are held back from other exchanges. */
+export const SchemaFieldSchema = z.object({
+  name: z.string(),
+  title: z.string().optional(),
+  type: z.string().optional(),
+  required: z.boolean(),
+  private: z.boolean(),
+  enum: z.array(z.union([z.string(), z.number(), z.boolean()])).nullish(),
+  format: z.string().optional(),
+  pattern: z.string().optional(),
+  description: z.string().optional(),
+});
+export type SchemaField = z.infer<typeof SchemaFieldSchema>;
+
+/** One of our schema packs as a field list, grouped into sections when the schema has them. */
+export const SchemaViewSchema = z.object({
+  pack: z.string(),
+  title: z.string(),
+  sections: z
+    .array(z.object({ title: z.string(), fields: StringList }))
+    .nullish()
+    .transform((v) => v ?? []),
+  fields: z
+    .array(SchemaFieldSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+});
+export type SchemaView = z.infer<typeof SchemaViewSchema>;

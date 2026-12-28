@@ -11,9 +11,16 @@ import { DELETE as remove } from '@/app/api/console/exchange/exchanges/[id]/rout
 import { POST as suspend } from '@/app/api/console/exchange/exchanges/[id]/suspend/route';
 import { POST as resume } from '@/app/api/console/exchange/exchanges/[id]/resume/route';
 import { PUT as mappings } from '@/app/api/console/exchange/exchanges/[id]/mappings/route';
+import { POST as publishSelf } from '@/app/api/console/exchange/self/publish/route';
+import { POST as checkMapping } from '@/app/api/console/exchange/mappings/check/route';
+import { POST as testMapping } from '@/app/api/console/exchange/mappings/test/route';
+import { GET as getMapping } from '@/app/api/console/exchange/exchanges/[id]/mapping/route';
+import { GET as getSchema } from '@/app/api/console/exchange/schemas/route';
 import { POST as approve } from '@/app/api/console/exchange/requests/[requestId]/approve/route';
 import { POST as reject } from '@/app/api/console/exchange/requests/[requestId]/reject/route';
 import { POST as resend } from '@/app/api/console/exchange/requests/[requestId]/resend/route';
+import { PUT as requestMappings } from '@/app/api/console/exchange/requests/[requestId]/mappings/route';
+import { POST as withdraw } from '@/app/api/console/exchange/requests/[requestId]/withdraw/route';
 import { callApi } from '@/lib/upstream-client';
 import { getConsoleActor } from '@/lib/console-actor';
 import { exchangeEnabled } from '@/lib/features.server';
@@ -73,6 +80,11 @@ describe('console exchange BFF routes', () => {
       method: 'DELETE',
       body: {},
     });
+    await publishSelf(req('POST', '{"projectionTtl":3600}'));
+    expect(callApi).toHaveBeenLastCalledWith('/v1/exchange/self/publish', {
+      method: 'POST',
+      body: { projectionTtl: 3600 },
+    });
     await approve(req('POST', '{"schemaPacks":["p"]}'), r(RID));
     expect(callApi).toHaveBeenLastCalledWith(`/v1/exchange/requests/${RID}/approve`, {
       method: 'POST',
@@ -88,12 +100,29 @@ describe('console exchange BFF routes', () => {
       method: 'POST',
       body: {},
     });
+    await requestMappings(req('PUT', '{"mappings":[]}'), r(RID));
+    expect(callApi).toHaveBeenLastCalledWith(`/v1/exchange/requests/${RID}/mappings`, {
+      method: 'PUT',
+      body: { mappings: [] },
+    });
+    await withdraw(req('POST'), r(RID));
+    expect(callApi).toHaveBeenLastCalledWith(`/v1/exchange/requests/${RID}/withdraw`, {
+      method: 'POST',
+      body: {},
+    });
   });
 
   it('refuses a caller without the capability, without calling the API', async () => {
     vi.mocked(getConsoleActor).mockResolvedValue(actor(['org.manage']));
     expect((await preview(req('POST'))).status).toBe(404);
     expect((await connect(req('POST'))).status).toBe(404);
+    expect((await publishSelf(req('POST', '{"projectionTtl":60}'))).status).toBe(404);
+    expect(
+      (await withdraw(req('POST'), { params: Promise.resolve({ requestId: RID }) })).status,
+    ).toBe(404);
+    expect(
+      (await requestMappings(req('PUT'), { params: Promise.resolve({ requestId: RID }) })).status,
+    ).toBe(404);
     expect(
       (await approve(req('POST'), { params: Promise.resolve({ requestId: RID }) })).status,
     ).toBe(404);
@@ -103,6 +132,7 @@ describe('console exchange BFF routes', () => {
   it('refuses everyone when the Exchange feature is off', async () => {
     vi.mocked(exchangeEnabled).mockResolvedValue(false);
     expect((await preview(req('POST'))).status).toBe(404);
+    expect((await publishSelf(req('POST', '{}'))).status).toBe(404);
     expect(callApi).not.toHaveBeenCalled();
   });
 
@@ -125,14 +155,21 @@ describe('console exchange BFF routes', () => {
     expect(
       (await resend(req('POST'), { params: Promise.resolve({ requestId: 'nope' }) })).status,
     ).toBe(404);
+    expect(
+      (await withdraw(req('POST'), { params: Promise.resolve({ requestId: 'nope' }) })).status,
+    ).toBe(404);
+    expect(
+      (await requestMappings(req('PUT'), { params: Promise.resolve({ requestId: 'nope' }) }))
+        .status,
+    ).toBe(404);
     expect(callApi).not.toHaveBeenCalled();
   });
 
   it('refuses a cross-site request', async () => {
-    const res = await connect(
-      req('POST', '{}', { 'content-type': 'application/json', origin: 'https://evil.test' }),
-    );
+    const cross = { 'content-type': 'application/json', origin: 'https://evil.test' };
+    const res = await connect(req('POST', '{}', cross));
     expect(res.status).toBe(403);
+    expect((await publishSelf(req('POST', '{}', cross))).status).toBe(403);
     expect(callApi).not.toHaveBeenCalled();
   });
 
@@ -150,5 +187,97 @@ describe('console exchange BFF routes', () => {
   it('answers 503 when the API cannot be reached', async () => {
     vi.mocked(callApi).mockRejectedValue(new Error('ECONNREFUSED'));
     expect((await preview(req('POST', '{"domain":"x.org"}'))).status).toBe(503);
+  });
+
+  describe('mapping editor routes', () => {
+    const get = (url: string) => new NextRequest(`http://portal.test${url}`, { method: 'GET' });
+    const p = (id: string) => ({ params: Promise.resolve({ id }) });
+    const PACK = 'https://b.example.org/schemas/n/d/profile_1.0/attributes.yaml';
+
+    it('forwards check and test with their bodies', async () => {
+      await checkMapping(req('POST', '{"content":"a: 1"}'));
+      expect(callApi).toHaveBeenLastCalledWith('/v1/exchange/mappings/check', {
+        method: 'POST',
+        body: { content: 'a: 1' },
+      });
+      const body = { exchangeId: 'b.example.org', schemaPack: 'p', mapTo: 'q', content: 'a: 1' };
+      await testMapping(req('POST', JSON.stringify(body)));
+      expect(callApi).toHaveBeenLastCalledWith('/v1/exchange/mappings/test', {
+        method: 'POST',
+        body,
+      });
+    });
+
+    it('reads a mapping with its pack as the query', async () => {
+      const res = await getMapping(
+        get(
+          `/api/console/exchange/exchanges/b.example.org/mapping?schemaPack=${encodeURIComponent(PACK)}&x=1`,
+        ),
+        p('b.example.org'),
+      );
+      expect(res.status).toBe(200);
+      expect(callApi).toHaveBeenLastCalledWith(
+        `/v1/exchange/exchanges/b.example.org/mapping?schemaPack=${encodeURIComponent(PACK)}`,
+        { method: 'GET' },
+      );
+    });
+
+    it('reads a schema with its pack as the query', async () => {
+      await getSchema(get(`/api/console/exchange/schemas?pack=${encodeURIComponent(PACK)}`));
+      expect(callApi).toHaveBeenLastCalledWith(
+        `/v1/exchange/schemas?pack=${encodeURIComponent(PACK)}`,
+        { method: 'GET' },
+      );
+    });
+
+    it('refuses a read with no pack, or a malformed id, without calling the API', async () => {
+      expect((await getSchema(get('/api/console/exchange/schemas'))).status).toBe(400);
+      expect(
+        (await getMapping(get('/api/console/exchange/exchanges/x/mapping'), p('x'))).status,
+      ).toBe(400);
+      expect(
+        (await getMapping(get('/api/console/exchange/exchanges/a/mapping?schemaPack=p'), p('a/b')))
+          .status,
+      ).toBe(404);
+      expect(callApi).not.toHaveBeenCalled();
+    });
+
+    it('refuses a caller without the capability, and when the feature is off', async () => {
+      vi.mocked(getConsoleActor).mockResolvedValue(actor(['org.manage']));
+      expect((await checkMapping(req('POST', '{}'))).status).toBe(404);
+      expect((await testMapping(req('POST', '{}'))).status).toBe(404);
+      expect((await getSchema(get('/api/console/exchange/schemas?pack=p'))).status).toBe(404);
+      expect(
+        (await getMapping(get('/api/console/exchange/exchanges/a/mapping?schemaPack=p'), p('a')))
+          .status,
+      ).toBe(404);
+      vi.mocked(getConsoleActor).mockResolvedValue(actor(['exchange.operate']));
+      vi.mocked(exchangeEnabled).mockResolvedValue(false);
+      expect((await getSchema(get('/api/console/exchange/schemas?pack=p'))).status).toBe(404);
+      expect(callApi).not.toHaveBeenCalled();
+    });
+
+    it('refuses a cross-site check or test', async () => {
+      const cross = { 'content-type': 'application/json', origin: 'https://evil.test' };
+      expect((await checkMapping(req('POST', '{}', cross))).status).toBe(403);
+      expect((await testMapping(req('POST', '{}', cross))).status).toBe(403);
+      expect(callApi).not.toHaveBeenCalled();
+    });
+
+    it('passes the API error body, with its field errors, through', async () => {
+      const error = {
+        code: 'EXCHANGE_MAPPING_INVALID',
+        fields: { errors: [{ message: 'bad', line: 2 }] },
+      };
+      vi.mocked(callApi).mockResolvedValue(ok({ error }, 400));
+      const res = await testMapping(req('POST', '{"content":"x"}'));
+      expect(res.status).toBe(400);
+      await expect(res.json()).resolves.toEqual({ error });
+    });
+
+    it('answers 503 when the API cannot be reached on a read', async () => {
+      vi.mocked(callApi).mockRejectedValue(new Error('ECONNREFUSED'));
+      expect((await getSchema(get('/api/console/exchange/schemas?pack=p'))).status).toBe(503);
+    });
   });
 });

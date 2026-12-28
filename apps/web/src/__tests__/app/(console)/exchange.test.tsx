@@ -10,7 +10,10 @@ import messages from '@/i18n/messages/en.json';
 
 vi.mock('@/lib/console-actor', () => ({ getConsoleActor: vi.fn() }));
 vi.mock('@/lib/features.server', () => ({ exchangeEnabled: vi.fn() }));
-vi.mock('@/lib/console-api.server', () => ({ consoleRead: vi.fn() }));
+vi.mock('@/lib/console-api.server', () => ({
+  consoleRead: vi.fn(),
+  consoleReadOptional: vi.fn(),
+}));
 vi.mock('next-intl/server', async () => {
   const { createTranslator, createFormatter } = await import('next-intl');
   const en = (await import('@/i18n/messages/en.json')).default;
@@ -51,7 +54,7 @@ import RequestsPage from '@/app/(console)/console/exchange/requests/page';
 import DetailPage from '@/app/(console)/console/exchange/[id]/page';
 import { getConsoleActor } from '@/lib/console-actor';
 import { exchangeEnabled } from '@/lib/features.server';
-import { consoleRead } from '@/lib/console-api.server';
+import { consoleRead, consoleReadOptional } from '@/lib/console-api.server';
 
 const PACK_A = 'https://b.example.org/schemas/blue_dot/jobs/job_posting/1.0.0/';
 const PACK_B = 'https://b.example.org/schemas/blue_dot/jobs/job_seeker/1.0.0/';
@@ -114,12 +117,14 @@ describe('Exchange pages guard', () => {
     vi.mocked(getConsoleActor).mockResolvedValue(actor(['org.manage']));
     await expect(page()).rejects.toThrow('NOT_FOUND');
     expect(consoleRead).not.toHaveBeenCalled();
+    expect(consoleReadOptional).not.toHaveBeenCalled();
   });
 
   it.each(pages)('%s is not found when the Exchange feature is off', async (_n, page) => {
     vi.mocked(exchangeEnabled).mockResolvedValue(false);
     await expect(page()).rejects.toThrow('NOT_FOUND');
     expect(consoleRead).not.toHaveBeenCalled();
+    expect(consoleReadOptional).not.toHaveBeenCalled();
   });
 
   it.each(pages)('%s is not found when there is no console actor', async (_n, page) => {
@@ -131,11 +136,12 @@ describe('Exchange pages guard', () => {
 describe('Exchanges list page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(consoleReadOptional).mockResolvedValue(null);
     vi.mocked(exchangeEnabled).mockResolvedValue(true);
     vi.mocked(getConsoleActor).mockResolvedValue(actor(['exchange.operate']));
   });
 
-  it('lists each exchange with its status, packs both ways and an Open link', async () => {
+  it('shows each exchange as a card: status, what we copy, what they copy, an Open link', async () => {
     vi.mocked(consoleRead).mockResolvedValue([
       exchange,
       {
@@ -149,33 +155,43 @@ describe('Exchanges list page', () => {
     ]);
     show(await ExchangesPage());
     expect(consoleRead).toHaveBeenCalledWith('/v1/exchange/exchanges', expect.anything());
-    const rows = screen.getAllByRole('row');
-    expect(rows).toHaveLength(3);
-    const first = within(rows[1]!);
+    expect(screen.queryByRole('table')).toBeNull();
+    const cards = screen.getAllByRole('article');
+    expect(cards).toHaveLength(2);
+    const first = within(cards[0]!);
     expect(first.getByText('Exchange B')).toBeInTheDocument();
     expect(first.getByText('b.example.org')).toBeInTheDocument();
     expect(first.getByTestId('exchange-state')).toHaveTextContent('Active');
-    expect(first.getByTitle(PACK_A)).toHaveTextContent('blue_dot/jobs/job_posting');
-    expect(first.getByTitle(PACK_B)).toHaveTextContent('blue_dot/jobs/job_seeker');
+    expect(first.getByText('We copy')).toBeInTheDocument();
+    expect(first.getByText('They copy')).toBeInTheDocument();
+    expect(first.getByTitle(PACK_A)).toHaveTextContent('Jobs · Job posting 1.0.0');
+    expect(first.getByTitle(PACK_B)).toHaveTextContent('Jobs · Job seeker 1.0.0');
     expect(first.getByRole('link', { name: 'Open Exchange B' })).toHaveAttribute(
       'href',
       '/console/exchange/b.example.org',
     );
-    expect(within(rows[2]!).getByTestId('exchange-state')).toHaveTextContent('Suspended');
-    expect(within(rows[2]!).getAllByText('None')).toHaveLength(2);
+    const second = within(cards[1]!);
+    expect(second.getByTestId('exchange-state')).toHaveTextContent('Suspended');
+    expect(second.getAllByText('Nothing yet')).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'Connect' })).toHaveAttribute(
       'href',
       '/console/exchange/connect',
     );
   });
 
-  it('shows the empty state', async () => {
+  it('shows a friendly empty state with the Connect call to action', async () => {
     vi.mocked(consoleRead).mockResolvedValue([]);
     show(await ExchangesPage());
+    expect(screen.getByRole('heading', { name: 'No exchanges connected yet' })).toBeInTheDocument();
     expect(
       screen.getByText('No other exchange is connected. Use Connect to add one.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('article')).toBeNull();
+    for (const link of screen.getAllByRole('link', { name: 'Connect' })) {
+      expect(link).toHaveAttribute('href', '/console/exchange/connect');
+    }
+    expect(screen.getAllByRole('link', { name: 'Connect' })).toHaveLength(2);
   });
 
   it('lets everyone in when access control is off', async () => {
@@ -185,16 +201,108 @@ describe('Exchanges list page', () => {
   });
 });
 
-describe('Connect page', () => {
-  it('shows the form to an operator', async () => {
+const self = (over: Record<string, unknown> = {}) => ({
+  id: 'a.example.org',
+  name: 'Exchange A',
+  registered: false,
+  published: false,
+  schemaPacks: [],
+  ...over,
+});
+
+describe('This exchange panel on the list page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
     vi.mocked(exchangeEnabled).mockResolvedValue(true);
     vi.mocked(getConsoleActor).mockResolvedValue(actor(['exchange.operate']));
+    vi.mocked(consoleRead).mockResolvedValue([]);
+  });
+
+  it('reads self optionally and shows "Not registered", with Connect disabled and a note', async () => {
+    vi.mocked(consoleReadOptional).mockResolvedValue(self());
+    show(await ExchangesPage());
+    expect(consoleReadOptional).toHaveBeenCalledWith('/v1/exchange/self', expect.anything());
+    expect(screen.getByRole('heading', { name: 'This exchange' })).toBeInTheDocument();
+    expect(screen.getByText('Exchange A')).toBeInTheDocument();
+    expect(screen.getByText('a.example.org')).toBeInTheDocument();
+    expect(screen.getByTestId('self-state')).toHaveTextContent('Not registered');
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
+    expect(screen.queryByRole('link', { name: 'Connect' })).toBeNull();
+    expect(screen.getAllByRole('note')[0]).toHaveTextContent(
+      'Publish this exchange before you connect to another one.',
+    );
+  });
+
+  it('shows "Registered, not published" and keeps Connect disabled', async () => {
+    vi.mocked(consoleReadOptional).mockResolvedValue(self({ registered: true }));
+    show(await ExchangesPage());
+    expect(screen.getByTestId('self-state')).toHaveTextContent('Registered, not published');
+    expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
+  });
+
+  it('shows the revision, issued time, fingerprint, short packs and TTL once published', async () => {
+    vi.mocked(consoleReadOptional).mockResolvedValue(
+      self({
+        registered: true,
+        published: true,
+        revision: 4,
+        issuedAt: '2026-12-22T10:00:00Z',
+        keyFingerprint: 'AB:CD:EF',
+        projectionTtl: 3600,
+        schemaPacks: [PACK_A],
+      }),
+    );
+    show(await ExchangesPage());
+    expect(screen.getByTestId('self-state')).toHaveTextContent('Published · revision 4');
+    expect(screen.getByText(/Issued .*Dec 22, 2026/)).toBeInTheDocument();
+    expect(screen.getByText('AB:CD:EF')).toBeInTheDocument();
+    expect(screen.getByTitle(PACK_A)).toHaveTextContent('Jobs · Job posting 1.0.0');
+    expect(screen.getByText('1 hour (3,600 s)')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Connect' })[0]).toHaveAttribute(
+      'href',
+      '/console/exchange/connect',
+    );
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('hides the panel and does not block Connect when self is not available', async () => {
+    vi.mocked(consoleReadOptional).mockResolvedValue(null);
+    show(await ExchangesPage());
+    expect(screen.queryByRole('heading', { name: 'This exchange' })).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'Connect' }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Connect page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(exchangeEnabled).mockResolvedValue(true);
+    vi.mocked(getConsoleActor).mockResolvedValue(actor(['exchange.operate']));
+  });
+
+  it('shows the form to an operator once this exchange is published', async () => {
+    vi.mocked(consoleReadOptional).mockResolvedValue(self({ registered: true, published: true }));
     show(await ConnectPage());
     expect(screen.getByLabelText('Exchange id')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /All exchanges/ })).toHaveAttribute(
       'href',
       '/console/exchange',
     );
+  });
+
+  it('shows the note, not the form, until this exchange is published', async () => {
+    vi.mocked(consoleReadOptional).mockResolvedValue(self({ registered: true }));
+    show(await ConnectPage());
+    expect(screen.queryByLabelText('Exchange id')).toBeNull();
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Publish this exchange before you connect to another one.',
+    );
+  });
+
+  it('shows the form when publishing is not configured', async () => {
+    vi.mocked(consoleReadOptional).mockResolvedValue(null);
+    show(await ConnectPage());
+    expect(screen.getByLabelText('Exchange id')).toBeInTheDocument();
   });
 });
 
@@ -214,7 +322,8 @@ describe('Requests page', () => {
     expect(consoleRead).toHaveBeenCalledWith('/v1/exchange/requests', expect.anything());
     expect(screen.getByText('From in.example.org')).toBeInTheDocument();
     expect(screen.queryByText('From out.example.org')).toBeNull();
-    expect(screen.getAllByRole('row')).toHaveLength(3);
+    expect(screen.getAllByRole('article')).toHaveLength(3);
+    expect(screen.queryByRole('table')).toBeNull();
   });
 
   it('shows empty states', async () => {
@@ -222,6 +331,67 @@ describe('Requests page', () => {
     show(await RequestsPage());
     expect(screen.getByText('Nothing is waiting for your approval.')).toBeInTheDocument();
     expect(screen.getByText('No requests yet.')).toBeInTheDocument();
+  });
+
+  it('offers Edit mappings and Withdraw on our pending requests only', async () => {
+    vi.mocked(consoleRead).mockResolvedValue([
+      request({ requestId: 'r-out', peer: 'out.example.org' }),
+      request({
+        requestId: 'r-in',
+        peer: 'in.example.org',
+        direction: 'incoming',
+        state: 'granted',
+      }),
+      request({
+        requestId: 'r-gone',
+        peer: 'gone.example.org',
+        state: 'withdrawn',
+        deliveredAt: 't',
+      }),
+    ]);
+    show(await RequestsPage());
+    const row = (name: string) => within(screen.getByText(name).closest('article')!);
+    expect(
+      row('out.example.org').getByRole('button', { name: /Edit the mappings/ }),
+    ).toBeInTheDocument();
+    expect(
+      row('out.example.org').getByRole('button', { name: /Withdraw the request/ }),
+    ).toBeInTheDocument();
+    expect(row('in.example.org').queryByRole('button', { name: /Withdraw/ })).toBeNull();
+    expect(row('gone.example.org').queryByRole('button')).toBeNull();
+    expect(row('gone.example.org').getByTestId('exchange-state')).toHaveTextContent('Withdrawn');
+  });
+
+  it('shows a request the other exchange withdrew, with no Approve or Reject', async () => {
+    vi.mocked(consoleRead).mockResolvedValue([
+      request({
+        requestId: 'r-w',
+        peer: 'in.example.org',
+        direction: 'incoming',
+        state: 'withdrawn',
+      }),
+    ]);
+    show(await RequestsPage());
+    expect(screen.getByText('Nothing is waiting for your approval.')).toBeInTheDocument();
+    expect(screen.getByText('Withdrawn by in.example.org')).toBeInTheDocument();
+    expect(screen.getByTestId('exchange-state')).toHaveTextContent('Withdrawn');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('shows an undelivered withdrawal with its error collapsed and Resend', async () => {
+    vi.mocked(consoleRead).mockResolvedValue([
+      request({
+        requestId: 'r-w',
+        peer: 'out.example.org',
+        state: 'withdrawn',
+        deliveryError: 'timeout',
+      }),
+    ]);
+    show(await RequestsPage());
+    expect(screen.getByText('Could not be delivered')).toBeInTheDocument();
+    expect(screen.getByText('timeout').closest('details')).not.toHaveAttribute('open');
+    expect(screen.getByRole('button', { name: /Resend/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Withdraw/ })).toBeNull();
   });
 
   it('shows granted packs, delivery and Resend where it applies', async () => {
@@ -255,11 +425,14 @@ describe('Requests page', () => {
       request({ requestId: 'r-expired', state: 'expired', peer: 'old.example.org' }),
     ]);
     show(await RequestsPage());
-    const row = (name: string) => within(screen.getByText(name).closest('tr')!);
+    const row = (name: string) => within(screen.getByText(name).closest('article')!);
     expect(row('ok.example.org').getByText('Delivered')).toBeInTheDocument();
-    expect(row('ok.example.org').queryByRole('button')).toBeNull();
+    expect(row('ok.example.org').queryByRole('button', { name: /Resend/ })).toBeNull();
+    expect(row('err.example.org').getByText('Could not be delivered')).toBeInTheDocument();
     expect(row('err.example.org').getByText('connection refused')).toBeInTheDocument();
+    expect(row('err.example.org').getByText('Details')).toBeInTheDocument();
     expect(row('err.example.org').getByRole('button', { name: /Resend/ })).toBeInTheDocument();
+    expect(row('new.example.org').getByText('Not delivered yet')).toBeInTheDocument();
     expect(row('new.example.org').getByRole('button', { name: /Resend/ })).toBeInTheDocument();
     expect(row('g.example.org').queryByRole('button')).toBeNull();
     expect(row('g.example.org').getByTitle(PACK_A)).toBeInTheDocument();
@@ -267,7 +440,7 @@ describe('Requests page', () => {
     expect(row('g.example.org').getByText('Received')).toBeInTheDocument();
     expect(row('d.example.org').getByRole('button', { name: /Resend/ })).toBeInTheDocument();
     expect(row('old.example.org').queryByRole('button')).toBeNull();
-    expect(row('old.example.org').getByText('Sent')).toBeInTheDocument();
+    expect(row('old.example.org').getByText(/Sent/)).toBeInTheDocument();
     expect(row('old.example.org').getByTestId('exchange-state')).toHaveTextContent('Expired');
     expect(row('old.example.org').getByText(/Dec 22, 2026/)).toBeInTheDocument();
   });
@@ -295,7 +468,7 @@ describe('Exchange detail page', () => {
       .mockImplementation((async (path: string) =>
         path.includes('/events') ? events : exchange) as never);
 
-  it('reads the exchange and its events by id, and shows the facts and mappings', async () => {
+  it('reads the exchange and its events by id, and shows the header, stats and data flow', async () => {
     load([]);
     show(await DetailPage({ params: Promise.resolve({ id: 'b.example.org' }) }));
     expect(consoleRead).toHaveBeenCalledWith(
@@ -308,7 +481,10 @@ describe('Exchange detail page', () => {
     );
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Exchange B');
     expect(screen.getByText('AB:CD')).toBeInTheDocument();
-    expect(screen.getByText('5')).toBeInTheDocument();
+    expect(screen.getByText(/Revision 5/)).toBeInTheDocument();
+    expect(screen.getByText('b.example.org')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Data flow' })).toBeInTheDocument();
+    expect(screen.getByTitle(PACK_A)).toHaveTextContent('Jobs · Job posting 1.0.0');
     expect(screen.getByRole('button', { name: 'Change mappings' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Suspend' })).toBeInTheDocument();
     expect(screen.getByText('Nothing has happened yet.')).toBeInTheDocument();
@@ -333,7 +509,37 @@ describe('Exchange detail page', () => {
     expect(consoleRead).not.toHaveBeenCalled();
   });
 
-  it('shows the history with the actor, or the peer with its id, and the error', async () => {
+  it('shows the stat tiles from the exchange and its history', async () => {
+    load([
+      event({ action: 'connect', time: '2026-12-22T09:00:00Z' }),
+      event({
+        action: 'accepted_received',
+        actor: 'peer',
+        time: '2026-12-23T09:30:00Z',
+        schemaPacks: [
+          'https://b.example.org/schemas/blue_dot/provider/job_posting_2.0/attributes.yaml',
+        ],
+      }),
+    ]);
+    show(await DetailPage({ params: Promise.resolve({ id: 'b.example.org' }) }));
+    const tile = (label: string) => screen.getByText(label).closest('div')!;
+    expect(tile('We copy')).toHaveTextContent('1 pack');
+    expect(tile('They copy')).toHaveTextContent('1 pack');
+    expect(tile('Connected since')).toHaveTextContent('Dec 23, 2026');
+    expect(tile('Mappings')).toHaveTextContent('1');
+  });
+
+  it('shows "None" and a dash when they copy nothing and nothing connected yet', async () => {
+    vi.mocked(consoleRead).mockImplementation((async (path: string) =>
+      path.includes('/events') ? [] : { ...exchange, requester: [], schemaMappings: [] }) as never);
+    show(await DetailPage({ params: Promise.resolve({ id: 'b.example.org' }) }));
+    expect(screen.getByText('They copy').closest('div')).toHaveTextContent('None');
+    expect(screen.getByText('Connected since').closest('div')).toHaveTextContent('—');
+    expect(screen.getByText('Mappings').closest('div')).toHaveTextContent('0');
+    expect(screen.getByText('Stored as-is')).toBeInTheDocument();
+  });
+
+  it('shows the history as a timeline in plain language', async () => {
     load([
       event({
         action: 'request_received',
@@ -341,23 +547,42 @@ describe('Exchange detail page', () => {
         statusBefore: 'absent',
         statusAfter: 'active',
       }),
+      event({ time: '2026-12-22T11:00:00Z', action: 'suspend', actor: 'admin@a.org' }),
+      event({ time: '2026-12-22T12:00:00Z', action: 'brand_new_thing' }),
+    ]);
+    show(await DetailPage({ params: Promise.resolve({ id: 'b.example.org' }) }));
+    expect(screen.queryByRole('table')).toBeNull();
+    const received = screen.getByText('Request received').closest('li')!;
+    expect(within(received).getByText('b.example.org (message)')).toBeInTheDocument();
+    expect(within(received).getByText('absent → active')).toBeInTheDocument();
+    expect(within(received).getByTitle(/Dec 22, 2026/)).toBeInTheDocument();
+    const suspended = screen.getByText('Suspended', { selector: 'p' }).closest('li')!;
+    expect(within(suspended).getByText('by admin@a.org')).toBeInTheDocument();
+    expect(screen.getByText('Brand new thing')).toBeInTheDocument();
+  });
+
+  it('shows a failed event with a short message and the raw error collapsed', async () => {
+    const raw = 'registry PUT Participant/1-5faaf35d returned 500: ' + 'x'.repeat(200);
+    load([
       event({
-        time: '2026-12-22T11:00:00Z',
-        action: 'resume',
+        action: 'accepted_received',
+        actor: 'peer',
+        statusBefore: 'absent',
+        schemaPacks: [
+          'https://b.example.org/schemas/blue_dot/provider/job_posting_2.0/attributes.yaml',
+        ],
         result: 'failed',
-        error: 'peer unreachable',
+        error: raw,
       }),
     ]);
     show(await DetailPage({ params: Promise.resolve({ id: 'b.example.org' }) }));
-    const history = screen.getAllByRole('table')[1]!;
-    const rows = within(history).getAllByRole('row').slice(1);
-    expect(rows).toHaveLength(2);
-    expect(within(rows[0]!).getByText('request received')).toBeInTheDocument();
-    expect(within(rows[0]!).getByText('b.example.org (message)')).toBeInTheDocument();
-    expect(within(rows[0]!).getByText('absent → active')).toBeInTheDocument();
-    expect(within(rows[0]!).getByText('ok')).toBeInTheDocument();
-    expect(within(rows[1]!).getByText('admin@a.org')).toBeInTheDocument();
-    expect(within(rows[1]!).getByText('peer unreachable')).toBeInTheDocument();
+    const item = screen.getByText('Approved by Exchange B').closest('li')!;
+    expect(within(item).getByText('Could not be saved')).toBeInTheDocument();
+    const details = item.querySelector('details')!;
+    expect(details).not.toHaveAttribute('open');
+    expect(within(item).getByText('Details')).toBeInTheDocument();
+    expect(details).toHaveTextContent(raw);
+    expect(within(item).getByText('Details').closest('summary')).not.toBeNull();
   });
 
   it('shows Resume, not Suspend, for a suspended exchange', async () => {

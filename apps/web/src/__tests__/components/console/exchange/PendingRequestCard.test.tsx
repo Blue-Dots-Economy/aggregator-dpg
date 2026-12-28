@@ -25,13 +25,24 @@ describe('PendingRequestCard', () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.restoreAllMocks());
 
+  it('says the request is no longer pending when approving gets 409 EXCHANGE_NOT_PENDING', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      reply({ error: { code: 'EXCHANGE_NOT_PENDING', detail: 'raw' } }, 409),
+    );
+    show(<PendingRequestCard request={request} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('no longer pending');
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it('shows the sender and every pack ticked, with a plain Approve', () => {
     show(<PendingRequestCard request={request} />);
     expect(screen.getByText('From c.example.org')).toBeInTheDocument();
     expect(screen.getAllByRole('checkbox')).toHaveLength(2);
     screen.getAllByRole('checkbox').forEach((c) => expect(c).toBeChecked());
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
-    expect(screen.getByTitle(PACK_A)).toHaveTextContent('blue_dot/jobs/job_posting');
+    expect(screen.getByTitle(PACK_A)).toHaveTextContent('Jobs · Job posting 1.0.0');
+    expect(screen.getByTestId('exchange-state')).toHaveTextContent('Pending');
   });
 
   it('approves the ticked packs only, labelled n of m', async () => {
@@ -39,7 +50,7 @@ describe('PendingRequestCard', () => {
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(reply({ ...request, state: 'granted' }));
     show(<PendingRequestCard request={request} />);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'blue_dot/jobs/job_seeker' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Jobs · Job seeker 1.0.0' }));
     fireEvent.click(screen.getByRole('button', { name: 'Approve 1 of 2' }));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls[0]!;
