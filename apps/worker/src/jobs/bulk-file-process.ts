@@ -24,6 +24,7 @@ import { getRedis } from '../services/redis.js';
 import { enqueueRowProcessBulk } from '../services/bulk-queue.js';
 import { streamCsvParse, type FileFailureReason } from './bulk-file-stream.js';
 import { WELL_KNOWN_COLUMNS } from '@aggregator-dpg/shared-primitives/bulk-columns';
+import type { BulkUploadFailureReason } from '@aggregator-dpg/shared-primitives/bulk-reasons';
 import { errorMessage, errorType } from '@aggregator-dpg/shared-primitives/errors';
 import { bulkTokenKey } from '@aggregator-dpg/queue/job-token';
 import { USER_TOKEN_REFUSED } from '@aggregator-dpg/signalstack-writer/keycloak-token-provider';
@@ -48,8 +49,11 @@ async function openCsvStream(storedKey: string): Promise<Readable> {
   return opened.value;
 }
 
+/** A `status_reason` value: a reason code, optionally followed by `: detail`. */
+type StoredReason = BulkUploadFailureReason | `${BulkUploadFailureReason}: ${string}`;
+
 /** Builds the `status_reason` text for a file-level failure. */
-function failureReason(reason: FileFailureReason, detail?: string): string {
+function failureReason(reason: FileFailureReason, detail?: string): StoredReason {
   if (detail && (reason === 'header_mismatch' || reason === 'row_cap_exceeded')) {
     return `${reason}: ${detail}`;
   }
@@ -276,7 +280,7 @@ async function markStatus(
     | 'finalising'
     | 'completed'
     | 'failed',
-  reason: string | null,
+  reason: StoredReason | null,
 ): Promise<void> {
   await getDb()
     .update(schema.bulkUploads)
