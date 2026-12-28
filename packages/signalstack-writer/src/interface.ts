@@ -421,7 +421,7 @@ export interface SignalStackDecryptedProfiles {
 /** How a verification was made: the Verify click, or a bulk upload row. */
 export type SignalStackVerificationSource = 'individual' | 'bulk_upload';
 
-/** Input for `POST /api/v1/aggregator/item/verification/attach`. */
+/** Input for `PUT /api/v1/items/{item_id}/verification`. */
 export interface SignalStackAttachVerificationInput {
   /** Correlation id (the x-request-id header) forwarded to Signals for tracing. */
   requestId?: string;
@@ -528,7 +528,7 @@ export abstract class SignalStackTokenProviderBase {
  *     `POST /api/v1/items`, `GET /api/v1/items`, `PATCH /api/v1/items/{id}`,
  *     `POST /api/v1/admin/aggregator/upsert`,
  *     `GET /api/v1/aggregator/dashboard[/export]`, and
- *     `POST /api/v1/aggregator/item/verification/attach`.
+ *     `PUT /api/v1/items/{item_id}/verification`.
  *   - InMemory: Map-backed implementation for unit tests.
  *   - Fake: in-memory with a `seed()` helper for consumer tests.
  */

@@ -740,7 +740,7 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       );
     }
 
-    const url = `${this.baseUrl}/api/v1/aggregator/item/verification/attach`;
+    const url = `${this.baseUrl}/api/v1/items/${encodeURIComponent(input.itemId)}/verification`;
     const headersResult = await this.buildHeaders();
     if (!headersResult.success) return err(headersResult.error);
     const headers = {
@@ -753,10 +753,9 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       const res = await this.requestWithRetry(
         url,
         {
-          method: 'POST',
+          method: 'PUT',
           headers,
           body: JSON.stringify({
-            item_id: input.itemId,
             source: input.source,
             upload_id: input.uploadId,
             signed_record: input.signedRecord,
@@ -1128,6 +1127,9 @@ async function safeReadText(res: Response): Promise<string> {
   }
 }
 
+/** Signals names each field that changed after signing as `/item_state/<field>`. */
+const CHANGED_FIELD_POINTER = '/item_state/';
+
 /** Reads Signals' refusal code and changed fields from a 4xx attach; a 5xx carries no refusal. */
 async function readAttachRefusal(
   res: Response,
@@ -1135,8 +1137,15 @@ async function readAttachRefusal(
   if (res.status >= 500) return {};
   const refusal = AttachVerificationErrorSchema.safeParse(parseJsonObject(await safeReadText(res)));
   if (!refusal.success) return {};
-  const { error, changed_fields: changedFields } = refusal.data;
-  return { upstreamCode: error, ...(changedFields ? { changedFields } : {}) };
+  const changedFields = (refusal.data.errors ?? []).flatMap((e) =>
+    e.code === 'field_changed' && e.pointer?.startsWith(CHANGED_FIELD_POINTER)
+      ? [e.pointer.slice(CHANGED_FIELD_POINTER.length)]
+      : [],
+  );
+  return {
+    upstreamCode: refusal.data.error,
+    ...(changedFields.length > 0 ? { changedFields } : {}),
+  };
 }
 
 /**
