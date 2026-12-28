@@ -11,6 +11,7 @@ name: aggregator-dpg
 #   signals-dpg   signals-bootstrap (one-shot: migrate+seed) -> signals-api -> signals-ui
 #   search        NOT here — add docker-compose.search.yml (api + worker + TEI)
 #   aggregator-dpg   aggregator-api (auto-migrates) -> aggregator-web + aggregator-worker
+#   notification-service   notification-init (database + catalogue) -> notification-service
 #
 # This file is for LOCAL DEV ONLY. It intentionally does NOT use the
 # nginx+certbot ingress that aggregator-dpg/docker-compose.yml ships for VM/prod
@@ -55,9 +56,10 @@ name: aggregator-dpg
 #   Signals UI               http://localhost:5173        (must be 5173 — see note)
 #   Keycloak admin           http://localhost:8080/admin  (admin / KC_ADMIN_PASSWORD)
 #   Mailpit inbox            http://localhost:8025        (catches ALL outbound email)
+#   Notification service     http://localhost:3001        /metrics
 #   MinIO console            http://localhost:9001        (minioadmin / MINIO_ROOT_PASSWORD)
 #   MinIO S3 API             http://localhost:9000
-#   Postgres                 localhost:5432               (dbs: aggregator, signals, keycloak)
+#   Postgres                 localhost:5432               (dbs: aggregator, signals, keycloak, notification)
 #   signals-redis            localhost:5555               (password-protected)
 #   Signals Search API       http://localhost:3110        (only with docker-compose.search.yml)
 #   aggregator-redis         localhost:6379
@@ -80,13 +82,14 @@ services:
   # ───────────────────────────────────────────────────────────────────────
 
   postgres:
-    # Custom image: Postgres 17 + PostGIS + pgvector. signals-dpg's db:init
-    # runs `CREATE EXTENSION postgis` AND `CREATE EXTENSION vector`; no single
-    # stock image ships both. See infra/postgres.Dockerfile.
+    # Custom image: Postgres 17 + PostGIS + pgvector + pg_partman. signals-dpg's
+    # db:init runs `CREATE EXTENSION postgis` AND `CREATE EXTENSION vector`, and
+    # notification-service needs pg_partman; no single stock image ships them.
+    # See infra/postgres.Dockerfile.
     build:
       context: ./infra
       dockerfile: postgres.Dockerfile
-    image: signals-dots/postgres:17-postgis-pgvector
+    image: signals-dots/postgres:17-postgis-pgvector-partman
     container_name: sd-postgres
     restart: unless-stopped
     environment:
@@ -619,6 +622,11 @@ services:
       SMTP_FROM: ${SMTP_FROM:-no-reply@bluedots.local}
       SMTP_USER: ""
       SMTP_PASSWORD: ""
+      # `ns` sends every email through notification-service (LOCAL_SETUP.md §11).
+      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-mailer}
+      NOTIFICATION_SERVICE_ENDPOINT: http://notification-service:3001
+      NOTIFY_CLIENT_ID: aggregator-notify
+      NOTIFY_CLIENT_SECRET: ${NOTIFY_CLIENT_SECRET:-aggregator-notify-local-dev-secret}
       # Approval flow — where new-aggregator approval emails go.
       APPROVAL_TOKEN_SECRET: ${APPROVAL_TOKEN_SECRET:?APPROVAL_TOKEN_SECRET must be set in .env (>=32 chars)}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@bluedots.local}
@@ -848,6 +856,10 @@ services:
       SMTP_FROM: ${SMTP_FROM:-no-reply@bluedots.local}
       SMTP_USER: ""
       SMTP_PASSWORD: ""
+      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-mailer}
+      NOTIFICATION_SERVICE_ENDPOINT: http://notification-service:3001
+      NOTIFY_CLIENT_ID: aggregator-notify
+      NOTIFY_CLIENT_SECRET: ${NOTIFY_CLIENT_SECRET:-aggregator-notify-local-dev-secret}
       # Campaign PII export tunables (#579).
       EXPORT_URL_TTL_SECONDS: ${EXPORT_URL_TTL_SECONDS:-86400}
       CAMPAIGN_CONCURRENCY: ${CAMPAIGN_CONCURRENCY:-2}
@@ -893,8 +905,105 @@ services:
       schema-server:
         condition: service_healthy
 
+  # ───────────────────────────────────────────────────────────────────────
+  # notification-service — sends the aggregator's email when EMAIL_TRANSPORT=ns
+  # (LOCAL_SETUP.md §11). It uses the shared Postgres (database `notification`)
+  # and signals-redis, and delivers to Mailpit. The aggregator services do not
+  # wait for it, so the default `mailer` transport works without it.
+  # ───────────────────────────────────────────────────────────────────────
+
+  # Creates the `notification` database with pg_partman (idempotent, so it also
+  # covers an existing volume), and writes the catalogue NS seeds its templates
+  # from: local-setup/ns-catalogue/ns-catalogue.aggregator.json when present,
+  # otherwise the bluedots-schemas file at NS_CATALOGUE_REF. The HMAC key file
+  # is empty: every local caller uses a Keycloak token.
+  notification-init:
+    image: alpine:3.20
+    container_name: sd-notification-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-dpg}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${AGGREGATOR_DB:-aggregator}
+      CATALOGUE_URL: https://raw.githubusercontent.com/Blue-Dots-Economy/bluedots-schemas/${NS_CATALOGUE_REF:-main}/${AGGREGATOR_NETWORK:-blue_dot}${AGGREGATOR_BRAND:+/${AGGREGATOR_BRAND}}/ns-catalogue.aggregator.json
+    volumes:
+      - sd-notification-config:/config
+      - ./ns-catalogue:/local:ro
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -eu
+        apk add --no-cache postgresql16-client > /dev/null
+        echo "SELECT 'CREATE DATABASE notification' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'notification')\gexec" | psql -v ON_ERROR_STOP=1 -q
+        psql -v ON_ERROR_STOP=1 -q -d notification -c 'CREATE SCHEMA IF NOT EXISTS partman' -c 'CREATE EXTENSION IF NOT EXISTS pg_partman SCHEMA partman'
+        echo '{}' > /config/internal-secrets.json
+        if [ -f /local/ns-catalogue.aggregator.json ]; then
+          cp /local/ns-catalogue.aggregator.json /config/
+          echo "notification-init: using local-setup/ns-catalogue/ns-catalogue.aggregator.json"
+        elif wget -qO /config/ns-catalogue.aggregator.json "$$CATALOGUE_URL"; then
+          echo "notification-init: downloaded $$CATALOGUE_URL"
+        else
+          rm -f /config/ns-catalogue.aggregator.json
+          echo "notification-init: FAILED to download $$CATALOGUE_URL" >&2
+          echo "notification-service will not start. Check NS_CATALOGUE_REF, or write the file with the generator (LOCAL_SETUP.md §11)." >&2
+          exit 1
+        fi
+    restart: "no"
+
+  notification-service:
+    image: ${NOTIFICATION_SERVICE_IMAGE:-ghcr.io/blue-dots-economy/notification-service:202612-s1-rc1}
+    container_name: sd-notification-service
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: "3001"
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: notification
+      DATABASE_USER: ${POSTGRES_USER:-dpg}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      DATABASE_SSL: disable
+      REDIS_HOST: signals-redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${SIGNALS_REDIS_PASSWORD}
+      NS_RECIPIENT_HASH_KEY: ${NS_RECIPIENT_HASH_KEY:-notification-recipient-hash-local-dev-key}
+      INTERNAL_SECRETS_JSON: /config/internal-secrets.json
+      NS_NETWORK: ${AGGREGATOR_NETWORK:-blue_dot}
+      NS_SEED_FILE: /config/ns-catalogue.aggregator.json
+      # The issuer of the aggregator-api and aggregator-worker tokens.
+      NS_KEYCLOAK_ISSUER: http://keycloak:8080/realms/${KEYCLOAK_REALM:-bluedots}
+      NS_AUTH_ALLOWED_AZP: aggregator-notify
+      NS_DOCS_ENABLED: "true"
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_SECURE: "false"
+      EMAIL_FROM_ADDRESS: ${SMTP_FROM:-no-reply@bluedots.local}
+      EMAIL_FROM_NAME: ${SMTP_FROM_DISPLAY:-Blue Dots}
+    ports:
+      - "3001:3001"
+    volumes:
+      - sd-notification-config:/config:ro
+    healthcheck:
+      # The image has no shell, and 202612-s1-rc1 has no /health route.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/metrics').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+      start_period: 15s
+    depends_on:
+      notification-init:
+        condition: service_completed_successfully
+      signals-redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+
 volumes:
   sd-postgres-data:
   sd-signals-redis-data:
   sd-aggregator-redis-data:
   sd-minio-data:
+  sd-notification-config:
