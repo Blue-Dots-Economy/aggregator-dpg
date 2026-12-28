@@ -109,15 +109,15 @@ describe('HttpSignalStackWriter verification', () => {
     expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('verification=needs_review');
   });
 
-  it('posts the signed record to attach with the acting org', async () => {
+  it('puts the signed record on the item with the acting org', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(201, ATTACHED));
     const result = await writerWith(fetchImpl).attachVerification(attachInput);
     expect(result).toEqual({ success: true, value: ATTACHED });
     const [url, init] = fetchImpl.mock.calls[0] ?? [];
-    expect(String(url)).toBe('http://signals.test/api/v1/aggregator/item/verification/attach');
+    expect(String(url)).toBe('http://signals.test/api/v1/items/item-1/verification');
+    expect(init?.method).toBe('PUT');
     expect(new Headers(init?.headers).get('x-acting-org-id')).toBe('org-sig-1');
     expect(JSON.parse(String(init?.body))).toEqual({
-      item_id: 'item-1',
       source: 'individual',
       upload_id: null,
       signed_record: { id: 'urn:uuid:1', proof: {} },
@@ -126,7 +126,20 @@ describe('HttpSignalStackWriter verification', () => {
 
   it('returns the Signals code and changed fields on DETAILS_CHANGED', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () =>
-      jsonResponse(409, { error: 'DETAILS_CHANGED', changed_fields: ['phone'] }),
+      jsonResponse(409, {
+        type: 'https://example.test/problems/details_changed',
+        title: 'Conflict',
+        status: 409,
+        detail: 'the profile changed after it was signed',
+        code: 'details_changed',
+        request_id: 'req-1',
+        error: 'DETAILS_CHANGED',
+        message: 'the profile changed after it was signed',
+        errors: [
+          { code: 'field_changed', pointer: '/item_state/phone' },
+          { code: 'other', pointer: '/source' },
+        ],
+      }),
     );
     const result = await writerWith(fetchImpl).attachVerification(attachInput);
     expect(result.success).toBe(false);

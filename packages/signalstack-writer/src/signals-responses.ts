@@ -171,7 +171,7 @@ export const ItemListResponseSchema = z.object({
   next_cursor: z.string().nullish(),
 });
 
-/** Response from `POST /api/v1/aggregator/item/verification/attach`. */
+/** Response from `PUT /api/v1/items/{item_id}/verification`. */
 export const AttachVerificationResponseSchema = z.object({
   record_id: z.string().min(1),
   item_id: z.string().min(1),
@@ -181,10 +181,13 @@ export const AttachVerificationResponseSchema = z.object({
   superseded_record_id: z.string().nullable(),
 });
 
-/** Error body of the verification attach call; `changed_fields` comes with `DETAILS_CHANGED` only. */
+/**
+ * Problem body of the verification call; with `DETAILS_CHANGED`, `errors[]`
+ * names each changed field as `{ code: 'field_changed', pointer: '/item_state/<field>' }`.
+ */
 export const AttachVerificationErrorSchema = z.object({
   error: z.string().regex(/^[A-Z][A-Z0-9_]*$/),
-  changed_fields: z.array(z.string()).optional(),
+  errors: z.array(z.object({ code: z.string(), pointer: z.string().optional() })).optional(),
 });
 
 /** One mismatch between a response and its schema: where it is and what kind. */
