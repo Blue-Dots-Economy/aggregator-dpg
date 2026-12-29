@@ -34,6 +34,9 @@ const DASHBOARD_LIFECYCLE = ['draft', 'live'] as const;
  */
 const EXPORT_MAX_ITEM_IDS = 1000;
 
+/** One status value or a comma list of them, each alphanumeric + underscore. */
+const STATUS_LIST = /^[a-z0-9_]{1,32}(,[a-z0-9_]{1,32})*$/i;
+
 /**
  * Dashboard query schema.
  *
@@ -48,9 +51,11 @@ const DashboardQuerySchema = z.object({
     .string()
     .trim()
     .min(1)
-    .max(32)
-    .regex(/^[a-z0-9_]+$/i, 'status must be alphanumeric + underscore')
-    .optional(),
+    .max(200)
+    .regex(STATUS_LIST, 'status must be one value or a comma list, each alphanumeric + underscore')
+    .refine((v) => new Set(v.split(',')).size === v.split(',').length, 'status repeats a value')
+    .optional()
+    .describe('One profile status, or a comma list matching any of them (status=new,active).'),
   /**
    * Narrows the participant list to one lifecycle, filtered and paginated upstream.
    * When absent, {@link DASHBOARD_LIFECYCLE} is used.
@@ -58,6 +63,14 @@ const DashboardQuerySchema = z.object({
   lifecycle: z.enum(['draft', 'live']).optional(),
   /** Verification tab, forwarded to Signals: every profile, those needing a check, or the verified ones. */
   verification: z.enum(['all', 'needs_review', 'verified']).optional(),
+  joined_on_from: z.iso
+    .date()
+    .optional()
+    .describe('First joining day, YYYY-MM-DD in India time, inclusive.'),
+  joined_on_to: z.iso
+    .date()
+    .optional()
+    .describe('Last joining day, YYYY-MM-DD in India time, inclusive.'),
   /** Bypass signalstack's TTL cache when true. Forwarded verbatim. */
   refresh: z.coerce.boolean().optional().default(false),
 });
@@ -117,6 +130,12 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
       // Validated (and defaulted) by the route's `querystring` zod schema.
       const query = req.query;
       const { page, limit, status, lifecycle, verification, refresh } = query;
+      const { joined_on_from: joinedOnFrom, joined_on_to: joinedOnTo } = query;
+      if (joinedOnFrom && joinedOnTo && joinedOnFrom > joinedOnTo) {
+        throw httpError('SCHEMA_VALIDATION', {
+          detail: 'joined_on_from must not be after joined_on_to.',
+        });
+      }
       const domain = await resolveRequestedDomain(auth, query.domain);
 
       const ss = getSignalStackWriter();
@@ -139,6 +158,8 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
         // Draft + live by default; `?lifecycle=` narrows to one.
         lifecycle: lifecycle ? [lifecycle] : DASHBOARD_LIFECYCLE,
         ...(verification ? { verification } : {}),
+        ...(joinedOnFrom ? { joinedOnFrom } : {}),
+        ...(joinedOnTo ? { joinedOnTo } : {}),
         refresh,
       });
 

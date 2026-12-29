@@ -4,7 +4,8 @@
  *
  * Columns: `item_id` first, then identity-like columns (name fields, then
  * phone/mobile fields) regardless of the network-specific field names, then
- * the remaining union of item_state keys in alphabetical order. Values that
+ * the remaining union of item_state keys in alphabetical order, then the
+ * verification status, the ticked fields and the signing time. Values that
  * are objects/arrays are JSON-stringified; every field is neutralized against
  * spreadsheet formula injection and then RFC-4180 escaped.
  */
@@ -67,11 +68,17 @@ function renderCell(value: unknown): string {
   return String(value as string | number | boolean | bigint | symbol);
 }
 
+/** Verification columns after the profile fields: status, ticked fields, signing time (ISO UTC). */
+const VERIFICATION_COLUMNS = ['verification_status', 'verified_fields', 'verified_at'] as const;
+
+/** Joins the ticked field names in one cell; a semicolon keeps the cell free of CSV commas. */
+const VERIFIED_FIELDS_SEPARATOR = ';';
+
 /**
  * Builds the CSV body (CRLF line endings) from decrypted profile rows.
  *
  * @param rows - Decrypted profiles returned by signalstack.
- * @returns The CSV text. Header is just `item_id` when `rows` is empty.
+ * @returns The CSV text. Header is `item_id` and the verification columns when `rows` is empty.
  */
 export function buildDecryptedProfilesCsv(rows: SignalStackDecryptedProfileRow[]): string {
   const keys = new Set<string>();
@@ -83,13 +90,16 @@ export function buildDecryptedProfilesCsv(rows: SignalStackDecryptedProfileRow[]
     const rb = priorityRank(b);
     return ra !== rb ? ra - rb : a.localeCompare(b);
   });
-  const header = ['item_id', ...stateCols];
+  const header = ['item_id', ...stateCols, ...VERIFICATION_COLUMNS];
 
   const lines = [header.map(csvField).join(',')];
   for (const r of rows) {
     const cells = [
       csvField(r.item_id),
       ...stateCols.map((c) => csvField(renderCell(r.item_state?.[c]))),
+      csvField(r.verification_status),
+      csvField(r.verified_fields.join(VERIFIED_FIELDS_SEPARATOR)),
+      csvField(r.signed_at ?? ''),
     ];
     lines.push(cells.join(','));
   }

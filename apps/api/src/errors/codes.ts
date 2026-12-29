@@ -774,6 +774,35 @@ export const ERR = {
     detail: 'Some details required for verification are empty.',
     hint: 'fields.missing_required lists the empty required fields.',
   },
+  INVALID_VERIFY_REQUEST: {
+    code: 'INVALID_REQUEST',
+    status: 400,
+    title: 'Details cannot be saved',
+    detail:
+      'A detail was both ticked and unticked, or is not a verification detail of this profile.',
+    hint: 'fields.fields lists the details in both lists or not shown on the verify screen.',
+  },
+  MISSING_VALUE: {
+    code: 'MISSING_VALUE',
+    status: 422,
+    title: 'Detail is empty',
+    detail: 'A detail you ticked has no value.',
+    hint: 'fields.missing_value lists the ticked details with no value.',
+  },
+  IDEMPOTENCY_KEY_REUSED: {
+    code: 'IDEMPOTENCY_KEY_REUSED',
+    status: 422,
+    title: 'Retry key already used',
+    detail: 'This retry key was already used for a different request.',
+    hint: 'The same Idempotency-Key came with another body; the client must send a new key per save.',
+  },
+  REQUEST_IN_PROGRESS: {
+    code: 'REQUEST_IN_PROGRESS',
+    status: 409,
+    title: 'Still saving',
+    detail: 'Your earlier request is still being saved. Please wait a moment.',
+    hint: 'A request with the same Idempotency-Key has not finished yet.',
+  },
   VERIFICATION_UNAVAILABLE: {
     code: 'VERIFICATION_UNAVAILABLE',
     status: 503,

@@ -36,6 +36,9 @@ function row(
     item_state: {},
     ...(contact ? { contact } : {}),
     created_at: '2026-08-01T00:00:00.000Z',
+    verification_status: 'pending',
+    verified_fields: [],
+    signed_at: null,
     updated_at: '2026-08-01T00:00:00.000Z',
   };
 }
@@ -265,6 +268,9 @@ function profileRow(
     item_state: {},
     ...(contact ? { contact } : {}),
     created_at: '2026-08-01T00:00:00.000Z',
+    verification_status: 'pending',
+    verified_fields: [],
+    signed_at: null,
     updated_at: '2026-08-01T00:00:00.000Z',
   };
 }
@@ -591,6 +597,9 @@ describe('runEmailForJob', () => {
               item_type: 'profile_1.0',
               item_state: {},
               created_at: '2026-08-01T00:00:00.000Z',
+              verification_status: 'pending',
+              verified_fields: [],
+              signed_at: null,
               updated_at: '2026-08-01T00:00:00.000Z',
             },
           ],

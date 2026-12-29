@@ -303,6 +303,17 @@ describe('GET /v1/dashboard', () => {
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({ verification: 'needs_review' }));
   });
 
+  it('forwards a status list to signalstack unchanged', async () => {
+    const spy = vi.spyOn(writer, 'fetchDashboard');
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/dashboard?domain=seeker&status=new,active',
+      headers: { authorization: 'Bearer agg-a-approved-with-org' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ status: 'new,active' }));
+  });
+
   it('rejects an unknown ?verification= tab with 400', async () => {
     const res = await app.inject({
       method: 'GET',
@@ -310,6 +321,49 @@ describe('GET /v1/dashboard', () => {
       headers: { authorization: 'Bearer agg-a-approved-with-org' },
     });
     expect(res.statusCode).toBe(400);
+  });
+
+  it('forwards the joining filters to signalstack', async () => {
+    const spy = vi.spyOn(writer, 'fetchDashboard');
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/dashboard?domain=seeker&joined_on_from=2026-12-01&joined_on_to=2026-12-24',
+      headers: { authorization: 'Bearer agg-a-approved-with-org' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        joinedOnFrom: '2026-12-01',
+        joinedOnTo: '2026-12-24',
+      }),
+    );
+  });
+
+  it('sends no joining filters when none are asked for', async () => {
+    const spy = vi.spyOn(writer, 'fetchDashboard');
+    await app.inject({
+      method: 'GET',
+      url: '/v1/dashboard?domain=seeker',
+      headers: { authorization: 'Bearer agg-a-approved-with-org' },
+    });
+    const query = spy.mock.calls[0]?.[0];
+    expect(query).not.toHaveProperty('joinedOnFrom');
+    expect(query).not.toHaveProperty('joinedOnTo');
+  });
+
+  it('rejects bad joining filters with 400', async () => {
+    for (const qs of [
+      'joined_on_from=2026-13-01',
+      'joined_on_to=24-12-2026',
+      'joined_on_from=2026-12-24&joined_on_to=2026-12-01',
+    ]) {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/v1/dashboard?domain=seeker&${qs}`,
+        headers: { authorization: 'Bearer agg-a-approved-with-org' },
+      });
+      expect(res.statusCode, qs).toBe(400);
+    }
   });
 
   it("adds the verifier's name to each verified row", async () => {
@@ -348,6 +402,52 @@ describe('GET /v1/dashboard', () => {
       { status: 'verified', verified_by: 'org_gone', verified_by_name: null },
       { status: 'pending', verified_by: null },
     ]);
+  });
+
+  it("keeps each row's progress fields while adding the verifier's name", async () => {
+    const progress = {
+      required_verified: 3,
+      has_check_again: false,
+      needs_review: true,
+      verified_fields: ['name', 'phone', 'dob'],
+    };
+    writer.seed({
+      dashboards: [
+        {
+          acting_org_id: ORG_A,
+          page: {
+            by_domain: {
+              seeker: {
+                rollup: makeRollup({}),
+                items: [
+                  {
+                    item_id: 'p1',
+                    verification: { status: 'pending', verified_by: ORG_A, ...progress },
+                  },
+                ],
+                next_cursor: null,
+                total_matching: 1,
+              },
+            },
+            metadata: { last_computed_at: null, ttl_seconds: 3600, refreshed: true },
+          },
+        },
+      ],
+    });
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/dashboard?domain=seeker',
+      headers: { authorization: 'Bearer agg-a-approved-with-org' },
+    });
+    const body = res.json() as {
+      by_domain: { seeker: { items: Array<{ verification: unknown }> } };
+    };
+    expect(body.by_domain.seeker.items[0]?.verification).toEqual({
+      status: 'pending',
+      verified_by: ORG_A,
+      verified_by_name: 'Agg A',
+      ...progress,
+    });
   });
 
   it('falls back to aggregators.signalstack_org_id when claim missing', async () => {
@@ -432,6 +532,17 @@ describe('GET /v1/dashboard', () => {
       headers: { authorization: 'Bearer agg-a-approved-with-org' },
     });
     expect(res.statusCode).toBe(400);
+  });
+
+  it('400 on a status list with an empty or repeated value', async () => {
+    for (const status of ['new,', ',new', 'new,,active', 'new,new', 'new,at-risk!']) {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/v1/dashboard?status=${encodeURIComponent(status)}`,
+        headers: { authorization: 'Bearer agg-a-approved-with-org' },
+      });
+      expect(res.statusCode, status).toBe(400);
+    }
   });
 
   it('exports the seeded CSV body with the right headers', async () => {
@@ -792,7 +903,9 @@ describe('POST /v1/dashboard/export/profiles', () => {
     expect(res.headers['content-type']).toContain('text/csv');
     expect(res.headers['content-disposition']).toContain('attachment; filename="profiles-seeker-');
     const csv = res.body;
-    expect(csv.split('\r\n')[0]).toBe('item_id,name,phone');
+    expect(csv.split('\r\n')[0]).toBe(
+      'item_id,name,phone,verification_status,verified_fields,verified_at',
+    );
     expect(csv).toContain('Velu Murugan');
   });
 

@@ -104,6 +104,9 @@ describe('buildDecryptedProfileRow', () => {
       item_domain: 'seeker',
       item_type: 'profile_1.0',
       item_state: { name: 'Default Name', phone: '+910000000000' },
+      verification_status: 'pending',
+      verified_fields: [],
+      signed_at: null,
       created_at: '2026-01-01T00:00:00.000Z',
       updated_at: '2026-01-01T00:00:00.000Z',
     });

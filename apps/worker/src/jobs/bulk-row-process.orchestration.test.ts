@@ -836,20 +836,36 @@ describe('processBulkRow — verification', () => {
     expect(writer.attached[0]).toMatchObject({ source: 'bulk_upload', uploadId: 'up-1' });
   });
 
-  it('passes but does not verify a row missing a required field, with a note', async () => {
-    _setSignalStackWriter(
-      new VerifiableSignalStackWriter(
-        buildProfileVerification({ missing_required: ['phone'], to_sign: null }),
-      ),
+  it('ticks the filled details of a row missing a required field and keeps it Pending', async () => {
+    const writer = new VerifiableSignalStackWriter(
+      buildProfileVerification({
+        fields: {
+          name: { state: 'not_checked', required: true },
+          phone: { state: 'not_added', required: true },
+          email: { state: 'not_checked', required: false },
+        },
+        current: {
+          name: { hash: 'h-name', required: true },
+          email: { hash: 'h-email', required: false },
+        },
+        to_sign: null,
+      }),
     );
+    _setSignalStackWriter(writer);
     await processBulkRow(makeJob({ verificationConfirmed: true }));
     const commit = commitArgs();
     expect(commit.outcome).toBe('passed');
     expect(commit.verification).toBe('not_verified_missing_fields');
     expect(JSON.parse(commit.errorPayload)).toMatchObject({
       error_category: 'not_verified',
-      reasons: ['Not verified: required fields empty: phone'],
+      reasons: ['Filled details verified; profile stays Pending: required fields empty: phone'],
     });
+    expect(writer.attached[0]).toMatchObject({
+      source: 'bulk_upload',
+      verify: { email: 'h-email', name: 'h-name' },
+    });
+    expect(writer.attached[0]?.signedRecord).toBeUndefined();
+    expect(credentials.signed).toHaveLength(0);
   });
 
   it('counts a row as not recorded when signing fails', async () => {
