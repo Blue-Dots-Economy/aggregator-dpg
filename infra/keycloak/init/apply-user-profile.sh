@@ -746,10 +746,8 @@ EOF
 fi
 
 # ---------------------------------------------------------------------------
-# Offline sessions (aggregator-dpg#1278): a coordinator's offline token is
-# stored with a bulk job and refreshed by the worker. Bound how long such a
-# session lives, and keep refresh tokens unrotated so a stored token stays
-# usable. Realm import sets these on a fresh realm; this sets them on an
+# Offline sessions: bound how long one lives. Refresh tokens are not rotated.
+# Realm import sets these on a fresh realm; this sets them on an
 # existing one. Only the four fields are sent.
 # ---------------------------------------------------------------------------
 OFFLINE_HTTP=$(curl -s -o /tmp/kc-offline-resp.json -w "%{http_code}" -X PUT \
