@@ -1,15 +1,13 @@
 /**
- * Unit tests for the API's email transports and the `EMAIL_TRANSPORT=ns` boot check (`@aggregator-dpg/api`).
+ * Unit tests for the API's email transports and their boot check (`@aggregator-dpg/api`).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
-import { FakeMailer } from '@aggregator-dpg/mailer';
 import { NotifyTransportError } from '@aggregator-dpg/notification-client';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
 import { err, ok } from '@aggregator-dpg/shared-primitives/result';
 import {
   BatchEmailTransport,
-  MailerEmailTransport,
   NotifyEmailTransport,
   assertEmailTransportConfig,
   emailTo,
@@ -27,36 +25,9 @@ function capturingLog() {
 }
 
 const adminAction = (to = RECIPIENT): PortalEmail =>
-  emailTo(
-    to,
-    { orgName: 'Alpha' },
-    (v) => ({ subject: `About ${v.orgName}`, html: '<p>x</p>', text: 'x' }),
-    (v) => ({ event_type: 'aggregator.org.admin_action', variables: { orgName: v.orgName } }),
-  );
+  emailTo(to, { event_type: 'aggregator.org.admin_action', variables: { orgName: 'Alpha' } });
 
 const transportDown = () => err(new NotifyTransportError('network down'));
-
-describe('MailerEmailTransport', () => {
-  it('sends the rendered message through the mailer', async () => {
-    const mailer = new FakeMailer();
-    const sent = await new MailerEmailTransport(() => mailer).send(adminAction());
-    expect(sent.success).toBe(true);
-    expect(mailer.outbox).toEqual([
-      expect.objectContaining({ to: RECIPIENT, subject: 'About Alpha', text: 'x' }),
-    ]);
-  });
-
-  it("reports the mailer's failure code, which is never a no-verdict failure", async () => {
-    const mailer = new FakeMailer();
-    mailer.failOnce({ code: 'TRANSPORT_FAILED', message: 'smtp down' });
-    const sent = await new MailerEmailTransport(() => mailer).send(adminAction());
-    expect(sent.success ? null : sent.error).toMatchObject({
-      reason: 'TRANSPORT_FAILED',
-      noVerdict: false,
-      message: 'smtp down',
-    });
-  });
-});
 
 describe('NotifyEmailTransport', () => {
   let notify: NotificationClientFake;
@@ -89,12 +60,8 @@ describe('NotifyEmailTransport', () => {
   });
 
   it('keeps a key the email sets, for every retry', async () => {
-    const email = adminAction();
     notify.enqueue(transportDown());
-    await send({
-      ...email,
-      event: () => ({ ...email.event(), idempotency_key: 'aggregator:x:1' }),
-    });
+    await send({ ...adminAction(), idempotency_key: 'aggregator:x:1' });
     expect(notify.sent.map((e) => e.idempotency_key)).toEqual(['aggregator:x:1', 'aggregator:x:1']);
   });
 
@@ -197,20 +164,8 @@ describe('assertEmailTransportConfig', () => {
     vi.unstubAllEnvs();
   });
 
-  it('accepts a complete ns setup', () => {
+  it('accepts a complete setup', () => {
     expect(() => assertEmailTransportConfig(nsConfig)).not.toThrow();
-  });
-
-  it('checks nothing with the mailer', () => {
-    vi.stubEnv('KEYCLOAK_URL', undefined);
-    expect(() =>
-      assertEmailTransportConfig({
-        ...nsConfig,
-        EMAIL_TRANSPORT: 'mailer',
-        NOTIFICATION_SERVICE_ENDPOINT: undefined,
-        NOTIFY_CLIENT_SECRET: undefined,
-      }),
-    ).not.toThrow();
   });
 
   it('names every missing connection setting', () => {

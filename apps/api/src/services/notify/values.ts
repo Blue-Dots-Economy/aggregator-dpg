@@ -10,21 +10,89 @@
 import type { NotifyAttachment } from '@aggregator-dpg/notification-client';
 import type { AggregatorEventType } from '@aggregator-dpg/ns-contracts/interface';
 import type { InviteRole } from '../registration-invites-store/index.js';
-import {
-  formatAttachmentList,
-  formatSubmittedAt,
-  supportTypeLabel,
-  type CoordinatorInviteVars,
-  type CoordinatorJoinedVars,
-  type InviteExistingAccountVars,
-  type OrgAdminActionVars,
-  type OrgJoinedVars,
-  type OrgKnownAsVars,
-  type SupportRequestVars,
-} from '../email-templates/index.js';
+import { formatBytes } from '../support-attachments.js';
 
-/** Sent in place of an empty text value; the same mark today's support email shows. */
+/** Sent in place of an empty text value; NS templates show it as is. */
 export const EMPTY_VALUE = '—';
+
+/** Inputs of a coordinator or organisation invite. */
+export interface CoordinatorInviteVars {
+  /** The inviting organisation. */
+  orgName: string;
+  /** Contact address of the inviting org's owner. */
+  inviterEmail: string;
+  /** Registration link carrying the invite token. */
+  inviteUrl: string;
+  /** Absolute expiry, from {@link formatExpiryDate}. */
+  expiresOn: string;
+  /** Greets the recipient by name when set. */
+  recipientName?: string;
+}
+
+/** Inputs of the note to an invited address that already has an account. */
+export interface InviteExistingAccountVars {
+  orgName: string;
+  /** The portal sign-in URL. */
+  signInUrl: string;
+}
+
+/** Inputs of the note that an invited coordinator joined. */
+export interface CoordinatorJoinedVars {
+  joinerName: string;
+  joinerEmail: string;
+  /** The org they joined. */
+  orgName: string;
+  consoleUrl: string;
+}
+
+/** Inputs of the note that an invited organisation joined. */
+export interface OrgJoinedVars {
+  /** The new org's name. */
+  orgName: string;
+  ownerEmail: string;
+  /** The org it registered under. */
+  parentName: string;
+  consoleUrl: string;
+}
+
+/** Inputs of the note that the network admin acted in an organisation. */
+export interface OrgAdminActionVars {
+  orgName: string;
+  /** What was done, e.g. "updated the website and locations". No values. */
+  action: string;
+  consoleUrl: string;
+}
+
+/** Inputs of the note that the parent's owner changed what an organisation is known as. */
+export interface OrgKnownAsVars {
+  orgName: string;
+  /** The parent organisation, whose owner made the change. */
+  parentName: string;
+  consoleUrl: string;
+}
+
+/** Kind of contact-support submission. */
+export type SupportRequestType = 'complaint' | 'support_request';
+
+/** Inputs of a contact-support request. */
+export interface SupportRequestVars {
+  type: SupportRequestType;
+  /** Submitter's name. */
+  name: string;
+  /** Submitter's email, or `null` when not provided. */
+  email: string | null;
+  /** Submitter's phone, or `null` when not provided. */
+  phone: string | null;
+  /** Free-text description of the request. */
+  details: string;
+  /** Tracking reference, e.g. `SUP-20260713-A1B2C3`. */
+  reference: string;
+  /** Portal origin the submission was raised from. */
+  link: string;
+  submittedAt: Date;
+  /** Accepted attachments, listed in the email as well as attached. */
+  attachments?: Array<{ filename: string; bytes: number }>;
+}
 
 /** What an email says, as a notification-service event type and its variables. */
 export interface NotifyContent {
@@ -123,8 +191,40 @@ export function knownAsContent(v: OrgKnownAsVars): NotifyContent {
   };
 }
 
+/** Maps the submission type to its display label. */
+function supportTypeLabel(type: SupportRequestType): string {
+  return type === 'complaint' ? 'Complaint' : 'Support Request';
+}
+
+/**
+ * Formats when a support request was submitted, in India time.
+ *
+ * @returns E.g. `16 Dec 2026, 06:24 pm IST`.
+ */
+function formatSubmittedAt(submittedAt: Date): string {
+  return `${submittedAt.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })} IST`;
+}
+
+/**
+ * Lists a support request's attachments with their sizes.
+ *
+ * @returns E.g. `photo.jpg (1.2 MB), note.m4a (300.0 KB)`; empty when there are none.
+ */
+function formatAttachmentList(
+  attachments: ReadonlyArray<{ filename: string; bytes: number }>,
+): string {
+  return attachments.map((a) => `${a.filename} (${formatBytes(a.bytes)})`).join(', ');
+}
+
 /** Builds a contact-support request; the `.with_attachments` variant lists the files. */
-export function supportRequestContent(v: SupportRequestVars & { link: string }): NotifyContent {
+export function supportRequestContent(v: SupportRequestVars): NotifyContent {
   const variables = {
     type: supportTypeLabel(v.type),
     name: orEmpty(v.name),

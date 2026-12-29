@@ -107,12 +107,7 @@ describe('owner notices through notification-service', () => {
       err(new NotifyTransportError('timeout')),
     );
     await batch.send(
-      emailTo(
-        'new@x.org',
-        {},
-        () => ({ subject: 's', html: 'h', text: 't' }),
-        () => ({ event_type: 'aggregator.invite.coordinator', variables: {} }),
-      ),
+      emailTo('new@x.org', { event_type: 'aggregator.invite.coordinator', variables: {} }),
       ctx,
     );
     const org = buildOrganisation({ ownerEmail: 'a@a.org' });

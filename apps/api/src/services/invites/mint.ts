@@ -30,11 +30,6 @@ import type {
 } from '../registration-invites-store/index.js';
 import { mintInviteToken } from '../invite-token.js';
 import {
-  renderCoordinatorInvite,
-  renderInviteExistingAccount,
-  renderOrgInvite,
-} from '../email-templates/index.js';
-import {
   BatchEmailTransport,
   emailTo,
   type EmailSendError,
@@ -183,9 +178,10 @@ async function inviteExistingAccount(ctx: BatchContext, email: string): Promise<
   const sent = await ctx.transport.send(
     emailTo(
       email,
-      { orgName: ctx.orgName, signInUrl: `${config.PUBLIC_PORTAL_URL}/login` },
-      renderInviteExistingAccount,
-      inviteExistingAccountContent,
+      inviteExistingAccountContent({
+        orgName: ctx.orgName,
+        signInUrl: `${config.PUBLIC_PORTAL_URL}/login`,
+      }),
     ),
     ctx,
   );
@@ -221,15 +217,7 @@ async function inviteNewAddress(
     expiresOn: formatExpiryDate(expiresAt),
     ...(recipientName ? { recipientName } : {}),
   };
-  const sent = await ctx.transport.send(
-    emailTo(
-      email,
-      vars,
-      ctx.role === 'org_owner' ? renderOrgInvite : renderCoordinatorInvite,
-      (v) => inviteContent(ctx.role, v),
-    ),
-    ctx,
-  );
+  const sent = await ctx.transport.send(emailTo(email, inviteContent(ctx.role, vars)), ctx);
   if (!sent.success) {
     ctx.log.warn(
       {

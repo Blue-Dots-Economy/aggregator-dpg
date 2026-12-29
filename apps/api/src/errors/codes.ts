@@ -374,7 +374,7 @@ export const ERR = {
     status: 502,
     title: 'Could not send support message',
     detail: 'Failed to send your message. Please try again later.',
-    hint: 'The mail transport rejected or failed the send.',
+    hint: 'notification-service refused the email or gave no answer.',
   },
   // One code per reason so the form can say what to change. The handler sets `detail` to the limit or filename.
   ATTACHMENT_COUNT_EXCEEDED: {
@@ -437,13 +437,6 @@ export const ERR = {
     detail:
       'We saved your details but failed to issue an approval link. An admin can still process the request.',
     hint: 'mintApprovalToken() threw. Check JWT signing key + jose library.',
-  },
-  MAIL_FAILED: {
-    code: 'MAIL_FAILED',
-    status: 500,
-    title: 'Email delivery failed',
-    detail: 'We could not send the email. Please contact support.',
-    hint: 'mailer.send returned non-ok. Check SMTP config + provider response.',
   },
 
   // ── Generic resource ────────────────────────────────────────────────────

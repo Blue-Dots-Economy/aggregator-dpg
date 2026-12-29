@@ -12,11 +12,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import {
-  renderSupportRequest,
-  generateSupportReference,
-  getEmailBrand,
-} from '../services/email-templates/index.js';
+import { generateSupportReference } from '../services/support/reference.js';
 import { httpError } from '../errors/http-error.js';
 import { ContactPhoneField } from '../services/phone.js';
 import { errorResponses } from '../errors/openapi.js';
@@ -170,38 +166,20 @@ export function registerSupportRoutes(base: FastifyInstance): void {
         details,
         reference,
         link: supportPortalLink(),
-        // Brand short-name set at boot (setEmailBrand).
-        teamName: getEmailBrand().short_name,
         submittedAt: new Date(),
         attachments: checked.attachments.map(({ filename, bytes }) => ({ filename, bytes })),
       };
-      const files = checked.attachments.map(({ filename, contentType, content }) => ({
-        filename,
-        contentType,
-        content,
-      }));
-
-      const cc = supportCc();
+      const recipients = splitSupportRecipients(recipient, supportCc());
       const sent = await getEmailTransport().send(
         {
-          mail: () => ({
-            to: recipient,
-            ...(cc ? { cc } : {}),
-            ...renderSupportRequest(vars),
-            ...(email ? { replyTo: email } : {}),
-            ...(files.length ? { attachments: files } : {}),
-          }),
-          event: () => {
-            const recipients = splitSupportRecipients(recipient, cc);
-            return {
-              to: { email: recipients.to },
-              ...(recipients.cc.length ? { cc: recipients.cc } : {}),
-              ...(email ? { reply_to: email } : {}),
-              ...(files.length ? { attachments: toNotifyAttachments(files) } : {}),
-              idempotency_key: supportIdempotencyKey(reference),
-              ...supportRequestContent(vars),
-            };
-          },
+          to: { email: recipients.to },
+          ...(recipients.cc.length ? { cc: recipients.cc } : {}),
+          ...(email ? { reply_to: email } : {}),
+          ...(checked.attachments.length
+            ? { attachments: toNotifyAttachments(checked.attachments) }
+            : {}),
+          idempotency_key: supportIdempotencyKey(reference),
+          ...supportRequestContent(vars),
         },
         { log, requestId: req.id },
       );

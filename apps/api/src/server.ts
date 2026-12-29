@@ -26,13 +26,8 @@ import { getOrganisationStore } from './services/organisation-store/index.js';
 import { warnOrgTreeOverLimits } from './services/org-tree-warnings.js';
 import { initRbac, stopRbacRefresh } from './services/authz/index.js';
 import { startTokenRolesRepair, stopTokenRolesRepair } from './services/authz/token-roles-sweep.js';
-import { setEmailBrand } from './services/email-templates/shared.js';
 import { assertNetworkCampaignConfig } from './campaign/auth.js';
 import { assertEmailTransportConfig } from './services/notify/transport.js';
-import {
-  loadEmailMessageOverrides,
-  assertMessagesComplete,
-} from './services/email-templates/messages.js';
 import { initObjectStorage } from '@aggregator-dpg/object-storage';
 import { errorMessage, errorType } from '@aggregator-dpg/shared-primitives/errors';
 
@@ -83,17 +78,6 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  try {
-    const cfg = await getNetworkConfig();
-    setEmailBrand({
-      short_name: cfg.aggregator.brand.short_name,
-      long_name: cfg.aggregator.brand.long_name,
-      primary_color: cfg.aggregator.brand.primary_color ?? '#4f46e5',
-    });
-  } catch (err) {
-    logger.warn({ err }, 'email brand seed failed — falling back to default');
-  }
-
   // Replace the seeded placeholders for the network root with configured
   // values. Runs on every boot and never throws; a failure is logged
   // and retried next boot. The IdP mirror runs after `listen`.
@@ -107,8 +91,12 @@ async function main(): Promise<void> {
         name: cfg.aggregator.name,
         legalName: cfg.aggregator.legal_name ?? null,
       };
-    } catch {
-      network = null; // logged above by the brand seed
+    } catch (err) {
+      logger.warn(
+        { err, operation: 'networkConfig.load', status: 'failure' },
+        'network config unavailable at boot',
+      );
+      network = null;
     }
     rootState = await ensureRootOrganisation(rootConfigFrom(network, adminEmails));
   }
@@ -130,17 +118,6 @@ async function main(): Promise<void> {
   // database. After the owner reconcile above, so the first full reconcile
   // already sees a new root or Default owner. A no-op with RBAC_MODE=off.
   startTokenRolesRepair();
-
-  // Merge email copy overrides (network, brand, instance) over the bundled
-  // defaults. A missing or unreadable override is skipped; a key missing from
-  // the defaults stops boot.
-  const overridden = await loadEmailMessageOverrides();
-  assertMessagesComplete();
-  logger.info({
-    operation: 'emailMessages.init',
-    status: 'success',
-    overridden_keys: overridden,
-  });
 
   const shutdown = (signal: string) => async () => {
     logger.info({ signal }, 'shutting down');

@@ -26,7 +26,8 @@ import {
   type KnownAsValues,
 } from '@aggregator-dpg/shared-primitives/user-org';
 import { IdpAdminFake, _setIdpAdmin, KC_ATTR } from '../services/idp-admin/index.js';
-import { FakeMailer, _setMailer } from '@aggregator-dpg/mailer';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import { getIdentityStore } from '../services/identity-store/index.js';
 import { z } from 'zod';
@@ -40,6 +41,7 @@ import {
   RegistrationInvitesStoreFake,
   _setRegistrationInvitesStore,
 } from '../services/registration-invites-store/index.js';
+import { ok } from '@aggregator-dpg/shared-primitives/result';
 import { ConsentLedgerFake } from '@aggregator-dpg/consent-ledger/testing';
 import { _setConsentLedger } from '../services/consent-ledger/index.js';
 
@@ -117,7 +119,7 @@ describe('console routes /v1/user, /v1/org', () => {
   let coordinators: UserStoreFake;
   let orgs: OrganisationStoreFake;
   let idp: IdpAdminFake;
-  let mailer: FakeMailer;
+  let notify: NotificationClientFake;
 
   /** The coordinator's Keycloak user, found by its `user_id`. */
   async function kcUserOf(id: string) {
@@ -191,7 +193,7 @@ describe('console routes /v1/user, /v1/org', () => {
     coordinators = new UserStoreFake();
     orgs = new OrganisationStoreFake();
     idp = new IdpAdminFake();
-    mailer = new FakeMailer();
+    notify = new NotificationClientFake();
 
     orgs.seedRoot(
       buildOrganisation({
@@ -279,7 +281,7 @@ describe('console routes /v1/user, /v1/org', () => {
     _setUserStore(coordinators);
     _setOrganisationStore(orgs);
     _setIdpAdmin(idp);
-    _setMailer(mailer);
+    _setEmailTransport(new NotifyEmailTransport(notify, 15_000));
     _setNetworkConfig(buildBlueDotConfig());
     _setRegistrationInvitesStore(new RegistrationInvitesStoreFake());
     _setConsoleWriteRateChecker(async () => ({ allowed: true, retryAfterSeconds: 0 }));
@@ -297,7 +299,7 @@ describe('console routes /v1/user, /v1/org', () => {
     _setUserStore(null);
     _setOrganisationStore(null);
     _setIdpAdmin(null);
-    _setMailer(null);
+    _setEmailTransport(null);
     _setNetworkConfig(null);
     _setRegistrationInvitesStore(null);
     _setConsoleWriteRateChecker(null);
@@ -1213,11 +1215,11 @@ describe('console routes /v1/user, /v1/org', () => {
       });
       expect(res.statusCode).toBe(200);
       expect((res.json() as { sent: number }).sent).toBe(1);
-      expect(mailer.outbox.at(-1)?.html).toContain('/register/coordinator?invite=');
+      expect(notify.sent.at(-1)?.variables.inviteUrl).toContain('/register/coordinator?invite=');
     });
 
     it('reports an invite whose email failed under not_emailed', async () => {
-      mailer.failOnce({ code: 'TRANSPORT_FAILED', message: 'smtp down' });
+      notify.enqueue(ok({ ok: false, status: 400, error: 'invalid_request', kind: 'caller' }));
       const res = await post('/v1/user/invite', 'a', {
         org_id: ORG_A,
         recipients: [{ email: 'drop@x.org' }, { email: 'new@x.org' }],
@@ -1248,7 +1250,7 @@ describe('console routes /v1/user, /v1/org', () => {
       });
       expect(res.statusCode).toBe(200);
       expect((res.json() as { sent: number }).sent).toBe(1);
-      expect(mailer.outbox.at(-1)?.html).toContain('/register/coordinator?invite=');
+      expect(notify.sent.at(-1)?.variables.inviteUrl).toContain('/register/coordinator?invite=');
     });
 
     it('answers 404 to another owner inviting into the network admin org', async () => {
@@ -1272,12 +1274,12 @@ describe('console routes /v1/user, /v1/org', () => {
       const body = res.json() as { sent: number; invalid: Array<{ reason: string }> };
       expect(body.sent).toBe(1);
       expect(body.invalid).toEqual([expect.objectContaining({ reason: 'invalid_email' })]);
-      expect(mailer.outbox.at(-1)?.html).toContain('/register/owner?invite=');
+      expect(notify.sent.at(-1)?.variables.inviteUrl).toContain('/register/owner?invite=');
     });
 
     it('reports an org invite whose email failed under not_emailed', async () => {
       useHierarchy();
-      mailer.failOnce({ code: 'TRANSPORT_FAILED', message: 'smtp down' });
+      notify.enqueue(ok({ ok: false, status: 400, error: 'invalid_request', kind: 'caller' }));
       const res = await post('/v1/org/invite', 'a', {
         parent_id: ORG_A,
         recipients: [{ email: 'child@x.org' }],
@@ -1316,7 +1318,7 @@ describe('console routes /v1/user, /v1/org', () => {
       });
       expect(res.statusCode).toBe(409);
       expect((res.json() as { error: { code: string } }).error.code).toBe('ORG_DEPTH_LIMIT');
-      expect(mailer.outbox).toHaveLength(0);
+      expect(notify.sent).toHaveLength(0);
     });
 
     it('refuses more recipients than the per-request cap with 400', async () => {
@@ -1538,7 +1540,7 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(403);
       const after = await orgs.findById(ORG_A);
       expect(after.ok ? after.value?.displayName : undefined).not.toBe('Alpha Two');
-      expect(mailer.outbox.find((m) => m.to === 'a@a.org')).toBeUndefined();
+      expect(notify.sent.find((m) => m.to.email === 'a@a.org')).toBeUndefined();
     });
 
     it('answers ORG_NAME_TAKEN for a duplicate name', async () => {
@@ -1762,9 +1764,10 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ id: ORG_B, known_as: 'taluk', known_as_name: 'Taluk' });
       expect(res.json()).not.toHaveProperty('known_as_values');
-      const notice = mailer.outbox.find((m) => m.to === 'b@b.org');
-      expect(notice?.html).toContain('The owner of <strong>Alpha</strong> changed what');
-      expect(notice?.html).not.toContain('Taluk');
+      const notice = notify.sent.find((m) => m.to.email === 'b@b.org');
+      expect(notice?.event_type).toBe('aggregator.org.known_as');
+      expect(notice?.variables).toMatchObject({ orgName: 'Beta', parentName: 'Alpha' });
+      expect(JSON.stringify(notice?.variables)).not.toContain('Taluk');
       const stored = await orgs.findById(ORG_B);
       expect(stored.ok && stored.value?.updatedBy).toBe(OWNER_A);
     });
@@ -1773,12 +1776,13 @@ describe('console routes /v1/user, /v1/org', () => {
       const res = await setKnownAs('na', { known_as: 'state' }, ORG_A);
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ known_as: 'state', known_as_name: 'State' });
-      const notice = mailer.outbox.find((m) => m.to === 'a@a.org');
-      expect(notice?.html).toContain(
-        'network administrator made this change to <strong>Alpha</strong>: changed what the organisation is known as.',
-      );
-      expect(notice?.html).not.toContain('The owner of');
-      expect(notice?.html).not.toContain('State');
+      const notice = notify.sent.find((m) => m.to.email === 'a@a.org');
+      expect(notice?.event_type).toBe('aggregator.org.admin_action');
+      expect(notice?.variables).toMatchObject({
+        orgName: 'Alpha',
+        action: 'changed what the organisation is known as',
+      });
+      expect(JSON.stringify(notice?.variables)).not.toContain('State');
     });
 
     it('answers 404 to the network admin on a depth-2 org, which it cannot see', async () => {
@@ -1827,7 +1831,7 @@ describe('console routes /v1/user, /v1/org', () => {
       });
       const res = await setKnownAs('a', { known_as: 'block' }, ORG_P);
       expect(res.statusCode).toBe(200);
-      expect(mailer.outbox).toHaveLength(0);
+      expect(notify.sent).toHaveLength(0);
     });
 
     it.each([['the network', ROOT]])('refuses %s (409)', async (_label, id) => {
@@ -1841,7 +1845,7 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ id: ORG_B, known_as: 'taluk', known_as_name: 'Taluk' });
       expect(write).not.toHaveBeenCalled();
-      expect(mailer.outbox).toHaveLength(0);
+      expect(notify.sent).toHaveLength(0);
     });
 
     it('refuses a rejected org (409)', async () => {
@@ -1903,7 +1907,7 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(await knownAsOf(ORG_B)).toEqual(['block', 'Block']);
       expect(await knownAsOf(ORG_P)).toEqual(['ward', 'Ward']);
       expect(res.json()).toMatchObject({ reset_count: 1 });
-      expect(mailer.outbox).toHaveLength(0);
+      expect(notify.sent).toHaveLength(0);
     });
 
     it('resets to aggregator when the list has no default', async () => {
@@ -2020,8 +2024,8 @@ describe('console routes /v1/user, /v1/org', () => {
         parent_name: 'Beta',
         depth: 2,
       });
-      const notice = mailer.outbox.find((m) => m.to === 'a@a.org');
-      expect(notice?.html).toContain('moved it under Beta');
+      const notice = notify.sent.find((m) => m.to.email === 'a@a.org');
+      expect(notice?.variables.action).toContain('moved it under Beta');
     });
 
     it('keeps a key the new parent has and takes the default for one it lacks', async () => {
@@ -2037,7 +2041,7 @@ describe('console routes /v1/user, /v1/org', () => {
     it('does not tell the owner when nothing moved', async () => {
       const res = await move('na', { parent_id: ROOT });
       expect(res.statusCode).toBe(200);
-      expect(mailer.outbox.find((m) => m.to === 'a@a.org')).toBeUndefined();
+      expect(notify.sent.find((m) => m.to.email === 'a@a.org')).toBeUndefined();
     });
 
     it('refuses known_as in the body (400)', async () => {
