@@ -3,14 +3,20 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
-import { NotifyTransportError } from '@aggregator-dpg/notification-client';
+import {
+  DisabledNotificationClient,
+  NotifyTransportError,
+} from '@aggregator-dpg/notification-client';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
 import { err, ok } from '@aggregator-dpg/shared-primitives/result';
+import { config } from '../../config.js';
 import {
   BatchEmailTransport,
   NotifyEmailTransport,
+  _setEmailTransport,
   assertEmailTransportConfig,
   emailTo,
+  getEmailTransport,
   type EmailTransportConfig,
   type PortalEmail,
 } from './transport.js';
@@ -28,6 +34,9 @@ const adminAction = (to = RECIPIENT): PortalEmail =>
   emailTo(to, { event_type: 'aggregator.org.admin_action', variables: { orgName: 'Alpha' } });
 
 const transportDown = () => err(new NotifyTransportError('network down'));
+
+/** A boot log that discards the warning. */
+const silent = { warn: () => undefined };
 
 describe('NotifyEmailTransport', () => {
   let notify: NotificationClientFake;
@@ -165,43 +174,59 @@ describe('assertEmailTransportConfig', () => {
   });
 
   it('accepts a complete setup', () => {
-    expect(() => assertEmailTransportConfig(nsConfig)).not.toThrow();
+    expect(() => assertEmailTransportConfig(silent, nsConfig)).not.toThrow();
   });
 
-  it('names every missing connection setting', () => {
+  it('boots without the notification-service settings and warns once, naming no value', () => {
     vi.stubEnv('KEYCLOAK_URL', undefined);
     vi.stubEnv('KEYCLOAK_REALM', undefined);
+    vi.stubEnv('SUPPORT_CC_EMAIL', 'not-an-address');
+    const captured = capturingLog();
     expect(() =>
-      assertEmailTransportConfig({
+      assertEmailTransportConfig(captured.log, {
         ...nsConfig,
         NOTIFICATION_SERVICE_ENDPOINT: undefined,
-        NOTIFY_CLIENT_SECRET: undefined,
       }),
-    ).toThrow(
-      'NOTIFICATION_SERVICE_ENDPOINT is not set; NOTIFY_CLIENT_SECRET is not set; KEYCLOAK_URL is not set; KEYCLOAK_REALM is not set',
-    );
+    ).not.toThrow();
+    const entries = captured.entries();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      level: 40,
+      operation: 'config.checkEmailTransport',
+      status: 'skipped',
+      msg: 'email disabled: the notification-service settings are not set',
+      problems: [
+        'NOTIFICATION_SERVICE_ENDPOINT is not set',
+        'KEYCLOAK_URL is not set',
+        'KEYCLOAK_REALM is not set',
+      ],
+    });
+    const logged = JSON.stringify(entries);
+    expect(logged).not.toContain('not-a-real-secret');
+    expect(logged).not.toContain('not-an-address');
+    expect(logged).not.toContain('support@org.com');
   });
 
   it('refuses an invalid support address without naming it', () => {
     vi.stubEnv('SUPPORT_CC_EMAIL', 'not-an-address');
-    expect(() => assertEmailTransportConfig(nsConfig)).toThrow(
+    expect(() => assertEmailTransportConfig(silent, nsConfig)).toThrow(
       /SUPPORT_EMAIL or SUPPORT_CC_EMAIL holds an invalid address/,
     );
-    expect(() => assertEmailTransportConfig(nsConfig)).not.toThrow(/not-an-address/);
+    expect(() => assertEmailTransportConfig(silent, nsConfig)).not.toThrow(/not-an-address/);
   });
 
   it('refuses more than 10 cc addresses after de-duplication', () => {
     const cc = Array.from({ length: 10 }, (_, i) => `cc${i}@org.com`);
     vi.stubEnv('SUPPORT_CC_EMAIL', [...cc, 'OPS@org.com'].join(','));
-    expect(() => assertEmailTransportConfig(nsConfig)).toThrow(/more than 10 cc/);
+    expect(() => assertEmailTransportConfig(silent, nsConfig)).toThrow(/more than 10 cc/);
     vi.stubEnv('SUPPORT_CC_EMAIL', cc.slice(1).join(','));
-    expect(() => assertEmailTransportConfig(nsConfig)).not.toThrow();
+    expect(() => assertEmailTransportConfig(silent, nsConfig)).not.toThrow();
   });
 
   it("refuses attachment limits above notification-service's", () => {
     vi.stubEnv('SUPPORT_ATTACHMENT_MAX_FILES', '4');
     vi.stubEnv('SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES', String(5 * 1024 * 1024 + 1));
-    expect(() => assertEmailTransportConfig(nsConfig)).toThrow(
+    expect(() => assertEmailTransportConfig(silent, nsConfig)).toThrow(
       'SUPPORT_ATTACHMENT_MAX_FILES is above NOTIFY_ATTACHMENT_MAX_FILES (3); SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES is above NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES (5242880)',
     );
   });
@@ -210,11 +235,38 @@ describe('assertEmailTransportConfig', () => {
     vi.stubEnv('SUPPORT_ATTACHMENT_MAX_FILES', '5');
     vi.stubEnv('SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES', String(8 * 1024 * 1024));
     expect(() =>
-      assertEmailTransportConfig({
+      assertEmailTransportConfig(silent, {
         ...nsConfig,
         NOTIFY_ATTACHMENT_MAX_FILES: 5,
         NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES: 8 * 1024 * 1024,
       }),
     ).not.toThrow();
+  });
+});
+
+describe('without the notification-service settings', () => {
+  const ctx = { log: pino({ level: 'silent' }), requestId: 'req-1' };
+
+  afterEach(() => {
+    _setEmailTransport(null);
+  });
+
+  it('refuses every send as a configuration problem with no network call', async () => {
+    expect(config.NOTIFICATION_SERVICE_ENDPOINT).toBeUndefined();
+    _setEmailTransport(null);
+    const sent = await getEmailTransport().send(adminAction(), ctx);
+    expect(sent.success ? null : sent.error).toMatchObject({
+      reason: 'not_configured',
+      noVerdict: false,
+    });
+  });
+
+  it('keeps sending the rest of a batch, since a refusal is a verdict', async () => {
+    const batch = new BatchEmailTransport(
+      new NotifyEmailTransport(new DisabledNotificationClient(), 15_000),
+    );
+    await batch.send(adminAction(), ctx);
+    const second = await batch.send(adminAction(), ctx);
+    expect(second.success ? null : second.error).toMatchObject({ reason: 'not_configured' });
   });
 });

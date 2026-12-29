@@ -52,7 +52,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   try {
-    assertEmailTransportConfig();
+    assertEmailTransportConfig(logger);
   } catch (err) {
     logger.error(
       { err, operation: 'config.checkEmailTransport', status: 'failure' },

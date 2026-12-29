@@ -1,12 +1,14 @@
 /**
  * How the API sends its emails (`@aggregator-dpg/api`): each email is an event
- * to notification-service. {@link assertEmailTransportConfig} checks the
- * settings at boot.
+ * to notification-service. Without the notification-service settings every
+ * send is refused as a configuration problem. {@link assertEmailTransportConfig}
+ * checks the settings at boot.
  */
 
 import { randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
 import {
+  DisabledNotificationClient,
   NotifyAddressSchema,
   notifyLogFields,
   sendNotification,
@@ -152,11 +154,7 @@ export function emailTo(to: string, content: NotifyContent): PortalEmail {
 
 let transport: EmailTransportBase | undefined;
 
-/**
- * Returns the API's transport, built from config on first use.
- *
- * @throws {ConfigError} When a setting {@link assertEmailTransportConfig} checks is missing.
- */
+/** Returns the API's transport, built from config on first use. */
 export function getEmailTransport(): EmailTransportBase {
   transport ??= buildNotifyTransport();
   return transport;
@@ -210,16 +208,30 @@ function supportProblems(c: EmailTransportConfig): string[] {
   return problems;
 }
 
+/** Where the boot check reports that email is disabled. */
+export interface BootLog {
+  warn(obj: object, msg: string): void;
+}
+
 /**
- * Checks at boot that the API can send: the notification-service settings are
- * set, and the support addresses and attachment limits are ones
+ * Checks the email settings at boot. Without the notification-service
+ * settings it logs that email is disabled and checks nothing else. With them,
+ * it checks that the support addresses and attachment limits are ones
  * notification-service accepts.
  *
- * @throws {ConfigError} Naming every problem found.
+ * @param log - Receives the warning that email is disabled. It names settings, never values.
+ * @throws {ConfigError} Naming every support setting notification-service would refuse.
  */
-export function assertEmailTransportConfig(c: EmailTransportConfig = config): void {
+export function assertEmailTransportConfig(log: BootLog, c: EmailTransportConfig = config): void {
   const client = notifyClient(c);
-  const problems = [...(client.success ? [] : client.error), ...supportProblems(c)];
+  if (!client.success) {
+    log.warn(
+      { operation: 'config.checkEmailTransport', status: 'skipped', problems: client.error },
+      'email disabled: the notification-service settings are not set',
+    );
+    return;
+  }
+  const problems = supportProblems(c);
   if (problems.length > 0) {
     throw new ConfigError(`notification-service email: ${problems.join('; ')}`, {
       code: 'NOTIFY_CONFIG_INVALID',
@@ -227,13 +239,14 @@ export function assertEmailTransportConfig(c: EmailTransportConfig = config): vo
   }
 }
 
-/** Builds the notification-service transport from config. */
+/**
+ * Builds the notification-service transport from config. Without the settings
+ * its client refuses every send.
+ */
 function buildNotifyTransport(c: EmailTransportConfig = config): NotifyEmailTransport {
   const client = notifyClient(c);
-  if (!client.success) {
-    throw new ConfigError(`notification-service email: ${client.error.join('; ')}`, {
-      code: 'NOTIFY_CONFIG_INVALID',
-    });
-  }
-  return new NotifyEmailTransport(client.value, c.NOTIFY_SEND_BUDGET_MS);
+  return new NotifyEmailTransport(
+    client.success ? client.value : new DisabledNotificationClient(),
+    c.NOTIFY_SEND_BUDGET_MS,
+  );
 }

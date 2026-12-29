@@ -16,7 +16,10 @@ import { IdentityStoreFake } from '../services/identity-store/testing.js';
 import { _setIdentityStore } from '../services/identity-store/index.js';
 import { IDP_PROVIDER } from '../services/idp-admin/provider.js';
 import { err, ok } from '@aggregator-dpg/shared-primitives/result';
-import { NotifyTransportError } from '@aggregator-dpg/notification-client';
+import {
+  DisabledNotificationClient,
+  NotifyTransportError,
+} from '@aggregator-dpg/notification-client';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
 import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
 
@@ -548,6 +551,17 @@ describe('POST /v1/user/activate', () => {
         err(new NotifyTransportError('network down')),
         err(new NotifyTransportError('network down')),
       );
+      subjects.coord = await login(COORD_EMAIL, { verified: true, userId: COORD });
+      const res = await activate('coord');
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ activated: true });
+    });
+
+    it('still activates when the notification-service settings are not set', async () => {
+      users.seed([
+        buildCoordinator({ id: COORD, parentOrgId: PARENT, status: 'pending', serves: ['seeker'] }),
+      ]);
+      _setEmailTransport(new NotifyEmailTransport(new DisabledNotificationClient(), 15_000));
       subjects.coord = await login(COORD_EMAIL, { verified: true, userId: COORD });
       const res = await activate('coord');
       expect(res.statusCode).toBe(200);

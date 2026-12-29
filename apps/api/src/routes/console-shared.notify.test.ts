@@ -5,7 +5,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import pino from 'pino';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
-import { NotifyTransportError } from '@aggregator-dpg/notification-client';
+import {
+  DisabledNotificationClient,
+  NotifyTransportError,
+} from '@aggregator-dpg/notification-client';
 import { err, ok } from '@aggregator-dpg/shared-primitives/result';
 import { notifyOwnerOfAdminAction, notifyOwnerOfParentAction } from './console-shared.js';
 import { buildAdminActor } from '../services/auth/actor/index.js';
@@ -94,6 +97,14 @@ describe('owner notices through notification-service', () => {
 
   it('never throws when notification-service refuses the notice', async () => {
     notify.enqueue(ok({ ok: false, status: 403, error: 'forbidden' }));
+    const org = buildOrganisation({ ownerEmail: 'a@a.org' });
+    await expect(notifyOwnerOfAdminAction(networkAdmin, org, 'moved it', ctx)).resolves.toBe(
+      undefined,
+    );
+  });
+
+  it('never throws when the notification-service settings are not set', async () => {
+    _setEmailTransport(new NotifyEmailTransport(new DisabledNotificationClient(), 15_000));
     const org = buildOrganisation({ ownerEmail: 'a@a.org' });
     await expect(notifyOwnerOfAdminAction(networkAdmin, org, 'moved it', ctx)).resolves.toBe(
       undefined,

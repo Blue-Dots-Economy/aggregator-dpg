@@ -72,8 +72,19 @@ export class NotifyTokenRefusedError extends ConfigError {
   }
 }
 
+/**
+ * The notification-service settings are not set, so nothing was sent.
+ * A configuration problem, so retrying does not help.
+ */
+export class NotifyNotConfiguredError extends ConfigError {
+  constructor() {
+    super('notification-service settings are not set', { code: 'NOTIFY_NOT_CONFIGURED' });
+  }
+}
+
 /** Why `send()` reached no verdict from NS. */
-export type NotifySendError = NotifyTokenRefusedError | NotifyTransportError;
+export type NotifySendError =
+  NotifyTokenRefusedError | NotifyNotConfiguredError | NotifyTransportError;
 
 export abstract class NotificationClientBase {
   /**

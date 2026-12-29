@@ -6,6 +6,7 @@ import {
   sendNotification,
   type SendNotificationEvent,
 } from '../send-notification.js';
+import { DisabledNotificationClient } from '../disabled.js';
 import { accepted, fakeServer, json, problem } from './fake-server.js';
 
 const event: SendNotificationEvent = {
@@ -47,6 +48,14 @@ describe('sendNotification', () => {
       kind: 'configuration',
     });
     expect(server.notifyRequests).toHaveLength(0);
+  });
+
+  it('reports a disabled client as a configuration refusal', async () => {
+    expect(await sendNotification(event, { client: new DisabledNotificationClient() })).toEqual({
+      result: 'refused',
+      code: 'not_configured',
+      kind: 'configuration',
+    });
   });
 
   it.each([

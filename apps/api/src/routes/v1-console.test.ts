@@ -26,6 +26,7 @@ import {
   type KnownAsValues,
 } from '@aggregator-dpg/shared-primitives/user-org';
 import { IdpAdminFake, _setIdpAdmin, KC_ATTR } from '../services/idp-admin/index.js';
+import { DisabledNotificationClient } from '@aggregator-dpg/notification-client';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
 import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
@@ -1216,6 +1217,16 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(200);
       expect((res.json() as { sent: number }).sent).toBe(1);
       expect(notify.sent.at(-1)?.variables.inviteUrl).toContain('/register/coordinator?invite=');
+    });
+
+    it('reports invites under not_emailed when notification-service is not configured', async () => {
+      _setEmailTransport(new NotifyEmailTransport(new DisabledNotificationClient(), 15_000));
+      const res = await post('/v1/user/invite', 'a', {
+        org_id: ORG_A,
+        recipients: [{ email: 'new@x.org' }],
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ sent: 0, resent: 0, not_emailed: 1 });
     });
 
     it('reports an invite whose email failed under not_emailed', async () => {

@@ -16,14 +16,20 @@ export const notifyConfigFields = {
    * `ns`: it sends each email as an event to notification-service.
    */
   EMAIL_TRANSPORT: z.enum(['mailer', 'ns']).default('mailer'),
-  /** notification-service base URL. Required when `EMAIL_TRANSPORT=ns`; an empty value counts as unset. */
+  /**
+   * notification-service base URL. Unset, the process sends no email; an empty
+   * value counts as unset.
+   */
   NOTIFICATION_SERVICE_ENDPOINT: z.preprocess(
     (v) => (v === '' ? undefined : v),
     z.url().optional(),
   ),
   /** Keycloak client whose token is sent to notification-service. */
   NOTIFY_CLIENT_ID: z.string().min(1).default('aggregator-notify'),
-  /** Secret of `NOTIFY_CLIENT_ID`. Required when `EMAIL_TRANSPORT=ns`; an empty value counts as unset. */
+  /**
+   * Secret of `NOTIFY_CLIENT_ID`. Unset, the process sends no email; an empty
+   * value counts as unset.
+   */
   NOTIFY_CLIENT_SECRET: z
     .string()
     .optional()

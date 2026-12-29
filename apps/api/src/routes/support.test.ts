@@ -20,7 +20,10 @@ import {
   buildCoordinatorActor,
   _setActorResolver,
 } from '../services/auth/actor/index.js';
-import { NotifyTransportError } from '@aggregator-dpg/notification-client';
+import {
+  DisabledNotificationClient,
+  NotifyTransportError,
+} from '@aggregator-dpg/notification-client';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
 import { err, ok } from '@aggregator-dpg/shared-primitives/result';
 import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
@@ -414,6 +417,13 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
         err(new NotifyTransportError('network down')),
         err(new NotifyTransportError('network down')),
       );
+      const res = await submit();
+      expect(res.statusCode).toBe(502);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('SUPPORT_SEND_FAILED');
+    });
+
+    it('answers 502 SUPPORT_SEND_FAILED when the notification-service settings are not set', async () => {
+      _setEmailTransport(new NotifyEmailTransport(new DisabledNotificationClient(), 15_000));
       const res = await submit();
       expect(res.statusCode).toBe(502);
       expect((res.json() as { error: { code: string } }).error.code).toBe('SUPPORT_SEND_FAILED');

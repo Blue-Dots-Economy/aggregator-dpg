@@ -13,7 +13,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyBaseLogger } from 'fastify';
 import pino from 'pino';
-import { NotifyTransportError, type NotifyResult } from '@aggregator-dpg/notification-client';
+import {
+  DisabledNotificationClient,
+  NotifyTransportError,
+  type NotifyResult,
+} from '@aggregator-dpg/notification-client';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
 import { err, ok } from '@aggregator-dpg/shared-primitives/result';
 import { NotifyEmailTransport } from '../notify/transport.js';
@@ -106,6 +110,17 @@ describe('mintInviteBatch', () => {
   it('reports no invite as not emailed when every email is sent', async () => {
     const s = await run([{ email: 'a@x.org' }, { email: 'b@x.org' }]);
     expect(s).toMatchObject({ sent: 2, not_emailed: 0 });
+  });
+
+  it('still mints invites, counted as not emailed, when the notification-service settings are not set', async () => {
+    const s = await run([{ email: 'a@x.org' }, { email: 'b@x.org' }], {
+      transport: new NotifyEmailTransport(new DisabledNotificationClient(), 15_000),
+    });
+    expect(s).toMatchObject({ sent: 0, resent: 0, not_emailed: 2, invalid: [] });
+    for (const email of ['a@x.org', 'b@x.org']) {
+      const row = await invites.findPendingByOrgAndEmail(ORG_ID, 'coordinator', email);
+      expect(row.ok && row.value).toBeTruthy();
+    }
   });
 
   it('reports own-org coordinators under existing, mails nothing', async () => {
