@@ -1862,6 +1862,7 @@ function toSeekerRow(participant: Record<string, unknown>, locale: string, index
           day: '2-digit',
           month: 'short',
           year: 'numeric',
+          timeZone: 'Asia/Kolkata',
         }).format(new Date(created))
       : '—',
     avatar: avatarInitials(name),

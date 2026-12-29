@@ -512,6 +512,19 @@ describe('<DashboardPageRoot />', () => {
       expect(screen.getByText('Bob Draft')).toBeInTheDocument();
     });
 
+    it('shows the joining day in India time, as the date filter reads it', () => {
+      mockUseDashboard.mockReturnValue({
+        data: dashboardPageFixture({
+          items: [rawItem({ profile_created_at: '2026-11-30T20:00:00.000Z' })],
+        }),
+        isLoading: false,
+        isError: false,
+      });
+      renderPage();
+      expect(screen.getByText('Dec 01, 2026')).toBeInTheDocument();
+      expect(screen.queryByText('Nov 30, 2026')).toBeNull();
+    });
+
     it('renders the empty state (zero rows, dash-fallback stat cards)', () => {
       mockUseDashboard.mockReturnValue({
         data: dashboardPageFixture({
@@ -1431,7 +1444,7 @@ describe('<DashboardPageRoot />', () => {
       const dialog = screen.getByRole('dialog', { name: 'Alice Seeker' });
       await within(dialog).findByText('To take a tick off, use Remove tick next to the detail.');
       expect(within(dialog).getByRole('button', { name: 'Revoke' })).toHaveClass('text-rose-600');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Remove tick' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Remove tick from / }));
       await userEvent.click(within(dialog).getByRole('button', { name: /^Save: remove 1/ }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(within(rowOf('Zed Other')).getByRole('checkbox')).toBeChecked();

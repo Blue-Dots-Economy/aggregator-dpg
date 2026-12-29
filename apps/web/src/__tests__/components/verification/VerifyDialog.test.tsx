@@ -128,7 +128,7 @@ describe('<VerifyDialog />', () => {
     verifyCall.mockResolvedValue(saved());
     const { onSaved } = open({ phone: 'Mobile Number', dob: 'Date of Birth' });
     await screen.findByText('progress:1|3');
-    fireEvent.click(screen.getAllByRole('button', { name: 'action_verify' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^action_verify_field:/ })[0]!);
     expect(screen.getByText('tag_will_verify')).toBeInTheDocument();
     expect(screen.getByText(/result_stays_pending:Date of Birth\|1/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'save_verify:1' }));
@@ -145,8 +145,8 @@ describe('<VerifyDialog />', () => {
     screenCall.mockResolvedValue(pending);
     open();
     await screen.findByText('progress:1|3');
-    fireEvent.click(screen.getAllByRole('button', { name: 'action_verify' })[0]!);
-    fireEvent.click(screen.getByRole('button', { name: 'action_undo_verify' }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^action_verify_field:/ })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: /^action_undo_verify_field:/ }));
     expect(screen.queryByText('tag_will_verify')).toBeNull();
     expect(save()).toBeDisabled();
   });
@@ -185,8 +185,8 @@ describe('<VerifyDialog />', () => {
     expect(await screen.findByText('hint_all_verified')).toBeInTheDocument();
     expect(screen.getByText(/^verified_by:Sahayak Trust\|/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'verify' })).toBeDisabled();
-    expect(screen.getAllByRole('button', { name: 'action_remove' })).toHaveLength(4);
-    expect(screen.queryByRole('button', { name: 'action_verify' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^action_remove_field:/ })).toHaveLength(4);
+    expect(screen.queryByRole('button', { name: /^action_verify_field:/ })).not.toBeInTheDocument();
   });
 
   it('removes an optional tick and keeps the profile Verified', async () => {
@@ -196,7 +196,7 @@ describe('<VerifyDialog />', () => {
     );
     const { onSaved } = open();
     await screen.findByText('hint_all_verified');
-    fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[3]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^action_remove_field:/ })[3]!);
     expect(screen.getByText('tag_will_remove')).toBeInTheDocument();
     expect(screen.getByText('result_stays_verified')).toBeInTheDocument();
     expect(screen.getByText('result_removed_not_checked:1')).toBeInTheDocument();
@@ -210,12 +210,12 @@ describe('<VerifyDialog />', () => {
     verifyCall.mockResolvedValue(saved({ verified_fields: ['dob', 'phone', 'skills'] }));
     const { onSaved } = open();
     await screen.findByText('hint_all_verified');
-    fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^action_remove_field:/ })[0]!);
     expect(screen.getByText('result_back_to_pending')).toBeInTheDocument();
     expect(screen.getByText('result_others_keep')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'action_undo_remove' }));
+    fireEvent.click(screen.getByRole('button', { name: /^action_undo_remove_field:/ }));
     expect(screen.getByText('hint_all_verified')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^action_remove_field:/ })[0]!);
     fireEvent.click(screen.getByRole('button', { name: 'save_remove:1' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith('toast_back_to_pending:Asha'));
   });
@@ -236,11 +236,12 @@ describe('<VerifyDialog />', () => {
     const { onSaved } = open(undefined, 'draft');
     expect(await screen.findByText('hint_draft')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'tick_all' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'action_verify' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^action_verify_field:/ })).not.toBeInTheDocument();
     const blocked = screen.getAllByRole('button', { name: 'not_verifiable_draft' });
-    expect(blocked).toHaveLength(2);
+    expect(blocked).toHaveLength(1);
     blocked.forEach((button) => expect(button).toBeDisabled());
-    fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[1]!);
+    expect(screen.getByRole('button', { name: 'action_remove_field:Dob' })).toBeEnabled();
+    fireEvent.click(screen.getAllByRole('button', { name: /^action_remove_field:/ })[1]!);
     fireEvent.click(screen.getByRole('button', { name: 'save_remove:1' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith('toast_back_to_pending:Asha'));
     expect(verifyCall.mock.calls[0]?.[1]).toMatchObject({ verify: [], revoke: ['phone'] });
@@ -257,11 +258,11 @@ describe('<VerifyDialog />', () => {
     const { onSaved } = open(undefined, 'live', true);
     expect(await screen.findByText('hint_revoke')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'tick_all' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'action_verify' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^action_verify_field:/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'tick_use_verify' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'revoke' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'revoke' })).toHaveClass('text-rose-600');
-    fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[1]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^action_remove_field:/ })[1]!);
     expect(screen.getByRole('button', { name: 'save_remove:1' })).toHaveClass('text-rose-600');
     fireEvent.click(screen.getByRole('button', { name: 'save_remove:1' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith('toast_back_to_pending:Asha'));
@@ -302,7 +303,7 @@ describe('<VerifyDialog />', () => {
     open(undefined, 'draft');
     expect(await screen.findByText('hint_draft_no_ticks')).toBeInTheDocument();
     expect(screen.queryByText('hint_draft')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'action_remove' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^action_remove_field:/ })).not.toBeInTheDocument();
   });
 
   it('names both counts when a save ticks and removes', async () => {
@@ -314,8 +315,8 @@ describe('<VerifyDialog />', () => {
     );
     open();
     await screen.findByText('tag_new');
-    fireEvent.click(screen.getByRole('button', { name: 'action_verify' }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'action_remove' })[2]!);
+    fireEvent.click(screen.getByRole('button', { name: /^action_verify_field:/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^action_remove_field:/ })[2]!);
     expect(screen.getByRole('button', { name: 'save_verify_remove:1|1' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'save_verify_remove:1|1' })).not.toHaveClass(
       'text-rose-600',
@@ -336,9 +337,64 @@ describe('<VerifyDialog />', () => {
     for (const b of screen.getAllByRole('button', { name: 'action_not_added' })) {
       expect(b).toBeDisabled();
     }
-    fireEvent.click(screen.getByRole('button', { name: 'action_verify' }));
+    fireEvent.click(screen.getByRole('button', { name: /^action_verify_field:/ }));
     expect(screen.getByText(/result_waits_for_participant:Email Address/)).toBeInTheDocument();
     expect(screen.queryByText(/result_stays_pending/)).toBeNull();
+  });
+
+  it('names the detail in each button label, and keeps the short hover text', async () => {
+    screenCall.mockResolvedValue(pending);
+    open({ name: 'Full Name', phone: 'Mobile Number' });
+    await screen.findByText('progress:1|3');
+    const remove = screen.getByRole('button', { name: 'action_remove_field:Full Name' });
+    expect(remove).toHaveAttribute('title', 'action_remove');
+    const verify = screen.getByRole('button', { name: 'action_verify_field:Mobile Number' });
+    expect(verify).toHaveAttribute('title', 'action_verify');
+    fireEvent.click(verify);
+    fireEvent.click(remove);
+    expect(
+      screen.getByRole('button', { name: 'action_undo_verify_field:Mobile Number' }),
+    ).toHaveAttribute('title', 'action_undo_verify');
+    expect(
+      screen.getByRole('button', { name: 'action_undo_remove_field:Full Name' }),
+    ).toHaveAttribute('title', 'action_undo_remove');
+  });
+
+  it('offers both a tick and a tick removal on a detail to check again', async () => {
+    screenCall.mockResolvedValue(
+      screenOf({ name: { state: 'check_again', required: true }, phone: verified() }),
+    );
+    verifyCall.mockResolvedValue(saved({ verified_fields: ['phone'] }));
+    open();
+    expect(await screen.findByText('tag_check_again')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'action_verify_field:Name' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'action_remove_field:Name' }));
+    expect(screen.getByText('tag_will_remove')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'save_remove:1' }));
+    await waitFor(() => expect(verifyCall).toHaveBeenCalled());
+    expect(verifyCall.mock.calls[0]?.[1]).toMatchObject({ verify: [], revoke: ['name'] });
+  });
+
+  it('only offers the tick removal on a detail to check again when opened from Revoke', async () => {
+    screenCall.mockResolvedValue(
+      screenOf(
+        { name: { state: 'check_again', required: true }, phone: verified() },
+        { status: 'verified' },
+      ),
+    );
+    open(undefined, 'live', true);
+    expect(await screen.findByText('tag_check_again')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^action_verify_field:/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'action_remove_field:Name' })).toBeEnabled();
+  });
+
+  it('tells a draft whose only tick waits for a check that ticks can be removed', async () => {
+    screenCall.mockResolvedValue(
+      screenOf({ name: { state: 'check_again', required: true }, phone: notChecked() }),
+    );
+    open(undefined, 'draft');
+    expect(await screen.findByText('hint_draft')).toBeInTheDocument();
+    expect(screen.queryByText('hint_draft_no_ticks')).toBeNull();
   });
 
   it('names the details left to tick apart from those the participant has to add', async () => {
@@ -351,7 +407,7 @@ describe('<VerifyDialog />', () => {
     );
     open({ email: 'Email Address' });
     await screen.findByText('progress:0|3');
-    fireEvent.click(screen.getAllByRole('button', { name: 'action_verify' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^action_verify_field:/ })[0]!);
     expect(screen.getByText(/result_stays_pending:Phone\|1/)).toBeInTheDocument();
     expect(screen.getByText('result_participant_adds:Email Address')).toBeInTheDocument();
   });
@@ -363,13 +419,13 @@ describe('<VerifyDialog />', () => {
     verifyCall.mockResolvedValue(saved());
     open();
     await screen.findByText('progress:1|3');
-    fireEvent.click(screen.getAllByRole('button', { name: 'action_verify' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^action_verify_field:/ })[0]!);
     fireEvent.click(screen.getByRole('button', { name: 'save_verify:1' }));
     expect(await screen.findByText('error_unavailable')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'save_verify:1' }));
     await waitFor(() => expect(verifyCall).toHaveBeenCalledTimes(2));
     await screen.findByText('error_unavailable');
-    fireEvent.click(screen.getAllByRole('button', { name: 'action_verify' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^action_verify_field:/ })[0]!);
     fireEvent.click(screen.getByRole('button', { name: 'save_verify:2' }));
     await waitFor(() => expect(verifyCall).toHaveBeenCalledTimes(3));
     const keys = verifyCall.mock.calls.map((c) => c[1].idempotencyKey);
@@ -384,9 +440,12 @@ describe('<VerifyDialog />', () => {
       verifyCall.mockRejectedValue(new HttpError(409, code));
       open();
       await screen.findByText('progress:1|3');
-      fireEvent.click(screen.getAllByRole('button', { name: 'action_verify' })[0]!);
+      fireEvent.click(screen.getAllByRole('button', { name: /^action_verify_field:/ })[0]!);
       fireEvent.click(screen.getByRole('button', { name: 'save_verify:1' }));
       expect(await screen.findByText('error_details_changed')).toBeInTheDocument();
+      expect(
+        screen.getAllByRole('status').some((r) => r.textContent === 'error_details_changed'),
+      ).toBe(true);
       await waitFor(() => expect(screenCall).toHaveBeenCalledTimes(2));
       expect(screen.queryByText('tag_will_verify')).toBeNull();
       expect(screen.getByText('hint_start')).toBeInTheDocument();

@@ -188,7 +188,9 @@ export function VerifyDialog({
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-[22px]">
-          {reloaded && <Notice>{t('error_details_changed')}</Notice>}
+          <output className="block">
+            {reloaded && <Notice>{t('error_details_changed')}</Notice>}
+          </output>
           {screen.isPending && (
             <div className="flex flex-col gap-2">
               {SKELETON_CARDS.map((k) => (
@@ -265,7 +267,9 @@ const REMOVE_ONLY_KEYS = {
 
 /** The footer hint for a popup that only takes ticks off; a draft with no tick says only that it is a draft. */
 function removeOnlyHint(removeOnly: 'draft' | 'revoke', screen: VerificationScreen): string {
-  const anyTick = Object.values(screen.fields).some((f) => f.state === 'verified');
+  const anyTick = Object.values(screen.fields).some(
+    (f) => f.state === 'verified' || f.state === 'check_again',
+  );
   return removeOnly === 'draft' && !anyTick
     ? 'hint_draft_no_ticks'
     : REMOVE_ONLY_KEYS[removeOnly].hint;
@@ -589,7 +593,13 @@ function FieldRow({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
-        <FieldActions state={state.state} edit={edit} removeOnly={removeOnly} onEdit={onEdit} />
+        <FieldActions
+          label={fieldLabel(field, labels)}
+          state={state.state}
+          edit={edit}
+          removeOnly={removeOnly}
+          onEdit={onEdit}
+        />
       </div>
     </li>
   );
@@ -605,11 +615,14 @@ function blockedTickKey(
 }
 
 function FieldActions({
+  label,
   state,
   edit,
   removeOnly,
   onEdit,
 }: Readonly<{
+  /** The detail's title, named in each button's accessible label. */
+  label: string;
   state: VerificationScreen['fields'][string]['state'];
   edit: VerifyEdit | undefined;
   removeOnly: RemoveOnly;
@@ -623,7 +636,7 @@ function FieldActions({
       <button
         type="button"
         onClick={() => onEdit(null)}
-        aria-label={t('action_undo_remove')}
+        aria-label={t('action_undo_remove_field', { field: label })}
         title={t('action_undo_remove')}
         className={`${ACTION_BASE} border-rose-500 bg-rose-500 text-white`}
       >
@@ -636,7 +649,7 @@ function FieldActions({
       <button
         type="button"
         onClick={() => onEdit(null)}
-        aria-label={t('action_undo_verify')}
+        aria-label={t('action_undo_verify_field', { field: label })}
         title={t('action_undo_verify')}
         className={`${ACTION_BASE} border-emerald-500 bg-emerald-500 text-white`}
       >
@@ -644,19 +657,18 @@ function FieldActions({
       </button>
     );
   }
-  if (state === 'verified') {
-    return (
-      <button
-        type="button"
-        onClick={() => onEdit('revoke')}
-        aria-label={t('action_remove')}
-        title={t('action_remove')}
-        className={`${ACTION_BASE} border-rose-200 bg-white text-rose-600 hover:bg-rose-50`}
-      >
-        {cross}
-      </button>
-    );
-  }
+  const remove = (
+    <button
+      type="button"
+      onClick={() => onEdit('revoke')}
+      aria-label={t('action_remove_field', { field: label })}
+      title={t('action_remove')}
+      className={`${ACTION_BASE} border-rose-200 bg-white text-rose-600 hover:bg-rose-50`}
+    >
+      {cross}
+    </button>
+  );
+  if (state === 'verified' || (state === 'check_again' && removeOnly)) return remove;
   const blockedKey = blockedTickKey(state, removeOnly);
   if (blockedKey) {
     const reason = t(blockedKey);
@@ -672,15 +684,22 @@ function FieldActions({
       </button>
     );
   }
-  return (
+  const verify = (
     <button
       type="button"
       onClick={() => onEdit('verify')}
-      aria-label={t('action_verify')}
+      aria-label={t('action_verify_field', { field: label })}
       title={t('action_verify')}
       className={`${ACTION_BASE} border-(--bd-border) bg-white text-emerald-600 hover:border-emerald-400 hover:bg-emerald-50`}
     >
       {tick}
     </button>
+  );
+  if (state !== 'check_again') return verify;
+  return (
+    <>
+      {verify}
+      {remove}
+    </>
   );
 }
