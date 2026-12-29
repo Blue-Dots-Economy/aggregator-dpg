@@ -12,3 +12,10 @@ FROM pgvector/pgvector:pg17
 RUN apt-get update \
   && apt-get install -y --no-install-recommends postgresql-17-postgis-3 postgresql-17-partman \
   && rm -rf /var/lib/apt/lists/*
+
+# The entrypoint supports running as postgres: the data volume is created from
+# the image's postgres-owned data directory, and init scripts only need read access.
+USER postgres
+
+HEALTHCHECK --interval=10s --timeout=5s --retries=5 \
+  CMD pg_isready -h 127.0.0.1 -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}"
