@@ -39,10 +39,26 @@ export interface ProfileItemType {
   sections: readonly AttributeSection[];
 }
 
-/** One profile type with its item schemas, the default first. */
+/**
+ * A profile type's verification or credential settings from the instance
+ * config file: the attributes that take part and which of those are required.
+ */
+export interface AttributeConfig {
+  /** False when the config file has no such block for the profile type. */
+  configured: boolean;
+  enabled: boolean;
+  level: string | null;
+  bulkUploadConfirmation: string | null;
+  required: readonly string[];
+  optional: readonly string[];
+}
+
+/** One profile type with its item schemas, the default first, and its settings. */
 export interface ProfileType {
   domain: string;
   label: string;
+  verification: AttributeConfig;
+  vc: AttributeConfig;
   itemTypes: readonly ProfileItemType[];
 }
 
@@ -155,4 +171,49 @@ export function pick<T>(
   wanted: string | undefined,
 ): T | undefined {
   return entries.find((entry) => keyOf(entry) === wanted) ?? entries[0];
+}
+
+/** An attribute's part in a verification or credential config. */
+export type ConfigRole = 'required' | 'optional' | 'none';
+
+/**
+ * Says what part an attribute has in a config.
+ *
+ * @param config - The profile type's settings.
+ * @param key - The attribute key.
+ * @returns `required`, `optional` (in the config, not required) or `none`.
+ */
+export function configRole(config: AttributeConfig, key: string): ConfigRole {
+  if (config.required.includes(key)) return 'required';
+  return config.optional.includes(key) ? 'optional' : 'none';
+}
+
+/** How a config's attributes match an item type's schema. */
+export interface ConfigCoverage {
+  /** Attributes of the schema. */
+  total: number;
+  /** Schema attributes the config names. */
+  included: number;
+  /** Schema attributes the config requires. */
+  required: number;
+  /** Keys the config names that the schema does not have. */
+  unknown: string[];
+}
+
+/**
+ * Matches a config against an item type's attributes.
+ *
+ * @param config - The profile type's settings.
+ * @param itemType - The item type whose attributes are shown.
+ * @returns The counts, and the config keys missing from the schema.
+ */
+export function configCoverage(config: AttributeConfig, itemType: ProfileItemType): ConfigCoverage {
+  const keys = itemType.sections.flatMap((section) => section.attributes.map((a) => a.key));
+  const named = [...config.required, ...config.optional];
+  return {
+    total: keys.length,
+    included: keys.filter((key) => named.includes(key)).length,
+    required: keys.filter((key) => config.required.includes(key)).length,
+    unknown: named.filter((key) => !keys.includes(key)),
+  };
 }

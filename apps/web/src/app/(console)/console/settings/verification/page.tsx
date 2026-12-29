@@ -1,6 +1,6 @@
 /**
- * Verification settings: three tabs, each a "Coming soon" placeholder. The
- * Attestation and VC tabs also list the attributes of the chosen profile type.
+ * Verification settings: Credential Providers (a "Coming Soon" placeholder),
+ * and the Verification and VC config of each profile type, read-only.
  *
  * `?tab=` picks the tab and `?type=` the profile type; an unknown value opens the first.
  */
@@ -9,8 +9,8 @@ import { getTranslations } from 'next-intl/server';
 import { Topbar } from '@/components/shell/Topbar';
 import {
   VERIFICATION_TABS,
-  VerificationComingSoon,
-} from '@/components/console/settings/VerificationComingSoon';
+  VerificationSettings,
+} from '@/components/console/settings/VerificationSettings';
 import { readProfileTypes } from '@/lib/profile-type-attributes.server';
 
 export default async function ConsoleVerificationSettingsPage({
@@ -28,7 +28,7 @@ export default async function ConsoleVerificationSettingsPage({
         title={t('settings.pages.verification.title')}
         subtitle={t('settings.pages.verification.subtitle')}
       />
-      <VerificationComingSoon
+      <VerificationSettings
         tab={tab}
         profileTypes={profileTypes}
         type={params.type}

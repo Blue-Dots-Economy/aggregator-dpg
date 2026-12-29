@@ -1,0 +1,303 @@
+/**
+ * The Verification settings: a tab per area.
+ *
+ * Verification Config and VC Config show, for the chosen profile type, the
+ * settings from the instance config file: whether the feature is on, and which
+ * attributes of the profile type it uses and requires. Read-only.
+ * Credential Providers is a "Coming Soon" placeholder.
+ */
+
+import type { ReactNode } from 'react';
+import { getTranslations } from 'next-intl/server';
+import { ConsoleSection, DetailList } from '../ConsoleUi';
+import { ProfileTypeAttributeView } from './ProfileTypeAttributeView';
+import type { AttributeColumn, ExtraAttributeColumn } from './ProfileTypeAttributes';
+import { SettingsTabs } from './SettingsTabs';
+import {
+  PROFILE_TYPE_PARAM,
+  configCoverage,
+  configRole,
+  pick,
+  type AttributeConfig,
+  type ProfileType,
+} from '@/lib/profile-type-attributes';
+import { I, type IconName } from '@/icons';
+
+type Translate = Awaited<ReturnType<typeof getTranslations>>;
+
+/** Path of the Verification settings page. */
+const VERIFICATION_PATH = '/console/settings/verification';
+
+/** The tabs, in display order; the value is the `?tab=` query value. */
+export const VERIFICATION_TABS = ['providers', 'verification', 'vc'] as const;
+export type VerificationTab = (typeof VERIFICATION_TABS)[number];
+
+/** The tabs that show a config per profile type. */
+type ConfigTab = Exclude<VerificationTab, 'providers'>;
+
+/** The icon on each tab. */
+const TAB_ICON: Readonly<Record<VerificationTab, IconName>> = {
+  providers: 'briefcase',
+  verification: 'check',
+  vc: 'shield',
+};
+
+/** The schema columns the config tabs show beside their own two. */
+const CONFIG_COLUMNS: readonly AttributeColumn[] = ['attribute', 'key', 'type', 'private'];
+
+/** Width in rem of the "in config" and "required" columns. */
+const CONFIG_COLUMN_REM = 13;
+
+const DASH = '—';
+
+/** A small tag. */
+function Tag({
+  tone,
+  children,
+}: Readonly<{ tone: 'green' | 'blue' | 'grey' | 'amber'; children: ReactNode }>) {
+  const tones = {
+    green: 'bg-emerald-50 text-emerald-800',
+    blue: 'bg-(--bd-primary-50) text-(--bd-primary-600)',
+    grey: 'bg-ink-50 text-ink-700',
+    amber: 'bg-amber-50 text-amber-800',
+  } as const;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11.5px] font-bold ${tones[tone]}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** The status tag of a config: on, off, or not in the config file. */
+function Status({ config, t }: Readonly<{ config: AttributeConfig; t: Translate }>) {
+  if (!config.configured) return <Tag tone="grey">{t('settings.verification.status.none')}</Tag>;
+  return config.enabled ? (
+    <Tag tone="green">
+      <I.check size={11} />
+      {t('settings.verification.status.on')}
+    </Tag>
+  ) : (
+    <Tag tone="amber">{t('settings.verification.status.off')}</Tag>
+  );
+}
+
+/** The two columns a config tab adds to the attribute table. */
+function configColumns(
+  tab: ConfigTab,
+  config: AttributeConfig,
+  t: Translate,
+): ExtraAttributeColumn[] {
+  return [
+    {
+      key: 'included',
+      header: t(`settings.verification.columns.${tab}.included`),
+      widthRem: CONFIG_COLUMN_REM,
+      cell: (attribute) =>
+        configRole(config, attribute.key) === 'none' ? (
+          DASH
+        ) : (
+          <Tag tone="green">
+            <I.check size={11} />
+            {t('settings.verification.included')}
+          </Tag>
+        ),
+    },
+    {
+      key: 'required',
+      header: t(`settings.verification.columns.${tab}.required`),
+      widthRem: CONFIG_COLUMN_REM,
+      cell: (attribute) => {
+        const role = configRole(config, attribute.key);
+        if (role === 'required')
+          return <Tag tone="blue">{t('settings.verification.required')}</Tag>;
+        return role === 'optional' ? (
+          <Tag tone="grey">{t('settings.verification.optional')}</Tag>
+        ) : (
+          DASH
+        );
+      },
+    },
+  ];
+}
+
+/** The config of one profile type: a summary card, then the attribute table. */
+async function ProfileTypeConfig({
+  tab,
+  profileType,
+  item,
+}: Readonly<{ tab: ConfigTab; profileType: ProfileType; item: string | undefined }>) {
+  const t = await getTranslations('console');
+  const config = profileType[tab];
+  const itemType = pick(profileType.itemTypes, (i) => i.itemType, item);
+  const coverage = itemType ? configCoverage(config, itemType) : undefined;
+  const Icon = I[TAB_ICON[tab]];
+  const text = (value: string | null) => value ?? DASH;
+  return (
+    <>
+      <ConsoleSection
+        title={
+          <span className="inline-flex items-center gap-2">
+            <span className="text-(--bd-primary-600)">
+              <Icon size={16} />
+            </span>
+            {t('settings.verification.for_profile_type', {
+              tab: t(`settings.verification.tabs.${tab}.title`),
+              profileType: profileType.label,
+            })}
+          </span>
+        }
+        action={<Status config={config} t={t} />}
+      >
+        <div className="flex flex-col gap-4">
+          <DetailList
+            items={[
+              { label: t('settings.verification.fields.level'), value: text(config.level) },
+              {
+                label: t('settings.verification.fields.bulk_upload_confirmation'),
+                value: text(config.bulkUploadConfirmation),
+              },
+              {
+                label: t('settings.verification.fields.attributes'),
+                value: coverage
+                  ? t('settings.verification.of_total', {
+                      count: coverage.included,
+                      total: coverage.total,
+                    })
+                  : DASH,
+              },
+              {
+                label: t('settings.verification.fields.required'),
+                value: coverage
+                  ? t('settings.verification.of_included', {
+                      count: coverage.required,
+                      total: coverage.included,
+                    })
+                  : DASH,
+              },
+            ]}
+          />
+          {coverage && coverage.unknown.length > 0 ? (
+            <p
+              role="status"
+              className="rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900"
+            >
+              {t('settings.verification.unknown_attributes', {
+                keys: coverage.unknown.join(', '),
+              })}
+            </p>
+          ) : null}
+          <p className="text-[13px] text-ink-500">
+            {t(
+              config.configured
+                ? coverage && coverage.included === 0
+                  ? 'settings.verification.note_no_attributes'
+                  : 'settings.verification.note_source'
+                : 'settings.verification.note_not_configured',
+            )}
+          </p>
+        </div>
+      </ConsoleSection>
+      <ProfileTypeAttributeView
+        profileType={profileType}
+        item={item}
+        path={VERIFICATION_PATH}
+        keep={{ tab, type: profileType.domain }}
+        columns={CONFIG_COLUMNS}
+        extraColumns={configColumns(tab, config, t)}
+      />
+    </>
+  );
+}
+
+/** The "Coming Soon" card of a tab that has no content yet. */
+function ComingSoon({ tab, t }: Readonly<{ tab: VerificationTab; t: Translate }>) {
+  const Icon = I[TAB_ICON[tab]];
+  return (
+    <ConsoleSection>
+      <div className="flex flex-col items-start gap-2 py-6">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[12px] font-bold text-amber-800">
+          <I.calendar size={12} />
+          {t('settings.coming_soon')}
+        </span>
+        <h2 className="inline-flex items-center gap-2 font-display text-[17px] font-bold text-ink-900">
+          <span className="text-(--bd-primary-600)">
+            <Icon size={17} />
+          </span>
+          {t(`settings.verification.tabs.${tab}.title`)}
+        </h2>
+        <p className="text-[13.5px] text-ink-500">{t(`settings.verification.tabs.${tab}.body`)}</p>
+      </div>
+    </ConsoleSection>
+  );
+}
+
+/**
+ * Renders the tab bar and the chosen tab.
+ *
+ * @param props.tab - The open tab.
+ * @param props.profileTypes - The instance's profile types; null when the read failed.
+ * @param props.type - The `?type=` value; an unknown value opens the first profile type.
+ * @param props.item - The `?item=` value.
+ */
+export async function VerificationSettings({
+  tab,
+  profileTypes,
+  type,
+  item,
+}: Readonly<{
+  tab: VerificationTab;
+  profileTypes: readonly ProfileType[] | null;
+  type: string | undefined;
+  item: string | undefined;
+}>) {
+  const t = await getTranslations('console');
+  const profileType = pick(profileTypes ?? [], (p) => p.domain, type);
+  return (
+    <div className="flex flex-col gap-4">
+      <SettingsTabs
+        label={t('settings.verification.tab_label')}
+        path={VERIFICATION_PATH}
+        active={tab}
+        tabs={VERIFICATION_TABS.map((v) => ({
+          key: v,
+          title: t(`settings.verification.tabs.${v}.title`),
+          icon: TAB_ICON[v],
+        }))}
+      />
+      {tab === 'providers' ? (
+        <ComingSoon tab={tab} t={t} />
+      ) : (
+        <>
+          {profileTypes && profileTypes.length > 1 && profileType ? (
+            <SettingsTabs
+              label={t('settings.attributes.profile_type_label')}
+              path={VERIFICATION_PATH}
+              param={PROFILE_TYPE_PARAM}
+              keep={{ tab }}
+              active={profileType.domain}
+              tabs={profileTypes.map((p) => ({ key: p.domain, title: p.label, icon: 'users' }))}
+            />
+          ) : null}
+          <p className="flex flex-wrap items-center gap-3 text-[13.5px] text-ink-700">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-ink-50 px-2.5 py-1 text-[12px] font-bold text-ink-700">
+              <I.lock size={12} />
+              {t('settings.read_only')}
+            </span>
+            {t(`settings.verification.tabs.${tab}.body`)}
+          </p>
+          {profileType ? (
+            <ProfileTypeConfig tab={tab} profileType={profileType} item={item} />
+          ) : (
+            <ConsoleSection>
+              <p className="py-4 text-[13.5px] text-ink-700">
+                {t('settings.attributes.unavailable')}
+              </p>
+            </ConsoleSection>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

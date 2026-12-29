@@ -8,7 +8,7 @@
 import { z } from 'zod';
 import { consoleReadOptional } from './console-api.server';
 import { requireNetworkAdminPage } from './instance-settings.server';
-import type { ProfileType } from './profile-type-attributes';
+import type { AttributeConfig, ProfileType } from './profile-type-attributes';
 
 /**
  * A list that keeps its valid entries. One malformed entry is dropped and the
@@ -42,6 +42,31 @@ const AttributeSchema = z.object({
   rules: listOf(z.object({ rule: z.string(), value: z.string() })),
 });
 
+/** A verification or credential block; a missing or malformed one reads as not configured. */
+const ConfigSchema = z
+  .object({
+    configured: flag,
+    enabled: flag,
+    level: text,
+    bulk_upload_confirmation: text,
+    required: listOf(z.string()),
+    optional: listOf(z.string()),
+  })
+  .optional()
+  .catch(undefined);
+
+/** Maps a config block to the shape the pages use. */
+function configOf(block: z.infer<typeof ConfigSchema>): AttributeConfig {
+  return {
+    configured: block?.configured ?? false,
+    enabled: block?.enabled ?? false,
+    level: block?.level ?? null,
+    bulkUploadConfirmation: block?.bulk_upload_confirmation ?? null,
+    required: block?.required ?? [],
+    optional: block?.optional ?? [],
+  };
+}
+
 const ItemTypeSchema = z.object({
   item_type: z.string().min(1),
   title: text,
@@ -55,6 +80,8 @@ const ProfileTypesSchema = z.object({
     z.object({
       domain: z.string().min(1),
       plural_label: text,
+      verification: ConfigSchema,
+      vc: ConfigSchema,
       item_types: listOf(ItemTypeSchema),
     }),
   ),
@@ -73,6 +100,8 @@ export async function readProfileTypes(): Promise<ProfileType[] | null> {
   return body.profile_types.map((p) => ({
     domain: p.domain,
     label: p.plural_label ?? p.domain,
+    verification: configOf(p.verification),
+    vc: configOf(p.vc),
     itemTypes: p.item_types.map((i) => ({
       itemType: i.item_type,
       title: i.title ?? null,

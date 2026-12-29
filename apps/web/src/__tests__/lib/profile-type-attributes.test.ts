@@ -16,7 +16,13 @@ vi.mock('@/lib/console-api.server', () => ({
   }),
 }));
 
-import { attributeCounts, pick, rulePhrases } from '@/lib/profile-type-attributes';
+import {
+  attributeCounts,
+  configCoverage,
+  configRole,
+  pick,
+  rulePhrases,
+} from '@/lib/profile-type-attributes';
 import { readProfileTypes } from '@/lib/profile-type-attributes.server';
 
 describe('rulePhrases', () => {
@@ -101,6 +107,62 @@ describe('readProfileTypes', () => {
       required: false,
       allowedValues: ['Male', 'Female'],
       rules: [],
+    });
+  });
+
+  it('reads the verification and VC config and matches them to the attributes', async () => {
+    body.value = {
+      profile_types: [
+        {
+          domain: 'seeker',
+          verification: {
+            configured: true,
+            enabled: true,
+            level: 'verification',
+            bulk_upload_confirmation: 'mandatory',
+            required: ['name'],
+            optional: ['age', 'ghost'],
+          },
+          item_types: [
+            {
+              item_type: 'profile_1.0',
+              sections: [{ attributes: [{ key: 'name' }, { key: 'age' }, { key: 'gender' }] }],
+            },
+          ],
+        },
+      ],
+    };
+    const type = (await readProfileTypes())?.[0];
+    const itemType = type?.itemTypes[0];
+    if (!type || !itemType) throw new Error('no profile type');
+    expect(type.verification).toMatchObject({
+      configured: true,
+      enabled: true,
+      level: 'verification',
+    });
+    expect(configRole(type.verification, 'name')).toBe('required');
+    expect(configRole(type.verification, 'age')).toBe('optional');
+    expect(configRole(type.verification, 'gender')).toBe('none');
+    expect(configCoverage(type.verification, itemType)).toEqual({
+      total: 3,
+      included: 2,
+      required: 1,
+      unknown: ['ghost'],
+    });
+    // A block the API did not send reads as not configured.
+    expect(type.vc).toEqual({
+      configured: false,
+      enabled: false,
+      level: null,
+      bulkUploadConfirmation: null,
+      required: [],
+      optional: [],
+    });
+    expect(configCoverage(type.vc, itemType)).toEqual({
+      total: 3,
+      included: 0,
+      required: 0,
+      unknown: [],
     });
   });
 

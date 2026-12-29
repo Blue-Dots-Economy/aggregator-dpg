@@ -1443,7 +1443,7 @@
         },
         "verification": {
           "title": "Verification",
-          "subtitle": "Credential providers and the attestation and credential set-up for each profile type."
+          "subtitle": "Credential providers, and the verification and credential set-up of each profile type."
         }
       },
       "cards": {
@@ -1538,15 +1538,45 @@
             "title": "Credential Providers",
             "body": "The credential providers this instance works with will be set up here."
           },
-          "attestation": {
-            "title": "Attestation Config",
-            "body": "The attestation structure for this profile type will be defined here."
+          "verification": {
+            "title": "Verification Config",
+            "body": "The attributes of each profile type that verification uses, and which of them must be verified."
           },
           "vc": {
             "title": "VC Config",
-            "body": "The credential structure for this profile type will be defined here."
+            "body": "The attributes of each profile type that go into a credential, and which of them are required."
           }
-        }
+        },
+        "status": {
+          "on": "Enabled",
+          "off": "Off",
+          "none": "Not Configured"
+        },
+        "fields": {
+          "level": "Level",
+          "bulk_upload_confirmation": "Bulk Upload Confirmation",
+          "attributes": "Attributes in Config",
+          "required": "Required"
+        },
+        "of_total": "{count} of {total}",
+        "of_included": "{count} of {total}",
+        "columns": {
+          "verification": {
+            "included": "In Verification Config",
+            "required": "Required for Verification"
+          },
+          "vc": {
+            "included": "In VC Config",
+            "required": "Required for VC"
+          }
+        },
+        "included": "Included",
+        "required": "Required",
+        "optional": "Optional",
+        "unknown_attributes": "The config names attributes this profile type does not have: {keys}",
+        "note_source": "These values come from the instance config file and are set at deployment.",
+        "note_no_attributes": "The instance config file lists no attributes for this profile type yet.",
+        "note_not_configured": "The instance config file has no such settings for this profile type."
       },
       "configuration_tab_label": "Configuration settings",
       "unavailable": "These settings are not available right now. Please try again later.",
