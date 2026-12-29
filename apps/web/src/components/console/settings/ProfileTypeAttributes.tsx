@@ -37,9 +37,28 @@ export type AttributeColumn = (typeof ATTRIBUTE_COLUMNS)[number];
 export interface ExtraAttributeColumn {
   key: string;
   header: string;
+  /** Width in rem. Defaults to a width that fits a tag or a checkbox. */
+  widthRem?: number;
   /** The cell of one attribute. A cell that takes input is a client component. */
   cell: (attribute: ProfileAttribute) => ReactNode;
 }
+
+/**
+ * Width of each base column in rem. Every section's table uses the same
+ * widths, so the columns line up down the page.
+ */
+const COLUMN_REM: Readonly<Record<AttributeColumn, number>> = {
+  attribute: 14,
+  key: 12,
+  type: 7,
+  required: 6.5,
+  private: 6,
+  rules: 9,
+  values: 14,
+};
+
+/** Width in rem of a column a page adds, unless it sets its own. */
+const EXTRA_COLUMN_REM = 9;
 
 const DASH = '—';
 const CELL = 'px-4 py-3 align-top text-[13.5px] text-ink-900';
@@ -78,7 +97,7 @@ function AllowedValues({ values, t }: Readonly<{ values: readonly string[]; t: T
   const shown = values.slice(0, ALLOWED_VALUES_SHOWN);
   const rest = values.slice(ALLOWED_VALUES_SHOWN);
   return (
-    <div className="max-w-[26rem]">
+    <div>
       <span>{shown.join(', ')}</span>
       {rest.length > 0 ? (
         <details className="mt-1">
@@ -123,7 +142,7 @@ function BaseCell({
   switch (column) {
     case 'attribute':
       return (
-        <div className="min-w-[11rem]">
+        <div>
           <div className="flex flex-wrap items-center gap-2 font-semibold">
             {attribute.label}
             {attribute.conditional ? (
@@ -136,9 +155,9 @@ function BaseCell({
         </div>
       );
     case 'key':
-      return <code className="text-[12.5px] text-ink-700">{attribute.key}</code>;
+      return <code className="break-all text-[12.5px] text-ink-700">{attribute.key}</code>;
     case 'type':
-      return <span className="whitespace-nowrap">{typeText(attribute, t)}</span>;
+      return <span>{typeText(attribute, t)}</span>;
     case 'required':
       return attribute.required ? (
         <Tag tone="blue">
@@ -182,6 +201,11 @@ export async function ProfileTypeAttributes({
 }>) {
   const t = await getTranslations('console');
   const counts = attributeCounts(itemType);
+  const widths = [
+    ...columns.map((column) => COLUMN_REM[column]),
+    ...extraColumns.map((column) => column.widthRem ?? EXTRA_COLUMN_REM),
+  ];
+  const totalRem = widths.reduce((sum, width) => sum + width, 0);
   if (counts.total === 0) return <EmptyState>{t('settings.attributes.none')}</EmptyState>;
   return (
     <div className="flex flex-col gap-4">
@@ -207,7 +231,16 @@ export async function ProfileTypeAttributes({
           }
         >
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse">
+            <table
+              className="w-full table-fixed border-collapse"
+              style={{ minWidth: `${totalRem}rem` }}
+            >
+              <colgroup>
+                {widths.map((width, position) => (
+                  // Columns never reorder, so the position is a stable key.
+                  <col key={position} style={{ width: `${(width / totalRem) * 100}%` }} />
+                ))}
+              </colgroup>
               <thead>
                 <tr className="border-b border-(--bd-border-soft) bg-(--bd-bg)">
                   {columns.map((column) => (
