@@ -5,9 +5,50 @@
 
 import { getTranslations } from 'next-intl/server';
 import { ConsoleSection, DetailList } from '../ConsoleUi';
+import { I, type IconName } from '@/icons';
 import type { SettingValue, SettingsCard } from '@/lib/instance-settings-cards';
 
 type Translate = Awaited<ReturnType<typeof getTranslations<'console'>>>;
+
+/** The icon beside each card's title, by card key. */
+const CARD_ICON: Readonly<Record<string, IconName>> = {
+  identity: 'globe',
+  brand: 'spark',
+  environment: 'external',
+  languages: 'message',
+  profile_type: 'users',
+  dashboard_buckets: 'trending',
+  bulk_upload: 'upload',
+  registration_mode: 'link',
+  public_registration: 'qr',
+  invites: 'send',
+  phone_numbers: 'phone',
+  hierarchy: 'briefcase',
+  roles: 'user',
+  access_control: 'shield',
+  network_admins: 'lock',
+  support: 'mail',
+  campaign: 'bell',
+  signals: 'link',
+  storage: 'download',
+};
+
+/** Words kept in lower case inside a title. */
+const SMALL_WORDS: ReadonlySet<string> = new Set(['a', 'and', 'for', 'of', 'or', 'the', 'to']);
+
+/**
+ * Writes a configuration key as a title: `voice_or_form` becomes "Voice or Form".
+ * A name that already has a capital letter is a label and is kept as it is.
+ */
+function titleOf(name: string): string {
+  if (/[A-Z]/.test(name)) return name;
+  return name
+    .split(/[_\s-]+/)
+    .map((word, i) =>
+      i > 0 && SMALL_WORDS.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1),
+    )
+    .join(' ');
+}
 
 /** Text for one value: yes / no, a joined list, or a dash when not set. */
 function valueText(value: SettingValue, t: Translate): string {
@@ -28,28 +69,35 @@ export async function SettingsCards({ cards }: Readonly<{ cards: readonly Settin
   return (
     <div className="flex flex-col gap-4">
       <p className="flex flex-wrap items-center gap-2 text-[13px] text-ink-500">
-        <span className="rounded-full bg-ink-50 px-2.5 py-1 text-[12px] font-bold text-ink-700">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-ink-50 px-2.5 py-1 text-[12px] font-bold text-ink-700">
+          <I.lock size={12} />
           {t('settings.read_only')}
         </span>
         {t('settings.read_only_note')}
       </p>
-      {cards.map((c) => (
-        <ConsoleSection
-          key={`${c.card}:${c.name ?? ''}`}
-          title={
-            c.name
-              ? t(`settings.cards.${c.card}`, { name: c.name })
-              : t(`settings.cards.${c.card}`, { name: '' })
-          }
-        >
-          <DetailList
-            items={c.rows.map((r) => ({
-              label: t(`settings.fields.${r.field}`),
-              value: valueText(r.value, t),
-            }))}
-          />
-        </ConsoleSection>
-      ))}
+      {cards.map((c) => {
+        const Icon = I[CARD_ICON[c.card] ?? 'globe'];
+        return (
+          <ConsoleSection
+            key={`${c.card}:${c.name ?? ''}`}
+            title={
+              <span className="inline-flex items-center gap-2">
+                <span className="text-(--bd-primary-600)">
+                  <Icon size={16} />
+                </span>
+                {t(`settings.cards.${c.card}`, { name: titleOf(c.name ?? '') })}
+              </span>
+            }
+          >
+            <DetailList
+              items={c.rows.map((r) => ({
+                label: t(`settings.fields.${r.field}`),
+                value: valueText(r.value, t),
+              }))}
+            />
+          </ConsoleSection>
+        );
+      })}
     </div>
   );
 }
