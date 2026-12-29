@@ -920,7 +920,7 @@ services:
   # covers an existing volume), and writes the catalogue NS seeds its templates
   # from: local-setup/ns-catalogue/ns-catalogue.aggregator.json when present,
   # otherwise the bluedots-schemas file at NS_CATALOGUE_REF. Without either it
-  # warns and exits 0, and NS boots without the aggregator templates. The HMAC
+  # warns and exits 0, and NS boots with an empty catalogue. The HMAC
   # key file is empty: every local caller uses a Keycloak token. The postgres
   # image ships psql and wget, so only the catalogue download needs the network.
   notification-init:
@@ -952,9 +952,9 @@ services:
         elif wget -q -T 15 -O /config/ns-catalogue.aggregator.json "$$CATALOGUE_URL"; then
           echo "notification-init: downloaded $$CATALOGUE_URL"
         else
-          rm -f /config/ns-catalogue.aggregator.json
+          echo '{"version":"local-empty","templates":[],"policies":[]}' > /config/ns-catalogue.aggregator.json
           echo "notification-init: WARNING: could not download $$CATALOGUE_URL" >&2
-          echo "notification-service starts without the aggregator templates, so EMAIL_TRANSPORT=ns cannot send. See LOCAL_SETUP.md §11, Templates." >&2
+          echo "notification-service starts with an empty catalogue, so EMAIL_TRANSPORT=ns cannot send. See LOCAL_SETUP.md §11, Templates." >&2
         fi
     restart: "no"
 
