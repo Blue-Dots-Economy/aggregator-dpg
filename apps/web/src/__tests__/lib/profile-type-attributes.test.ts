@@ -20,6 +20,7 @@ import {
   attributeCounts,
   configCoverage,
   configRole,
+  onlyAttributes,
   pick,
   rulePhrases,
 } from '@/lib/profile-type-attributes';
@@ -149,6 +150,9 @@ describe('readProfileTypes', () => {
       required: 1,
       unknown: ['ghost'],
     });
+    const shown = onlyAttributes(itemType, (x) => configRole(type.verification, x.key) !== 'none');
+    expect(shown.sections.flatMap((x) => x.attributes.map((y) => y.key))).toEqual(['name', 'age']);
+    expect(onlyAttributes(itemType, () => false).sections).toEqual([]);
     // A block the API did not send reads as not configured.
     expect(type.vc).toEqual({
       configured: false,

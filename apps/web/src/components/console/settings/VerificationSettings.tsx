@@ -83,7 +83,7 @@ function Status({ config, t }: Readonly<{ config: AttributeConfig; t: Translate 
   );
 }
 
-/** The two columns a config tab adds to the attribute table. */
+/** The column a config tab adds: whether the attribute is required or optional in the config. */
 function configColumns(
   tab: ConfigTab,
   config: AttributeConfig,
@@ -91,38 +91,50 @@ function configColumns(
 ): ExtraAttributeColumn[] {
   return [
     {
-      key: 'included',
-      header: t(`settings.verification.columns.${tab}.included`),
-      widthRem: CONFIG_COLUMN_REM,
-      cell: (attribute) =>
-        configRole(config, attribute.key) === 'none' ? (
-          DASH
-        ) : (
-          <Tag tone="green">
-            <I.check size={11} />
-            {t('settings.verification.included')}
-          </Tag>
-        ),
-    },
-    {
       key: 'required',
       header: t(`settings.verification.columns.${tab}.required`),
       widthRem: CONFIG_COLUMN_REM,
-      cell: (attribute) => {
-        const role = configRole(config, attribute.key);
-        if (role === 'required')
-          return <Tag tone="blue">{t('settings.verification.required')}</Tag>;
-        return role === 'optional' ? (
-          <Tag tone="grey">{t('settings.verification.optional')}</Tag>
+      cell: (attribute) =>
+        configRole(config, attribute.key) === 'required' ? (
+          <Tag tone="blue">
+            <I.check size={11} />
+            {t('settings.verification.required')}
+          </Tag>
         ) : (
-          DASH
-        );
-      },
+          <Tag tone="grey">{t('settings.verification.optional')}</Tag>
+        ),
     },
   ];
 }
 
-/** The config of one profile type: a summary card, then the attribute table. */
+/** The card shown when the config file holds no attributes for the profile type. */
+function NoConfig({
+  tab,
+  profileType,
+  t,
+}: Readonly<{ tab: ConfigTab; profileType: ProfileType; t: Translate }>) {
+  const Icon = I[TAB_ICON[tab]];
+  return (
+    <ConsoleSection>
+      <div className="flex flex-col items-center gap-2 py-10 text-center">
+        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-ink-50 text-ink-500">
+          <Icon size={20} />
+        </span>
+        <h2 className="font-display text-[17px] font-bold text-ink-900">
+          {t(`settings.verification.no_config.${tab}`, { profileType: profileType.label })}
+        </h2>
+        <p className="max-w-[34rem] text-[13.5px] text-ink-500">
+          {t('settings.verification.no_config.body')}
+        </p>
+      </div>
+    </ConsoleSection>
+  );
+}
+
+/**
+ * The config of one profile type: a summary card, then the attributes in the
+ * config. A profile type with no attributes in the config shows "No config".
+ */
 async function ProfileTypeConfig({
   tab,
   profileType,
@@ -134,6 +146,9 @@ async function ProfileTypeConfig({
   const coverage = itemType ? configCoverage(config, itemType) : undefined;
   const Icon = I[TAB_ICON[tab]];
   const text = (value: string | null) => value ?? DASH;
+  if (!coverage || (coverage.included === 0 && coverage.unknown.length === 0)) {
+    return <NoConfig tab={tab} profileType={profileType} t={t} />;
+  }
   return (
     <>
       <ConsoleSection
@@ -160,12 +175,10 @@ async function ProfileTypeConfig({
               },
               {
                 label: t('settings.verification.fields.attributes'),
-                value: coverage
-                  ? t('settings.verification.of_total', {
-                      count: coverage.included,
-                      total: coverage.total,
-                    })
-                  : DASH,
+                value: t('settings.verification.of_total', {
+                  count: coverage.included,
+                  total: coverage.total,
+                }),
               },
               {
                 label: t('settings.verification.fields.required'),
@@ -188,15 +201,7 @@ async function ProfileTypeConfig({
               })}
             </p>
           ) : null}
-          <p className="text-[13px] text-ink-500">
-            {t(
-              config.configured
-                ? coverage && coverage.included === 0
-                  ? 'settings.verification.note_no_attributes'
-                  : 'settings.verification.note_source'
-                : 'settings.verification.note_not_configured',
-            )}
-          </p>
+          <p className="text-[13px] text-ink-500">{t('settings.verification.note_source')}</p>
         </div>
       </ConsoleSection>
       <ProfileTypeAttributeView
@@ -205,6 +210,8 @@ async function ProfileTypeConfig({
         path={VERIFICATION_PATH}
         keep={{ tab, type: profileType.domain }}
         columns={CONFIG_COLUMNS}
+        only={(attribute) => configRole(config, attribute.key) !== 'none'}
+        showSummary={false}
         extraColumns={configColumns(tab, config, t)}
       />
     </>

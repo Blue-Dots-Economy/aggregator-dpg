@@ -189,13 +189,16 @@ function BaseCell({
  * @param props.itemType - The item type to show.
  * @param props.columns - The base columns to show. Defaults to all.
  * @param props.extraColumns - Columns added after the base columns.
+ * @param props.showSummary - Shows the schema title and attribute counts above the tables. Defaults to true.
  */
 export async function ProfileTypeAttributes({
   itemType,
+  showSummary = true,
   columns = ATTRIBUTE_COLUMNS,
   extraColumns = [],
 }: Readonly<{
   itemType: ProfileItemType;
+  showSummary?: boolean;
   columns?: readonly AttributeColumn[];
   extraColumns?: readonly ExtraAttributeColumn[];
 }>) {
@@ -209,13 +212,15 @@ export async function ProfileTypeAttributes({
   if (counts.total === 0) return <EmptyState>{t('settings.attributes.none')}</EmptyState>;
   return (
     <div className="flex flex-col gap-4">
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] text-ink-700">
-        {itemType.title ? <strong className="text-ink-900">{itemType.title}</strong> : null}
-        <code className="text-[12.5px]">{itemType.itemType}</code>
-        <span>{t('settings.attributes.count_total', { count: counts.total })}</span>
-        <span>{t('settings.attributes.count_required', { count: counts.required })}</span>
-        <span>{t('settings.attributes.count_private', { count: counts.private })}</span>
-      </p>
+      {showSummary ? (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] text-ink-700">
+          {itemType.title ? <strong className="text-ink-900">{itemType.title}</strong> : null}
+          <code className="text-[12.5px]">{itemType.itemType}</code>
+          <span>{t('settings.attributes.count_total', { count: counts.total })}</span>
+          <span>{t('settings.attributes.count_required', { count: counts.required })}</span>
+          <span>{t('settings.attributes.count_private', { count: counts.private })}</span>
+        </p>
+      ) : null}
       {itemType.sections.map((section, index) => (
         <ConsoleSection
           // A schema may repeat a section title, so the position is part of the key.

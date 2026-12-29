@@ -1562,21 +1562,21 @@
         "of_included": "{count} of {total}",
         "columns": {
           "verification": {
-            "included": "In Verification Config",
             "required": "Required for Verification"
           },
           "vc": {
-            "included": "In VC Config",
             "required": "Required for VC"
           }
         },
-        "included": "Included",
         "required": "Required",
         "optional": "Optional",
         "unknown_attributes": "The config names attributes this profile type does not have: {keys}",
         "note_source": "These values come from the instance config file and are set at deployment.",
-        "note_no_attributes": "The instance config file lists no attributes for this profile type yet.",
-        "note_not_configured": "The instance config file has no such settings for this profile type."
+        "no_config": {
+          "verification": "No Verification Config for {profileType}",
+          "vc": "No VC Config for {profileType}",
+          "body": "The instance config file lists no attributes for this profile type. They appear here once they are added to the file."
+        }
       },
       "configuration_tab_label": "Configuration settings",
       "unavailable": "These settings are not available right now. Please try again later.",

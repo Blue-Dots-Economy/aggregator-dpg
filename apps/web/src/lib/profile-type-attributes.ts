@@ -217,3 +217,22 @@ export function configCoverage(config: AttributeConfig, itemType: ProfileItemTyp
     unknown: named.filter((key) => !keys.includes(key)),
   };
 }
+
+/**
+ * Keeps only the attributes a test accepts.
+ *
+ * @param itemType - The item type.
+ * @param keep - Says whether an attribute stays.
+ * @returns The item type with the kept attributes; a section left empty is dropped.
+ */
+export function onlyAttributes(
+  itemType: ProfileItemType,
+  keep: (attribute: ProfileAttribute) => boolean,
+): ProfileItemType {
+  return {
+    ...itemType,
+    sections: itemType.sections
+      .map((section) => ({ ...section, attributes: section.attributes.filter(keep) }))
+      .filter((section) => section.attributes.length > 0),
+  };
+}

@@ -12,7 +12,12 @@ import {
   type ExtraAttributeColumn,
 } from './ProfileTypeAttributes';
 import { SettingsTabs } from './SettingsTabs';
-import { pick, type ProfileType } from '@/lib/profile-type-attributes';
+import {
+  onlyAttributes,
+  pick,
+  type ProfileAttribute,
+  type ProfileType,
+} from '@/lib/profile-type-attributes';
 
 /** Query parameter that names the item type. */
 export const ITEM_TYPE_PARAM = 'item';
@@ -26,6 +31,8 @@ export const ITEM_TYPE_PARAM = 'item';
  * @param props.keep - Query values the item type links keep.
  * @param props.columns - The base columns to show. Defaults to all.
  * @param props.extraColumns - Columns added after the base columns.
+ * @param props.only - Keeps only the attributes it accepts; a section left empty is dropped.
+ * @param props.showSummary - Shows the schema title and attribute counts. Defaults to true.
  */
 export async function ProfileTypeAttributeView({
   profileType,
@@ -34,6 +41,8 @@ export async function ProfileTypeAttributeView({
   keep,
   columns,
   extraColumns,
+  only,
+  showSummary,
 }: Readonly<{
   profileType: ProfileType | undefined;
   item: string | undefined;
@@ -41,6 +50,8 @@ export async function ProfileTypeAttributeView({
   keep: Readonly<Record<string, string>>;
   columns?: readonly AttributeColumn[];
   extraColumns?: readonly ExtraAttributeColumn[];
+  only?: (attribute: ProfileAttribute) => boolean;
+  showSummary?: boolean;
 }>) {
   const t = await getTranslations('console');
   const itemType = profileType ? pick(profileType.itemTypes, (i) => i.itemType, item) : undefined;
@@ -64,7 +75,8 @@ export async function ProfileTypeAttributeView({
         />
       ) : null}
       <ProfileTypeAttributes
-        itemType={itemType}
+        itemType={only ? onlyAttributes(itemType, only) : itemType}
+        {...(showSummary === undefined ? {} : { showSummary })}
         {...(columns ? { columns } : {})}
         {...(extraColumns ? { extraColumns } : {})}
       />
