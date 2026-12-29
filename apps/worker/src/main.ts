@@ -46,7 +46,7 @@ async function main(): Promise<void> {
   if (roles.has('row')) {
     await assertCredentialServiceConfig();
   }
-  assertEmailTransportConfig(config, roles);
+  assertEmailTransportConfig(config, roles, logger);
 
   const workers: Array<readonly [string, Worker]> = [];
   const queues: Queue[] = [];

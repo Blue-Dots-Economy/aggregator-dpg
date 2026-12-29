@@ -7,7 +7,11 @@
 import { describe, it, expect } from 'vitest';
 import { ok, err } from '@aggregator-dpg/shared-primitives/result';
 import { ConfigError, UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
-import { NotifyTokenRefusedError, NotifyTransportError } from '@aggregator-dpg/notification-client';
+import {
+  DisabledNotificationClient,
+  NotifyTokenRefusedError,
+  NotifyTransportError,
+} from '@aggregator-dpg/notification-client';
 import type { NotifyEvent } from '@aggregator-dpg/notification-client';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
 import { AGGREGATOR_EVENT_CONTRACTS } from '@aggregator-dpg/ns-contracts/interface';
@@ -751,6 +755,21 @@ describe('runEmailForJob through notification-service', () => {
       });
       expect(h.itemMarks.filter((m) => m.status === 'sent')).toHaveLength(3);
     });
+  });
+
+  it('throws as a configuration refusal and fails no item when the settings are not set', async () => {
+    const theJob = job({ items: [pendingItem('a'), pendingItem('b')] });
+    const h = jobHarness(theJob, {}, { attempt: 1, maxAttempts: 5 });
+    h.deps.email = {
+      fetchDecryptedProfiles: h.deps.email!.fetchDecryptedProfiles,
+      notify: { client: new DisabledNotificationClient(), budgetMs: SEND_BUDGET_MS },
+    };
+    h.deps.config.emailSendConcurrency = 1;
+
+    await expect(runEmailForJob(theJob, h.deps)).rejects.toThrow(
+      'notification-service refused the campaign email: not_configured',
+    );
+    expect(h.itemMarks).toEqual([]);
   });
 
   it('fails the item with ns_outcome_unknown on the last attempt', async () => {

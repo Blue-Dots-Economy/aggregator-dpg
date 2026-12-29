@@ -7,6 +7,7 @@ import type {
   SignalStackDecryptedProfileRow,
   SignalStackFetchDecryptedProfilesQuery,
 } from '@aggregator-dpg/signalstack-writer/interface';
+import { DisabledNotificationClient } from '@aggregator-dpg/notification-client';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
 import { AGGREGATOR_EVENT_CONTRACTS } from '@aggregator-dpg/ns-contracts/interface';
 import {
@@ -885,5 +886,38 @@ describe('runCampaignJob (export email through notification-service)', () => {
 
     await expect(runCampaignJob('job-1', h.deps)).rejects.toThrow(/ns_network_not_configured/);
     expect(h.notified()).toBe(0);
+  });
+
+  it('throws so BullMQ retries when the notification-service settings are not set', async () => {
+    const h = harness(
+      job(),
+      { notify: { client: new DisabledNotificationClient(), budgetMs: 1_000 } },
+      {},
+      { attempt: 1, maxAttempts: 5 },
+    );
+
+    await expect(runCampaignJob('job-1', h.deps)).rejects.toThrow(
+      'campaign export email failed: ns_not_configured',
+    );
+    expect(h.notified()).toBe(0);
+    expect(h.jobStatuses.at(-1)).toBe('processing');
+  });
+
+  it('fails an email job on its last attempt when the notification-service settings are not set', async () => {
+    const emailJob = job({
+      channel: 'email',
+      content: { subject: 'Hi {{first_name}}', body_markdown: 'Hello {{name}}' },
+    });
+    const h = harness(emailJob, {}, {}, { attempt: 3, maxAttempts: 3 });
+    const deps: CampaignJobDeps = {
+      ...h.deps,
+      email: {
+        fetchDecryptedProfiles: async () => ok({ profiles: [row()], skipped: [] }),
+        notify: { client: new DisabledNotificationClient(), budgetMs: 1_000 },
+      },
+    };
+
+    await expect(runCampaignJob('job-1', deps)).rejects.toThrow(/not_configured/);
+    expect(h.jobStatuses.at(-1)).toBe('failed');
   });
 });
