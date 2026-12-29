@@ -52,8 +52,7 @@ import { normaliseEmail } from '@aggregator-dpg/shared-primitives/phone';
 import { parseKnownPhone, phoneForSchema } from '../services/phone.js';
 import { errorMessage, errorType } from '@aggregator-dpg/shared-primitives/errors';
 import { getNetworkConfig } from '../services/network-config.js';
-import { bulkTokenKey } from '@aggregator-dpg/queue/job-token';
-import { getJobWriter } from '../services/job-writer.js';
+import { getSignalStackWriter } from '../services/signalstack.js';
 import { config } from '../config.js';
 import { logger } from '../logger.js';
 import {
@@ -552,41 +551,28 @@ export async function pushToSignalStack(
    */
   geoLocation: ParsedGeoLocation | null = null,
 ): Promise<SignalStackPushResult> {
-  // The uploading coordinator's token when the api stored it, else the service token.
-  const resolved = await getJobWriter(bulkTokenKey(job.uploadId));
-  if (!resolved.success) {
-    log.error({ status: 'failure', sub: 'jobToken.get', code: resolved.error.code });
-    return { success: false, code: resolved.error.code, message: resolved.error.message };
-  }
+  const ss = getSignalStackWriter();
   // Signals push is disabled in this env; count the row as passed.
-  if (!resolved.value) return { success: true, itemId: null, signer: null };
-  const ss = resolved.value.writer;
+  if (!ss) return { success: true, itemId: null, signer: null };
 
-  // The worker has no JWT, so read the aggregator's Signals org id and its organisation from the DB.
-  const { userId } = job;
-  const orgIdRow = await getDb()
+  // Signals stores the profile under the upload's own organisation and coordinator.
+  const uploads = await getDb()
     .select({
-      signalstackOrgId: schema.users.signalstackOrgId,
-      orgId: schema.users.orgId,
+      coordinatorId: schema.bulkUploads.userId,
+      orgId: schema.bulkUploads.orgId,
       orgName: schema.organisations.name,
     })
-    .from(schema.users)
-    .leftJoin(schema.organisations, eq(schema.organisations.id, schema.users.orgId))
-    .where(eq(schema.users.id, userId))
+    .from(schema.bulkUploads)
+    .innerJoin(schema.organisations, eq(schema.organisations.id, schema.bulkUploads.orgId))
+    .where(eq(schema.bulkUploads.id, job.uploadId))
     .limit(1);
-  const signalstackOrgId = orgIdRow[0]?.signalstackOrgId ?? null;
-  if (!signalstackOrgId) {
-    log.error({
-      status: 'failure',
-      sub: 'signalstack.push',
-      code: 'SIGNALSTACK_ORG_NOT_REGISTERED',
-      aggregator_id: userId,
-    });
+  const signer = uploads[0];
+  if (!signer) {
+    log.error({ status: 'failure', sub: 'signalstack.push', code: 'UPLOAD_NOT_FOUND' });
     return {
       success: false,
-      code: 'SIGNALSTACK_ORG_NOT_REGISTERED',
-      message:
-        'aggregator has no signalstack_org_id on file; ask the aggregator owner to sign into the portal once so the backfill records it',
+      code: 'UPLOAD_NOT_FOUND',
+      message: 'the upload this row belongs to no longer exists',
     };
   }
 
@@ -620,7 +606,8 @@ export async function pushToSignalStack(
   // minors server-to-server (U18_NOT_ALLOWED).
   const { ageNum, compliance } = deriveAgeAndConsent(job.payload, presumeConsent);
   const result = await ss.onboard({
-    actingOrgId: signalstackOrgId,
+    actingOrgId: signer.orgId,
+    coordinatorId: signer.coordinatorId,
     // One key per row, so a retried row returns the first result.
     idempotencyKey: `bulk-row:${job.uploadId}:${job.rowIndex}`,
     name,
@@ -656,15 +643,7 @@ export async function pushToSignalStack(
     profile_item_id: result.value.profile_item_id,
     onboarded_at: result.value.onboarded_at,
   });
-  const org = orgIdRow[0];
-  return {
-    success: true,
-    itemId: result.value.profile_item_id || null,
-    signer:
-      org?.orgId && org.orgName
-        ? { signalstackOrgId, orgId: org.orgId, orgName: org.orgName }
-        : null,
-  };
+  return { success: true, itemId: result.value.profile_item_id || null, signer };
 }
 
 /**
@@ -678,20 +657,7 @@ async function verifyRow(
   push: Extract<SignalStackPushResult, { success: true }>,
   log: typeof logger,
 ): Promise<RowOutcome> {
-  const resolved = await getJobWriter(bulkTokenKey(job.uploadId));
-  if (!resolved.success) {
-    // The coordinator's token could not be read: record it, never pass silently.
-    log.error({
-      status: 'failure',
-      sub: 'verification',
-      reason: 'job_token_unavailable',
-      code: resolved.error.code,
-    });
-    return notRecorded(
-      `the uploading coordinator's sign-in could not be used: ${resolved.error.code}`,
-    );
-  }
-  const signals = resolved.value?.writer ?? null;
+  const signals = getSignalStackWriter();
   const credentials = getCredentialService();
   if (!signals || !credentials || !push.itemId || !push.signer) {
     log.warn({

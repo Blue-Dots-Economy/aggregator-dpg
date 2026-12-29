@@ -35,12 +35,10 @@ export interface KeycloakTokenProviderConfig {
   timeoutMs?: number;
 }
 
-/** The fields of the OAuth token response that the providers read. */
+/** The fields of the OAuth token response that the provider reads. */
 const TokenResponseSchema = z.object({
   access_token: z.string(),
   expires_in: z.number(),
-  /** Set on a refresh grant; Keycloak may return a new refresh token. */
-  refresh_token: z.string().optional(),
 });
 
 type TokenResponse = z.output<typeof TokenResponseSchema>;
@@ -60,7 +58,7 @@ function tokenEndpoint(baseUrl: string, realm: string): string {
 /**
  * Posts one OAuth grant to the Keycloak token endpoint.
  *
- * A 4xx answer is `SIGNALSTACK_AUTH_FAILED` (or `invalidCode` when given), a
+ * A 4xx answer is `SIGNALSTACK_AUTH_FAILED`, a
  * 5xx answer is `IDENTITY_PROVIDER_UNAVAILABLE`. The response body is logged
  * only by path and code, never by value: it can carry a token.
  */
@@ -69,7 +67,6 @@ async function postTokenGrant(
   params: URLSearchParams,
   fetchImpl: typeof fetch,
   timeoutMs: number,
-  invalidCode = 'SIGNALSTACK_AUTH_FAILED',
 ): Promise<Result<TokenResponse, BaseError>> {
   try {
     const res = await fetchImpl(tokenUrl, {
@@ -82,7 +79,7 @@ async function postTokenGrant(
     if (!res.ok) {
       const text = await res.text().catch(() => '');
       // 5xx means Keycloak was unavailable, not that the credentials are wrong.
-      const code = res.status >= 500 ? 'IDENTITY_PROVIDER_UNAVAILABLE' : invalidCode;
+      const code = res.status >= 500 ? 'IDENTITY_PROVIDER_UNAVAILABLE' : 'SIGNALSTACK_AUTH_FAILED';
       return err(
         new UpstreamError(`signalstack token grant returned ${res.status}`, {
           code,
@@ -189,130 +186,5 @@ export class KeycloakClientCredentialsTokenProvider extends SignalStackTokenProv
   /** Test helper. Makes the next `getToken()` call skip the cache. */
   _resetCache(): void {
     this.cached = null;
-  }
-}
-
-/** Settings for {@link KeycloakRefreshTokenProvider}. */
-export interface KeycloakRefreshTokenProviderConfig {
-  /** Keycloak base URL, e.g. `http://keycloak:8080`. No trailing slash needed. */
-  baseUrl: string;
-  /** Realm that issued the refresh token. */
-  realm: string;
-  /** The client the refresh token was issued to (the portal client). */
-  clientId: string;
-  clientSecret: string;
-  /** The user's offline refresh token. */
-  refreshToken: string;
-  /** Optional fetch override; defaults to global `fetch`. */
-  fetchImpl?: typeof fetch;
-  /** Per-attempt request timeout in ms. Default 10s. */
-  timeoutMs?: number;
-  /**
-   * Called with the new refresh token when Keycloak rotates it (realm
-   * `revokeRefreshToken` on), so the owner can store it for other processes.
-   * Awaited; a failure is the callee's to log.
-   */
-  onRotate?: (refreshToken: string) => Promise<void>;
-}
-
-/**
- * Error code when Keycloak refuses a user's refresh token: the offline
- * session was revoked (consent deleted, user disabled or deleted) or expired.
- * Not retryable; the job that holds the token fails.
- */
-export const USER_TOKEN_REFUSED = 'USER_TOKEN_REFUSED';
-
-/**
- * Access tokens for one user, minted from that user's offline refresh token.
- *
- * Used by the worker so a background job calls Signals as the coordinator who
- * started it (aggregator-dpg#1278). Each refresh keeps the user, the audience
- * and the org claim of the original login. When Keycloak returns a new
- * refresh token it replaces the old one in memory.
- *
- * A refused refresh token answers `err` with code {@link USER_TOKEN_REFUSED};
- * the provider never falls back to a service token.
- */
-export class KeycloakRefreshTokenProvider extends SignalStackTokenProviderBase {
-  private readonly tokenUrl: string;
-  private readonly clientId: string;
-  private readonly clientSecret: string;
-  private readonly fetchImpl: typeof fetch;
-  private readonly timeoutMs: number;
-  private refreshToken: string;
-  private readonly onRotate: ((refreshToken: string) => Promise<void>) | undefined;
-  private cached: CachedToken | null = null;
-  /** Set once Keycloak refuses the refresh token; a refused token never works again. */
-  private refusal: BaseError | null = null;
-  /** The running refresh, shared by concurrent callers. Cleared when it settles. */
-  private inFlight: Promise<Result<string, BaseError>> | null = null;
-
-  constructor(config: KeycloakRefreshTokenProviderConfig) {
-    super();
-    if (!config.baseUrl) throw new Error('KeycloakRefreshTokenProvider requires baseUrl');
-    if (!config.realm) throw new Error('KeycloakRefreshTokenProvider requires realm');
-    if (!config.clientId) throw new Error('KeycloakRefreshTokenProvider requires clientId');
-    if (!config.clientSecret) throw new Error('KeycloakRefreshTokenProvider requires clientSecret');
-    if (!config.refreshToken) throw new Error('KeycloakRefreshTokenProvider requires refreshToken');
-    this.tokenUrl = tokenEndpoint(config.baseUrl, config.realm);
-    this.clientId = config.clientId;
-    this.clientSecret = config.clientSecret;
-    this.refreshToken = config.refreshToken;
-    this.onRotate = config.onRotate;
-    this.fetchImpl = config.fetchImpl ?? fetch;
-    this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  }
-
-  override async getToken(): Promise<Result<string, BaseError>> {
-    if (this.refusal) return err(this.refusal);
-    if (this.cached && Date.now() < this.cached.expiresAt - REFRESH_LEAD_MS) {
-      return ok(this.cached.accessToken);
-    }
-    if (this.inFlight) return this.inFlight;
-    this.inFlight = this._refresh().finally(() => {
-      this.inFlight = null;
-    });
-    return this.inFlight;
-  }
-
-  /** Discards the cached access token; the refresh token is kept. */
-  override invalidate(): void {
-    this.cached = null;
-  }
-
-  /** Performs one refresh grant. Callers go through {@link getToken}. */
-  private async _refresh(): Promise<Result<string, BaseError>> {
-    const params = new URLSearchParams();
-    params.set('grant_type', 'refresh_token');
-    params.set('client_id', this.clientId);
-    params.set('client_secret', this.clientSecret);
-    params.set('refresh_token', this.refreshToken);
-
-    const granted = await postTokenGrant(
-      this.tokenUrl,
-      params,
-      this.fetchImpl,
-      this.timeoutMs,
-      USER_TOKEN_REFUSED,
-    );
-    if (!granted.success) {
-      if (granted.error.code !== USER_TOKEN_REFUSED) return granted;
-      this.refusal = new UpstreamError(
-        'the coordinator who started this job can no longer act in Signals: ' +
-          'their offline access was revoked or has expired',
-        { code: USER_TOKEN_REFUSED, cause: granted.error },
-      );
-      return err(this.refusal);
-    }
-    const rotated = granted.value.refresh_token;
-    if (rotated && rotated !== this.refreshToken) {
-      this.refreshToken = rotated;
-      if (this.onRotate) await this.onRotate(rotated);
-    }
-    this.cached = {
-      accessToken: granted.value.access_token,
-      expiresAt: Date.now() + granted.value.expires_in * 1000,
-    };
-    return ok(this.cached.accessToken);
   }
 }

@@ -7,18 +7,6 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
-    },
-    "./job-token": {
-      "import": "./dist/job-token.js",
-      "types": "./dist/job-token.d.ts"
-    },
-    "./job-token/redis": {
-      "import": "./dist/job-token-redis.js",
-      "types": "./dist/job-token-redis.d.ts"
-    },
-    "./job-token/testing": {
-      "import": "./dist/job-token-testing.js",
-      "types": "./dist/job-token-testing.d.ts"
     }
   },
   "scripts": {

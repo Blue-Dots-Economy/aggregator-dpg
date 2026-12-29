@@ -13,7 +13,7 @@ import type {
 } from '@aggregator-dpg/signalstack-writer/interface';
 import type { SendInput, SendOk, MailerResult } from '@aggregator-dpg/mailer/interface';
 import type { JobStatusCounts, ProcessingJob } from '../campaign-job-client.js';
-import type { CampaignJobDeps } from './index.js';
+import type { CampaignJobDeps, RunnableJob } from './index.js';
 import {
   runEmailForJob,
   sendCampaignEmails,
@@ -235,21 +235,22 @@ describe('sendCampaignEmails', () => {
 // content validation, the terminal-item retry guard, the decrypt projection,
 // and the per-item status writes.
 
-function job(over: Partial<ProcessingJob> = {}): ProcessingJob {
+function job(over: Partial<RunnableJob> = {}): RunnableJob {
   return {
     id: 'job-1',
     channel: 'email',
     status: 'processing',
-    signalstackOrgId: 'org-1',
+    orgId: 'org-1',
+    requester: { userId: 'user-1', userType: 'coordinator', active: true },
+    caller: { actingOrgId: 'org-1', coordinatorId: 'user-1' },
     metadata: [{ key: 'purpose', value: 'audit' }],
     content: { subject: 'Hello {{first_name}}', body_markdown: 'Hi **{{name}}**, news.' },
     requestedBy: 'user@org.example',
     requestId: null,
     notifiedAt: null,
-    providerResponse: null,
     items: [{ itemId: 'item-1', action: null, status: 'pending', providerBatchRef: null }],
     ...over,
-  } as ProcessingJob;
+  };
 }
 
 function profileRow(
@@ -411,11 +412,14 @@ describe('runEmailForJob', () => {
   });
 
   it('scopes the decrypt to the job org (cross-org PII guard)', async () => {
-    const theJob = job({ signalstackOrgId: 'org-scoped-check' });
+    const theJob = job({ caller: { actingOrgId: 'org-scoped-check', coordinatorId: 'user-1' } });
     const h = jobHarness(theJob);
     await runEmailForJob(theJob, h.deps);
     // A regression that dropped or hardcoded this would leak another org's PII.
-    expect(h.queries[0]!.actingOrgId).toBe('org-scoped-check');
+    expect(h.queries[0]).toMatchObject({
+      actingOrgId: 'org-scoped-check',
+      coordinatorId: 'user-1',
+    });
   });
 
   it('fails an id Signals returns in neither profiles nor skipped', async () => {

@@ -13,10 +13,11 @@
  * An item that is not found or not owned is an item outcome, not a job
  * failure. Never logs PII.
  */
-import type { Result } from '@aggregator-dpg/shared-primitives/result';
-import type { BaseError } from '@aggregator-dpg/shared-primitives/errors';
+import { err, ok, type Result } from '@aggregator-dpg/shared-primitives/result';
+import { ConfigError, DomainError, type BaseError } from '@aggregator-dpg/shared-primitives/errors';
 import type { CampaignAuditWriterBase, AuditOutcome } from '@aggregator-dpg/campaign-audit';
 import type {
+  SignalStackCaller,
   SignalStackFetchDecryptedProfilesQuery,
   SignalStackDecryptedProfiles,
   SignalStackDecryptedProfileRow,
@@ -97,8 +98,15 @@ export interface CampaignJobConfig {
   recipientMode: 'requester' | 'network_admin';
   /** Recipient used when `recipientMode` is `network_admin`. */
   networkAdminEmail?: string;
+  /** The network's own Signals org id, for jobs the network admin submits. */
+  networkSignalsOrgId?: string;
   /** Recipients emailed in parallel within one email job (`EMAIL_SEND_CONCURRENCY`). */
   emailSendConcurrency: number;
+}
+
+/** A loaded job with who its Signals reads are made for. */
+export interface RunnableJob extends ProcessingJob {
+  caller: SignalStackCaller;
 }
 
 export interface CampaignJobDeps {
@@ -139,7 +147,7 @@ export function resolveExportRecipient(
  *
  * Fixed per job so a retry overwrites the same object.
  *
- * @param orgId - The job's `signalstack_org_id`.
+ * @param orgId - The job's `org_id`.
  * @param jobId - The `campaign_job.id`.
  * @returns The object key, e.g. `campaign-exports/org-1/job-1.csv`.
  */
@@ -176,15 +184,30 @@ export async function runCampaignJob(jobId: string, deps: CampaignJobDeps): Prom
     return;
   }
 
+  const caller = resolveCaller(job, deps.config);
+  if (!caller.success) {
+    // A retry cannot change this answer, so the job fails now.
+    deps.log.error({
+      operation: 'campaign.process',
+      status: 'failure',
+      job_id: jobId,
+      channel: job.channel,
+      reason: caller.error.code,
+    });
+    await finalizeFailedJob(job, deps, caller.error.message, caller.error);
+    return;
+  }
+  const runnable: RunnableJob = { ...job, caller: caller.value };
+
   await deps.client.setJobStatus(jobId, 'processing');
 
   try {
     if (job.channel === 'export') {
-      await runExportForJob(job, deps);
+      await runExportForJob(runnable, deps);
     } else if (job.channel === 'voice') {
-      await runVoiceForJob(job, deps);
+      await runVoiceForJob(runnable, deps);
     } else if (job.channel === 'email') {
-      await runEmailForJob(job, deps);
+      await runEmailForJob(runnable, deps);
     } else {
       throw new Error(`campaign channel not implemented: ${job.channel}`);
     }
@@ -200,8 +223,8 @@ export async function runCampaignJob(jobId: string, deps: CampaignJobDeps): Prom
       channel: job.channel,
       job_status: status,
     });
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
     // An unknown retry position is treated as not final.
     const attempt = deps.attempt;
     const isFinalAttempt = attempt !== undefined && attempt.attempt >= attempt.maxAttempts;
@@ -215,16 +238,49 @@ export async function runCampaignJob(jobId: string, deps: CampaignJobDeps): Prom
       max_attempts: attempt?.maxAttempts,
       final_attempt: isFinalAttempt,
       error: reason,
-      error_type: err instanceof Error ? err.constructor.name : 'unknown',
+      error_type: cause instanceof Error ? cause.constructor.name : 'unknown',
     });
 
     // Before the last attempt, leave the job `processing` for the retry.
     // On the last attempt, fail it with the real reason.
     if (isFinalAttempt) {
-      await finalizeFailedJob(job, deps, reason, err);
+      await finalizeFailedJob(job, deps, reason, cause);
     }
-    throw err;
+    throw cause;
   }
+}
+
+/**
+ * Works out who a job's Signals reads are made for.
+ *
+ * A coordinator's job names their own organisation and account, so Signals returns only
+ * their profiles. A network-admin job names the network's Signals org and no coordinator.
+ *
+ * @returns `REQUESTER_INACTIVE` when the coordinator's account has ended, or
+ *   `NETWORK_ORG_NOT_CONFIGURED` when `SIGNALSTACK_ACTING_ORG_ID` is unset.
+ */
+function resolveCaller(
+  job: ProcessingJob,
+  config: Pick<CampaignJobConfig, 'networkSignalsOrgId'>,
+): Result<SignalStackCaller, BaseError> {
+  if (job.requester.userType === 'admin') {
+    if (!config.networkSignalsOrgId) {
+      return err(
+        new ConfigError('SIGNALSTACK_ACTING_ORG_ID is not set on the worker', {
+          code: 'NETWORK_ORG_NOT_CONFIGURED',
+        }),
+      );
+    }
+    return ok({ actingOrgId: config.networkSignalsOrgId, coordinatorId: null });
+  }
+  if (!job.requester.active) {
+    return err(
+      new DomainError('the account that submitted this campaign is no longer active', {
+        code: 'REQUESTER_INACTIVE',
+      }),
+    );
+  }
+  return ok({ actingOrgId: job.orgId, coordinatorId: job.requester.userId });
 }
 
 /**
@@ -274,7 +330,7 @@ async function recordSuccessPathAudit(
       deps.audit?.recordCompleted({
         correlationId: job.id,
         channel: job.channel,
-        actorSignalstackOrgId: job.signalstackOrgId,
+        actorOrgId: job.orgId,
         outcome: deriveAuditOutcome(status),
         completedAt: new Date(),
         ...toAuditCounts(counts),
@@ -293,13 +349,13 @@ async function recordSuccessPathAudit(
  * @param job - The job being failed.
  * @param deps - The job's collaborators/config/logger/audit writer.
  * @param reason - The failure reason already extracted by the caller (untruncated).
- * @param err - The original thrown error, for the audit row's `errorCode`.
+ * @param cause - The original error, for the audit row's `errorCode`.
  */
 async function finalizeFailedJob(
   job: ProcessingJob,
   deps: CampaignJobDeps,
   reason: string,
-  err: unknown,
+  cause: unknown,
 ): Promise<void> {
   await deps.client.failPendingItems(job.id, 'job_failed');
   await deps.client.setJobStatus(job.id, 'failed', truncateReason(reason));
@@ -311,10 +367,10 @@ async function finalizeFailedJob(
       deps.audit?.recordCompleted({
         correlationId: job.id,
         channel: job.channel,
-        actorSignalstackOrgId: job.signalstackOrgId,
+        actorOrgId: job.orgId,
         outcome: 'failed',
         completedAt: new Date(),
-        errorCode: err instanceof Error ? err.constructor.name : 'unknown',
+        errorCode: cause instanceof Error ? cause.constructor.name : 'unknown',
         ...toAuditCounts(counts),
         ...exportAuditExtras(job, deps.config),
       }) ?? Promise.resolve(undefined),
@@ -334,14 +390,14 @@ async function finalizeFailedJob(
  * @returns `{ recipientRef, destination }` for `channel === 'export'`; `{}` otherwise.
  */
 export function exportAuditExtras(
-  job: Pick<ProcessingJob, 'channel' | 'signalstackOrgId' | 'id' | 'requestedBy'>,
+  job: Pick<ProcessingJob, 'channel' | 'orgId' | 'id' | 'requestedBy'>,
   config: Pick<CampaignJobConfig, 'recipientMode' | 'networkAdminEmail'>,
 ): { recipientRef?: string; destination?: string } {
   if (job.channel !== 'export') return {};
   const recipientRef = resolveExportRecipient(job, config);
   return {
     ...(recipientRef !== undefined ? { recipientRef } : {}),
-    destination: exportObjectKey(job.signalstackOrgId, job.id),
+    destination: exportObjectKey(job.orgId, job.id),
   };
 }
 
@@ -352,7 +408,7 @@ export function exportAuditExtras(
  * Returns the resolved profile rows.
  */
 async function decryptAndMarkItems(
-  job: ProcessingJob,
+  job: RunnableJob,
   deps: CampaignJobDeps,
   contactOnly: boolean,
 ): Promise<SignalStackDecryptedProfileRow[]> {
@@ -361,7 +417,7 @@ async function decryptAndMarkItems(
 
   for (const chunk of chunkArray(itemIds, deps.config.decryptChunk)) {
     const query: SignalStackFetchDecryptedProfilesQuery = {
-      actingOrgId: job.signalstackOrgId,
+      ...job.caller,
       itemIds: chunk,
       // Contact mode asks for contact fields only, no item_state.
       ...(contactOnly ? { fields: [], contact: ['name', 'email', 'phone'] } : {}),
@@ -389,7 +445,7 @@ async function decryptAndMarkItems(
       await deps.client.markItem(job.id, p.item_id, 'resolved');
     }
     for (const missing of skipped) {
-      // The org does not own this item. Skips do not make the job `partial`.
+      // The caller does not own this item. Skips do not make the job `partial`.
       await deps.client.markItem(job.id, missing, 'skipped_not_owned', 'not_owned_by_org');
     }
     await deps.client.heartbeat(job.id);
@@ -398,14 +454,14 @@ async function decryptAndMarkItems(
 }
 
 /** Runs the export channel: decrypt, mark items, build CSV, upload to storage, email the link. */
-async function runExportForJob(job: ProcessingJob, deps: CampaignJobDeps): Promise<void> {
+async function runExportForJob(job: RunnableJob, deps: CampaignJobDeps): Promise<void> {
   const contactOnly = deps.config.fieldSet === 'contact';
   const resolvedRows = await decryptAndMarkItems(job, deps, contactOnly);
 
   const base = {
     operation: 'campaign.export',
     job_id: job.id,
-    org_id: job.signalstackOrgId,
+    org_id: job.orgId,
     requested: job.items.length,
   };
 
@@ -419,7 +475,7 @@ async function runExportForJob(job: ProcessingJob, deps: CampaignJobDeps): Promi
     ? buildContactExportCsv(resolvedRows)
     : buildDecryptedProfilesCsv(resolvedRows);
   // Fixed key per job, so a retry overwrites the same object.
-  const key = exportObjectKey(job.signalstackOrgId, job.id);
+  const key = exportObjectKey(job.orgId, job.id);
   await deps.export.putObject(key, Buffer.from(csv, 'utf8'), 'text/csv');
   const signed = await deps.export.signDownloadUrl(key);
 
@@ -432,7 +488,7 @@ async function runExportForJob(job: ProcessingJob, deps: CampaignJobDeps): Promi
   }
 
   const email = renderExportEmail({
-    orgId: job.signalstackOrgId,
+    orgId: job.orgId,
     purpose: purposeOf(job) ?? '—',
     exported: resolvedRows.length,
     skipped: job.items.length - resolvedRows.length,
