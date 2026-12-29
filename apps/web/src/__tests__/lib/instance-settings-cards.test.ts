@@ -2,25 +2,35 @@
 
 import { describe, it, expect, vi } from 'vitest';
 
-vi.mock('@/lib/console-actor', () => ({ getConsoleActor: vi.fn() }));
-vi.mock('@/lib/console-api.server', () => ({ consoleRead: vi.fn() }));
+import type { z } from 'zod';
+
+const bodies = vi.hoisted(() => new Map<string, unknown>());
+
+vi.mock('@/lib/console-actor', () => ({
+  getConsoleActor: vi.fn(async () => ({ ok: true, me: { kind: 'admin', is_network_admin: true } })),
+}));
+// Parses the stubbed body with the schema the caller passes, as the real read does.
+vi.mock('@/lib/console-api.server', () => ({
+  consoleReadOptional: vi.fn(async (path: string, schema: z.ZodType) => {
+    if (!bodies.has(path)) return null;
+    const parsed = schema.safeParse(bodies.get(path));
+    return parsed.success ? parsed.data : null;
+  }),
+}));
 
 import { settingsCards } from '@/lib/instance-settings-cards';
-import { SETTINGS_SECTIONS, type SettingsData } from '@/lib/instance-settings.server';
+import {
+  SETTINGS_SECTIONS,
+  readSettingsData,
+  type SettingsData,
+} from '@/lib/instance-settings.server';
 
 const limits = { max_items: 500, submit_window_seconds: 60, submit_max: 5, max_active_per_org: 2 };
 
 const data: SettingsData = {
   settings: {
-    instance: {
-      environment: 'development',
-      description: null,
-      portal_url: 'http://portal',
-      public_link_base_url: 'http://links',
-    },
-    profile_types: [
-      { domain: 'seeker', item_type: 'profile', identity_fields: { name: 'name', phone: 'phone' } },
-    ],
+    instance: { description: null },
+    profile_types: [{ domain: 'seeker', identity_fields: { name: 'name', phone: 'phone' } }],
     onboarding: {
       bulk_max_rows: 10000,
       presume_consent: false,
@@ -119,5 +129,71 @@ describe('settingsCards', () => {
   it('shows the enabled languages and the phone countries', () => {
     expect(valueOf('instance', 'enabled_languages')).toEqual(['en']);
     expect(valueOf('onboarding', 'phone_countries')).toEqual(['IN +91']);
+  });
+
+  it('builds every tab without failing when all three reads failed', () => {
+    const none: SettingsData = { settings: null, config: null, hierarchy: null };
+    for (const section of SETTINGS_SECTIONS) {
+      const cards = settingsCards(section, none, []);
+      expect(cards).toEqual([]);
+    }
+    expect(settingsCards('instance', none, ['en']).map((c) => c.card)).toEqual(['languages']);
+  });
+
+  it('leaves out a card whose group is missing and keeps the others', () => {
+    const partial: SettingsData = {
+      ...data,
+      settings: { ...data.settings, integrations: { storage: { provider: 's3' } } },
+    };
+    const cards = settingsCards('integrations', partial, ['en']);
+    expect(cards.map((c) => c.card)).toEqual(['storage']);
+    expect(cards[0]?.rows.find((r) => r.field === 'storage_bucket')?.value).toBeUndefined();
+  });
+
+  it('shows a missing number as not set, never as NaN', () => {
+    const partial: SettingsData = {
+      ...data,
+      settings: { ...data.settings, onboarding: { invite_max_recipients: 10 } },
+      config: { ...data.config, bulk_upload_max_bytes: null },
+    };
+    const rows = settingsCards('onboarding', partial, ['en']).flatMap((c) => c.rows);
+    expect(rows.find((r) => r.field === 'pending_grace_hours')?.value).toBeUndefined();
+    expect(rows.find((r) => r.field === 'bulk_max_mb')?.value).toBeUndefined();
+    expect(rows.some((r) => typeof r.value === 'number' && Number.isNaN(r.value))).toBe(false);
+  });
+});
+
+describe('readSettingsData', () => {
+  it('gives null for a read that failed and keeps the others', async () => {
+    bodies.clear();
+    bodies.set('/v1/org/hierarchy', { limits: { max_depth: 3 }, total_orgs: 2 });
+    const read = await readSettingsData();
+    expect(read.settings).toBeNull();
+    expect(read.config).toBeNull();
+    expect(read.hierarchy).toEqual({ limits: { max_depth: 3 }, total_orgs: 2 });
+  });
+
+  it('accepts a body with missing, null and wrongly typed values', async () => {
+    bodies.clear();
+    bodies.set('/v1/instance/settings', {
+      onboarding: { bulk_max_rows: 'many', phone_countries: 'IN', invite_max_recipients: 10 },
+      access: null,
+      communication: { support: 'off' },
+    });
+    bodies.set('/v1/aggregator-config', { domains: [{ id: 'seeker' }], brand: 7 });
+    bodies.set('/v1/org/hierarchy', {});
+    const read = await readSettingsData();
+    expect(read.settings?.onboarding).toEqual({
+      bulk_max_rows: undefined,
+      phone_countries: [],
+      invite_max_recipients: 10,
+    });
+    expect(read.settings?.access).toBeUndefined();
+    expect(read.settings?.communication?.support).toBeUndefined();
+    expect(read.config?.brand).toBeUndefined();
+    for (const section of SETTINGS_SECTIONS) {
+      expect(() => settingsCards(section, read, ['en'])).not.toThrow();
+    }
+    expect(settingsCards('profile-types', read, ['en'])[0]?.name).toBe('seeker');
   });
 });

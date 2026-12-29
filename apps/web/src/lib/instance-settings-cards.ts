@@ -10,7 +10,7 @@ import type { SettingsData, SettingsSection } from './instance-settings.server';
 /** A value as read from the configuration, before it is turned into text. */
 export type SettingValue = string | number | boolean | null | undefined | readonly string[];
 
-/** One label / value row. `field` is the key under `console.settings.fields`. */
+/** One label / value row. `field` is the key under `console.settings?.fields`. */
 export interface SettingsRow {
   field: string;
   value: SettingValue;
@@ -19,7 +19,7 @@ export interface SettingsRow {
 /**
  * One card of a Settings page.
  *
- * `card` is the key under `console.settings.cards`. `name` is set when the
+ * `card` is the key under `console.settings?.cards`. `name` is set when the
  * same card repeats, once per profile type or campaign channel.
  */
 export interface SettingsCard {
@@ -31,20 +31,56 @@ export interface SettingsCard {
 const BYTES_PER_MB = 1024 * 1024;
 const MS_PER_HOUR = 60 * 60 * 1000;
 
+/** A byte count in whole megabytes; not set stays not set. */
+function megabytes(bytes: number | null | undefined): number | undefined {
+  return typeof bytes === 'number' ? Math.round(bytes / BYTES_PER_MB) : undefined;
+}
+
+/** A millisecond count in whole hours; not set stays not set. */
+function hours(ms: number | null | undefined): number | undefined {
+  return typeof ms === 'number' ? Math.round(ms / MS_PER_HOUR) : undefined;
+}
+
+/** Joins the parts that are set, so a missing part leaves no gap. */
+function joined(...parts: readonly (string | null | undefined)[]): string {
+  return parts.filter((part) => typeof part === 'string' && part !== '').join(' ');
+}
+
+/** True when the value has nothing to show. */
+function isEmpty(value: SettingValue): boolean {
+  if (value === null || value === undefined || value === '') return true;
+  return typeof value === 'object' && value.length === 0;
+}
+
 /** Bucket labels as "key: label" entries. */
-function bucketList(buckets: Record<string, string> | undefined): string[] {
+function bucketList(buckets: Record<string, string> | null | undefined): string[] {
   return Object.entries(buckets ?? {}).map(([key, label]) => `${key}: ${label}`);
 }
 
 /**
- * Builds the cards of one Settings page.
+ * Builds the cards of one Settings tab.
  *
- * @param section - The page.
- * @param data - The configuration reads.
+ * A card with no value to show is left out, so a group the API did not send
+ * does not appear as an empty card. A missing value inside a card that has
+ * others stays, shown as not set.
+ *
+ * @param section - The tab.
+ * @param data - The configuration reads; a failed read is `null`.
  * @param languages - The enabled interface languages.
- * @returns The page's cards, in display order.
+ * @returns The tab's cards, in display order.
  */
 export function settingsCards(
+  section: SettingsSection,
+  data: SettingsData,
+  languages: readonly string[],
+): SettingsCard[] {
+  return allCards(section, data, languages).filter((card) =>
+    card.rows.some((row) => !isEmpty(row.value)),
+  );
+}
+
+/** Every card of one tab, empty ones included. */
+function allCards(
   section: SettingsSection,
   { settings, config, hierarchy }: SettingsData,
   languages: readonly string[],
@@ -55,35 +91,27 @@ export function settingsCards(
         {
           card: 'identity',
           rows: [
-            { field: 'instance_name', value: config.aggregator.name },
-            { field: 'legal_name', value: config.aggregator.legal_name },
-            { field: 'contact_email', value: config.aggregator.contact_email },
-            { field: 'network_id', value: config.network.id },
-            { field: 'network_name', value: config.network.display_name },
-            { field: 'description', value: settings.instance.description },
+            { field: 'instance_name', value: config?.aggregator?.name },
+            { field: 'legal_name', value: config?.aggregator?.legal_name },
+            { field: 'contact_email', value: config?.aggregator?.contact_email },
+            { field: 'network_id', value: config?.network?.id },
+            { field: 'network_name', value: config?.network?.display_name },
+            { field: 'description', value: settings?.instance?.description },
           ],
         },
         {
           card: 'brand',
           rows: [
-            { field: 'short_name', value: config.brand.short_name },
-            { field: 'long_name', value: config.brand.long_name },
-            { field: 'tagline', value: config.brand.tagline },
-            { field: 'url_slug', value: config.brand.url_slug },
-            { field: 'primary_color', value: config.brand.primary_color },
-            { field: 'accent_color', value: config.brand.accent_color },
+            { field: 'short_name', value: config?.brand?.short_name },
+            { field: 'long_name', value: config?.brand?.long_name },
+            { field: 'tagline', value: config?.brand?.tagline },
+            { field: 'url_slug', value: config?.brand?.url_slug },
+            { field: 'primary_color', value: config?.brand?.primary_color },
+            { field: 'accent_color', value: config?.brand?.accent_color },
             {
               field: 'attribution',
-              value: (config.brand.attribution ?? []).map((a) => `${a.label} ${a.name}`),
+              value: (config?.brand?.attribution ?? []).map((a) => joined(a.label, a.name)),
             },
-          ],
-        },
-        {
-          card: 'environment',
-          rows: [
-            { field: 'environment', value: settings.instance.environment },
-            { field: 'portal_url', value: settings.instance.portal_url },
-            { field: 'public_link_base_url', value: settings.instance.public_link_base_url },
           ],
         },
         { card: 'languages', rows: [{ field: 'enabled_languages', value: languages }] },
@@ -91,11 +119,13 @@ export function settingsCards(
 
     case 'profile-types':
       return [
-        ...config.domains.map((d): SettingsCard => {
-          const identity = settings.profile_types.find((p) => p.domain === d.id)?.identity_fields;
+        ...(config?.domains ?? []).map((d): SettingsCard => {
+          const identity = (settings?.profile_types ?? []).find(
+            (p) => p.domain === d.id,
+          )?.identity_fields;
           return {
             card: 'profile_type',
-            name: d.plural_label,
+            name: d.plural_label ?? d.id ?? '',
             rows: [
               { field: 'domain_id', value: d.id },
               { field: 'singular_label', value: d.singular_label },
@@ -113,14 +143,14 @@ export function settingsCards(
         {
           card: 'dashboard_buckets',
           rows: [
-            { field: 'by_status', value: bucketList(config.dashboardBuckets?.by_status) },
+            { field: 'by_status', value: bucketList(config?.dashboardBuckets?.by_status) },
             {
               field: 'by_initiated_action_status',
-              value: bucketList(config.dashboardBuckets?.by_initiated_action_status),
+              value: bucketList(config?.dashboardBuckets?.by_initiated_action_status),
             },
             {
               field: 'by_received_action_status',
-              value: bucketList(config.dashboardBuckets?.by_received_action_status),
+              value: bucketList(config?.dashboardBuckets?.by_received_action_status),
             },
           ],
         },
@@ -131,37 +161,34 @@ export function settingsCards(
         {
           card: 'bulk_upload',
           rows: [
-            { field: 'bulk_max_rows', value: settings.onboarding.bulk_max_rows },
+            { field: 'bulk_max_rows', value: settings?.onboarding?.bulk_max_rows },
             {
               field: 'bulk_max_mb',
-              value:
-                config.bulk_upload_max_bytes === undefined
-                  ? undefined
-                  : Math.round(config.bulk_upload_max_bytes / BYTES_PER_MB),
+              value: megabytes(config?.bulk_upload_max_bytes),
             },
-            { field: 'csv_array_delimiter', value: settings.onboarding.csv_array_delimiter },
-            { field: 'presume_consent', value: settings.onboarding.presume_consent },
+            { field: 'csv_array_delimiter', value: settings?.onboarding?.csv_array_delimiter },
+            { field: 'presume_consent', value: settings?.onboarding?.presume_consent },
           ],
         },
-        ...Object.entries(config.registration_modes ?? {}).map(([key, mode]): SettingsCard => ({
+        ...Object.entries(config?.registration_modes ?? {}).map(([key, mode]): SettingsCard => ({
           card: 'registration_mode',
           name: key,
           rows: [
-            { field: 'submission_shape', value: mode.submission_shape },
-            { field: 'signals_cta', value: mode.signals_cta },
+            { field: 'submission_shape', value: mode?.submission_shape },
+            { field: 'signals_cta', value: mode?.signals_cta },
           ],
         })),
         {
           card: 'public_registration',
           rows: [
-            { field: 'submit_max', value: settings.onboarding.public_submit_rate.max },
+            { field: 'submit_max', value: settings?.onboarding?.public_submit_rate?.max },
             {
               field: 'submit_window_seconds',
-              value: settings.onboarding.public_submit_rate.window_seconds,
+              value: settings?.onboarding?.public_submit_rate?.window_seconds,
             },
             {
               field: 'signals_ui_urls',
-              value: Object.entries(config.signals_ui_urls ?? {}).map(
+              value: Object.entries(config?.signals_ui_urls ?? {}).map(
                 ([domain, url]) => `${domain}: ${url}`,
               ),
             },
@@ -170,10 +197,10 @@ export function settingsCards(
         {
           card: 'invites',
           rows: [
-            { field: 'invite_max_recipients', value: settings.onboarding.invite_max_recipients },
+            { field: 'invite_max_recipients', value: settings?.onboarding?.invite_max_recipients },
             {
               field: 'pending_grace_hours',
-              value: Math.round(settings.onboarding.registration_pending_grace_ms / MS_PER_HOUR),
+              value: hours(settings?.onboarding?.registration_pending_grace_ms),
             },
           ],
         },
@@ -182,7 +209,9 @@ export function settingsCards(
           rows: [
             {
               field: 'phone_countries',
-              value: settings.onboarding.phone_countries.map((c) => `${c.country} ${c.code}`),
+              value: (settings?.onboarding?.phone_countries ?? []).map((c) =>
+                joined(c.country, c.code),
+              ),
             },
           ],
         },
@@ -193,42 +222,43 @@ export function settingsCards(
         {
           card: 'hierarchy',
           rows: [
-            { field: 'max_depth', value: hierarchy.limits.max_depth },
-            { field: 'max_children', value: hierarchy.limits.max_children },
-            { field: 'max_total_orgs', value: hierarchy.limits.max_total_orgs },
-            { field: 'total_orgs', value: hierarchy.total_orgs },
+            { field: 'max_depth', value: hierarchy?.limits?.max_depth },
+            { field: 'max_children', value: hierarchy?.limits?.max_children },
+            { field: 'max_total_orgs', value: hierarchy?.limits?.max_total_orgs },
+            { field: 'total_orgs', value: hierarchy?.total_orgs },
           ],
         },
         {
           card: 'roles',
           rows: [
-            { field: 'invite_role_label', value: config.organisation?.invite_role_label },
-            { field: 'custom_roles', value: config.features?.custom_roles },
-            { field: 'owner_self_add', value: config.features?.owner_self_add },
+            { field: 'invite_role_label', value: config?.organisation?.invite_role_label },
+            { field: 'custom_roles', value: config?.features?.custom_roles },
+            { field: 'owner_self_add', value: config?.features?.owner_self_add },
           ],
         },
         {
           card: 'access_control',
-          rows: [{ field: 'rbac_mode', value: settings.access.rbac_mode }],
+          rows: [{ field: 'rbac_mode', value: settings?.access?.rbac_mode }],
         },
         {
           card: 'network_admins',
-          rows: [{ field: 'admin_emails', value: settings.access.admin_emails }],
+          rows: [{ field: 'admin_emails', value: settings?.access?.admin_emails }],
         },
       ];
 
     case 'communication': {
-      const { support, campaigns } = settings.communication;
+      const support = settings?.communication?.support;
+      const campaigns = settings?.communication?.campaigns;
       return [
         {
           card: 'support',
           rows: [
-            { field: 'support_enabled', value: support.enabled },
-            { field: 'support_email', value: support.email },
-            { field: 'attachment_max_files', value: support.attachment_max_files },
+            { field: 'support_enabled', value: support?.enabled },
+            { field: 'support_email', value: support?.email },
+            { field: 'attachment_max_files', value: support?.attachment_max_files },
             {
               field: 'attachment_max_mb',
-              value: Math.round(support.attachment_max_total_bytes / BYTES_PER_MB),
+              value: megabytes(support?.attachment_max_total_bytes),
             },
           ],
         },
@@ -236,34 +266,35 @@ export function settingsCards(
           card: 'campaign',
           name: channel,
           rows: [
-            { field: 'max_items', value: campaigns[channel].max_items },
-            { field: 'submit_max', value: campaigns[channel].submit_max },
-            { field: 'submit_window_seconds', value: campaigns[channel].submit_window_seconds },
-            { field: 'max_active_per_org', value: campaigns[channel].max_active_per_org },
+            { field: 'max_items', value: campaigns?.[channel]?.max_items },
+            { field: 'submit_max', value: campaigns?.[channel]?.submit_max },
+            { field: 'submit_window_seconds', value: campaigns?.[channel]?.submit_window_seconds },
+            { field: 'max_active_per_org', value: campaigns?.[channel]?.max_active_per_org },
           ],
         })),
       ];
     }
 
     case 'integrations': {
-      const { signals, storage } = settings.integrations;
+      const signals = settings?.integrations?.signals;
+      const storage = settings?.integrations?.storage;
       return [
         {
           card: 'signals',
           rows: [
-            { field: 'configured', value: signals.configured },
-            { field: 'base_url', value: signals.base_url },
-            { field: 'auth_mode', value: signals.auth_mode },
-            { field: 'item_network', value: signals.item_network },
-            { field: 'acting_org_id', value: signals.acting_org_id },
+            { field: 'configured', value: signals?.configured },
+            { field: 'base_url', value: signals?.base_url },
+            { field: 'auth_mode', value: signals?.auth_mode },
+            { field: 'item_network', value: signals?.item_network },
+            { field: 'acting_org_id', value: signals?.acting_org_id },
           ],
         },
         {
           card: 'storage',
           rows: [
-            { field: 'storage_provider', value: storage.provider },
-            { field: 'storage_bucket', value: storage.bucket },
-            { field: 'storage_region', value: storage.region },
+            { field: 'storage_provider', value: storage?.provider },
+            { field: 'storage_bucket', value: storage?.bucket },
+            { field: 'storage_region', value: storage?.region },
           ],
         },
       ];

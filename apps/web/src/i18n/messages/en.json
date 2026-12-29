@@ -1419,7 +1419,7 @@
         },
         "instance": {
           "title": "Instance",
-          "subtitle": "Identity, brand and environment of this Blue Dots instance."
+          "subtitle": "Identity and brand of this Blue Dots instance."
         },
         "profile-types": {
           "title": "Profile Types",
@@ -1449,7 +1449,6 @@
       "cards": {
         "identity": "Identity",
         "brand": "Brand",
-        "environment": "Environment",
         "languages": "Languages",
         "profile_type": "Profile Type: {name}",
         "dashboard_buckets": "Dashboard Buckets",
@@ -1481,9 +1480,6 @@
         "primary_color": "Primary Colour",
         "accent_color": "Accent Colour",
         "attribution": "Attribution",
-        "environment": "Environment",
-        "portal_url": "Portal URL",
-        "public_link_base_url": "Public Link Base URL",
         "enabled_languages": "Enabled Languages",
         "domain_id": "ID",
         "singular_label": "Singular Label",
@@ -1552,7 +1548,9 @@
           }
         }
       },
-      "configuration_tab_label": "Configuration settings"
+      "configuration_tab_label": "Configuration settings",
+      "unavailable": "These settings are not available right now. Please try again later.",
+      "partly_unavailable": "Some settings could not be loaded, so they are not shown."
     }
   },
   "page_error": {

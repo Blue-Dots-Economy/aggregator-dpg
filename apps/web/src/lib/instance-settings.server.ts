@@ -10,9 +10,8 @@
 
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
-import { OrgHierarchyResponseSchema } from '@aggregator-dpg/shared-primitives/user-org';
 import { getConsoleActor } from './console-actor';
-import { consoleRead } from './console-api.server';
+import { consoleReadOptional } from './console-api.server';
 
 /** The tabs of the Configuration page, in display order; the value is the `?tab=` query value. */
 export const SETTINGS_SECTIONS = [
@@ -28,125 +27,131 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 /** Path of the Configuration settings page. */
 export const SETTINGS_CONFIGURATION_PATH = '/console/settings/configuration';
 
+/** A text value; missing, null or of another type reads as not set. */
+const text = z.string().nullish().catch(undefined);
+/** A number value; missing, null or of another type reads as not set. */
+const count = z.number().nullish().catch(undefined);
+/** A yes / no value; missing, null or of another type reads as not set. */
+const flag = z.boolean().nullish().catch(undefined);
+/** A list of texts; missing or malformed reads as not set. */
+const texts = z.array(z.string()).optional().catch(undefined);
+/** Labels keyed by value; missing or malformed reads as not set. */
+const labels = z.record(z.string(), z.string()).optional().catch(undefined);
+
+/**
+ * A group of values that may be missing. A group that is not an object reads
+ * as not set, and so does each value in it, so one bad field never fails the
+ * whole read.
+ */
+function group<T extends z.ZodRawShape>(shape: T) {
+  return z.object(shape).optional().catch(undefined);
+}
+
+/** A list of groups; missing or malformed reads as empty. */
+function groups<T extends z.ZodRawShape>(shape: T) {
+  return z.array(z.object(shape)).catch([]).optional();
+}
+
 /** Limits of one campaign channel. */
-const CampaignLimitsSchema = z.object({
-  max_items: z.number(),
-  submit_window_seconds: z.number(),
-  submit_max: z.number(),
-  max_active_per_org: z.number(),
+const campaignLimits = group({
+  max_items: count,
+  submit_window_seconds: count,
+  submit_max: count,
+  max_active_per_org: count,
 });
 
-/** Body of `GET /v1/instance/settings`. */
+/** Body of `GET /v1/instance/settings`. Every group and value is optional here. */
 const InstanceSettingsSchema = z.object({
-  instance: z.object({
-    environment: z.string().nullable(),
-    description: z.string().nullable(),
-    portal_url: z.string(),
-    public_link_base_url: z.string(),
+  instance: group({ description: text }),
+  profile_types: groups({
+    domain: text,
+    identity_fields: group({ name: text, phone: text, email: text }),
   }),
-  profile_types: z.array(
-    z.object({
-      domain: z.string(),
-      item_type: z.string(),
-      identity_fields: z.object({
-        name: z.string(),
-        phone: z.string(),
-        email: z.string().optional(),
-      }),
-    }),
-  ),
-  onboarding: z.object({
-    bulk_max_rows: z.number(),
-    presume_consent: z.boolean(),
-    csv_array_delimiter: z.string(),
-    public_submit_rate: z.object({ window_seconds: z.number(), max: z.number() }),
-    invite_max_recipients: z.number(),
-    registration_pending_grace_ms: z.number(),
-    phone_countries: z.array(z.object({ country: z.string(), code: z.string() })),
+  onboarding: group({
+    bulk_max_rows: count,
+    presume_consent: flag,
+    csv_array_delimiter: text,
+    public_submit_rate: group({ window_seconds: count, max: count }),
+    invite_max_recipients: count,
+    registration_pending_grace_ms: count,
+    phone_countries: groups({ country: text, code: text }),
   }),
-  access: z.object({ rbac_mode: z.string(), admin_emails: z.array(z.string()) }),
-  communication: z.object({
-    support: z.object({
-      enabled: z.boolean(),
-      email: z.string().nullable(),
-      attachment_max_files: z.number(),
-      attachment_max_total_bytes: z.number(),
+  access: group({ rbac_mode: text, admin_emails: texts }),
+  communication: group({
+    support: group({
+      enabled: flag,
+      email: text,
+      attachment_max_files: count,
+      attachment_max_total_bytes: count,
     }),
-    campaigns: z.object({
-      export: CampaignLimitsSchema,
-      voice: CampaignLimitsSchema,
-      email: CampaignLimitsSchema,
-    }),
+    campaigns: group({ export: campaignLimits, voice: campaignLimits, email: campaignLimits }),
   }),
-  integrations: z.object({
-    signals: z.object({
-      configured: z.boolean(),
-      base_url: z.string().nullable(),
-      auth_mode: z.string(),
-      item_network: z.string(),
-      acting_org_id: z.string().nullable(),
+  integrations: group({
+    signals: group({
+      configured: flag,
+      base_url: text,
+      auth_mode: text,
+      item_network: text,
+      acting_org_id: text,
     }),
-    storage: z.object({ provider: z.string(), bucket: z.string(), region: z.string() }),
+    storage: group({ provider: text, bucket: text, region: text }),
   }),
 });
 export type InstanceSettings = z.infer<typeof InstanceSettingsSchema>;
 
-/** The parts of `GET /v1/aggregator-config` the Settings pages show. */
+/** The parts of `GET /v1/aggregator-config` the Settings pages show, all optional here. */
 const PublicConfigSchema = z.object({
-  aggregator: z.object({
-    name: z.string(),
-    legal_name: z.string().optional(),
-    contact_email: z.string().optional(),
+  aggregator: group({ name: text, legal_name: text, contact_email: text }),
+  brand: group({
+    short_name: text,
+    long_name: text,
+    tagline: text,
+    url_slug: text,
+    primary_color: text,
+    accent_color: text,
+    attribution: groups({ label: text, name: text }),
   }),
-  brand: z.object({
-    short_name: z.string(),
-    long_name: z.string(),
-    tagline: z.string().optional(),
-    url_slug: z.string(),
-    primary_color: z.string().optional(),
-    accent_color: z.string().optional(),
-    attribution: z.array(z.object({ label: z.string(), name: z.string() })).optional(),
+  network: group({ id: text, display_name: text }),
+  domains: groups({
+    id: text,
+    plural_label: text,
+    singular_label: text,
+    item_type: text,
+    guardian_consent_required: flag,
+    go_live_required: texts,
+    verification: group({ enabled: flag }),
   }),
-  network: z.object({ id: z.string(), display_name: z.string().optional() }),
-  domains: z.array(
-    z.object({
-      id: z.string(),
-      label: z.string(),
-      plural_label: z.string(),
-      singular_label: z.string(),
-      item_type: z.string(),
-      guardian_consent_required: z.boolean().optional(),
-      go_live_required: z.array(z.string()).optional(),
-      verification: z.object({ enabled: z.boolean() }).optional(),
-    }),
-  ),
-  dashboardBuckets: z
-    .object({
-      by_status: z.record(z.string(), z.string()).optional(),
-      by_initiated_action_status: z.record(z.string(), z.string()).optional(),
-      by_received_action_status: z.record(z.string(), z.string()).optional(),
-    })
-    .optional(),
+  dashboardBuckets: group({
+    by_status: labels,
+    by_initiated_action_status: labels,
+    by_received_action_status: labels,
+  }),
   registration_modes: z
-    .record(
-      z.string(),
-      z.object({ submission_shape: z.string().optional(), signals_cta: z.boolean().optional() }),
-    )
-    .optional(),
-  signals_ui_urls: z.record(z.string(), z.string()).optional(),
-  features: z
-    .object({ custom_roles: z.boolean().optional(), owner_self_add: z.string().optional() })
-    .optional(),
-  bulk_upload_max_bytes: z.number().optional(),
-  organisation: z.object({ invite_role_label: z.string().optional() }).optional(),
+    .record(z.string(), group({ submission_shape: text, signals_cta: flag }))
+    .optional()
+    .catch(undefined),
+  signals_ui_urls: labels,
+  features: group({ custom_roles: flag, owner_self_add: text }),
+  bulk_upload_max_bytes: count,
+  organisation: group({ invite_role_label: text }),
 });
 export type PublicConfig = z.infer<typeof PublicConfigSchema>;
 
-/** Everything the Settings pages render. */
+/** The parts of `GET /v1/org/hierarchy` the Settings pages show, all optional here. */
+const HierarchySchema = z.object({
+  limits: group({ max_depth: count, max_children: count, max_total_orgs: count }),
+  total_orgs: count,
+});
+export type Hierarchy = z.infer<typeof HierarchySchema>;
+
+/**
+ * Everything the Settings pages render. A read that failed is `null`; the
+ * pages then leave its values out.
+ */
 export interface SettingsData {
-  settings: InstanceSettings;
-  config: PublicConfig;
-  hierarchy: z.infer<typeof OrgHierarchyResponseSchema>;
+  settings: InstanceSettings | null;
+  config: PublicConfig | null;
+  hierarchy: Hierarchy | null;
 }
 
 /**
@@ -162,15 +167,18 @@ export async function requireNetworkAdminPage(): Promise<void> {
 /**
  * Reads the configuration the Settings pages show.
  *
- * @returns The three reads, each checked against its schema.
- * @throws Navigation (redirect / notFound) when a read is refused.
+ * A read that fails or answers with an unexpected body gives `null` for that
+ * source, so the page still renders with the rest.
+ *
+ * @returns The three reads.
+ * @throws Navigation (`notFound`) for a caller who is not the network admin.
  */
 export async function readSettingsData(): Promise<SettingsData> {
   await requireNetworkAdminPage();
   const [settings, config, hierarchy] = await Promise.all([
-    consoleRead('/v1/instance/settings', InstanceSettingsSchema),
-    consoleRead('/v1/aggregator-config', PublicConfigSchema),
-    consoleRead('/v1/org/hierarchy', OrgHierarchyResponseSchema),
+    consoleReadOptional('/v1/instance/settings', InstanceSettingsSchema),
+    consoleReadOptional('/v1/aggregator-config', PublicConfigSchema),
+    consoleReadOptional('/v1/org/hierarchy', HierarchySchema),
   ]);
   return { settings, config, hierarchy };
 }

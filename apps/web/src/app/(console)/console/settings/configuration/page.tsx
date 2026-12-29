@@ -38,6 +38,7 @@ export default async function ConsoleConfigurationSettingsPage({
     readSettingsData(),
   ]);
   const section = SETTINGS_SECTIONS.find((s) => s === params.tab) ?? SETTINGS_SECTIONS[0];
+  const cards = settingsCards(section, data, getEnabledLocales());
   return (
     <>
       <Topbar
@@ -57,7 +58,8 @@ export default async function ConsoleConfigurationSettingsPage({
         />
         <SettingsCards
           intro={t(`settings.pages.${section}.subtitle`)}
-          cards={settingsCards(section, data, getEnabledLocales())}
+          cards={cards}
+          incomplete={cards.length === 0 || Object.values(data).includes(null)}
         />
       </div>
     </>

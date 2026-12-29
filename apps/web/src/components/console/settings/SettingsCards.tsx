@@ -14,7 +14,6 @@ type Translate = Awaited<ReturnType<typeof getTranslations<'console'>>>;
 const CARD_ICON: Readonly<Record<string, IconName>> = {
   identity: 'globe',
   brand: 'spark',
-  environment: 'external',
   languages: 'message',
   profile_type: 'users',
   dashboard_buckets: 'trending',
@@ -64,11 +63,13 @@ function valueText(value: SettingValue, t: Translate): string {
  *
  * @param props.intro - One line saying what the cards cover.
  * @param props.cards - The cards, in display order.
+ * @param props.incomplete - True when a configuration read failed or no card has a value.
  */
 export async function SettingsCards({
   intro,
   cards,
-}: Readonly<{ intro: string; cards: readonly SettingsCard[] }>) {
+  incomplete,
+}: Readonly<{ intro: string; cards: readonly SettingsCard[]; incomplete: boolean }>) {
   const t = await getTranslations('console');
   return (
     <div className="flex flex-col gap-4">
@@ -80,6 +81,14 @@ export async function SettingsCards({
         </span>
         {t('settings.read_only_note')}
       </p>
+      {incomplete ? (
+        <p
+          role="status"
+          className="rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900"
+        >
+          {t(cards.length === 0 ? 'settings.unavailable' : 'settings.partly_unavailable')}
+        </p>
+      ) : null}
       {cards.map((c) => {
         const Icon = I[CARD_ICON[c.card] ?? 'globe'];
         return (
