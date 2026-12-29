@@ -1550,7 +1550,55 @@
       },
       "configuration_tab_label": "Configuration settings",
       "unavailable": "These settings are not available right now. Please try again later.",
-      "partly_unavailable": "Some settings could not be loaded, so they are not shown."
+      "partly_unavailable": "Some settings could not be loaded, so they are not shown.",
+      "attributes": {
+        "heading": "Attributes",
+        "columns": {
+          "attribute": "Attribute",
+          "key": "Key",
+          "type": "Type",
+          "required": "Required",
+          "private": "Private",
+          "rules": "Rules",
+          "values": "Allowed Values"
+        },
+        "types": {
+          "text": "Text",
+          "number": "Number",
+          "whole_number": "Whole Number",
+          "yes_no": "Yes / No",
+          "choice": "Choice",
+          "date": "Date",
+          "email": "Email",
+          "link": "Link",
+          "group": "Group",
+          "other": "Other"
+        },
+        "list_of": "{type} (List)",
+        "rules": {
+          "range": "{min} to {max}",
+          "min": "Minimum {value}",
+          "max": "Maximum {value}",
+          "length_range": "Length {min} to {max}",
+          "min_length": "Minimum length {value}",
+          "max_length": "Maximum length {value}",
+          "format": "Format: {value}",
+          "pattern": "Pattern",
+          "unique": "No repeated values"
+        },
+        "required": "Required",
+        "private": "Private",
+        "conditional": "Conditional",
+        "more_values": "+{count} more",
+        "count_total": "{count, plural, one {# Attribute} other {# Attributes}}",
+        "count_required": "{count} Required",
+        "count_private": "{count} Private",
+        "other_section": "Other",
+        "none": "This profile type has no attributes.",
+        "unavailable": "The attributes could not be loaded. Please try again later.",
+        "profile_type_label": "Profile type",
+        "item_type_label": "Item type"
+      }
     }
   },
   "page_error": {

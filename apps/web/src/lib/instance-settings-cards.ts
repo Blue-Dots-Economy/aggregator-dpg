@@ -10,7 +10,7 @@ import type { SettingsData, SettingsSection } from './instance-settings.server';
 /** A value as read from the configuration, before it is turned into text. */
 export type SettingValue = string | number | boolean | null | undefined | readonly string[];
 
-/** One label / value row. `field` is the key under `console.settings?.fields`. */
+/** One label / value row. `field` is the key under `console.settings.fields`. */
 export interface SettingsRow {
   field: string;
   value: SettingValue;
@@ -19,12 +19,14 @@ export interface SettingsRow {
 /**
  * One card of a Settings page.
  *
- * `card` is the key under `console.settings?.cards`. `name` is set when the
- * same card repeats, once per profile type or campaign channel.
+ * `card` is the key under `console.settings.cards`. `name` is set when the
+ * same card repeats, once per profile type or campaign channel. `id` is the
+ * profile type's domain id on a profile type card.
  */
 export interface SettingsCard {
   card: string;
   name?: string;
+  id?: string | undefined;
   rows: SettingsRow[];
 }
 
@@ -125,6 +127,7 @@ function allCards(
           )?.identity_fields;
           return {
             card: 'profile_type',
+            id: d.id ?? undefined,
             name: d.plural_label ?? d.id ?? '',
             rows: [
               { field: 'domain_id', value: d.id },

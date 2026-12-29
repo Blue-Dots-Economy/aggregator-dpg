@@ -1,6 +1,7 @@
 /**
- * The tab bar of a Settings page. Each tab is a link that sets `?tab=`, so the
- * open tab is in the URL and the page renders on the server.
+ * The tab bar of a Settings page. Each tab is a link that sets a query value
+ * (`?tab=` unless told otherwise), so the open tab is in the URL and the page
+ * renders on the server.
  */
 
 import Link from 'next/link';
@@ -21,13 +22,24 @@ export interface SettingsTab {
  * @param props.path - The page's path, without a query.
  * @param props.tabs - The tabs, in display order.
  * @param props.active - The `key` of the open tab.
+ * @param props.param - The query parameter the tabs set. Defaults to `tab`.
+ * @param props.keep - Other query values every tab link keeps.
  */
 export function SettingsTabs({
   label,
   path,
   tabs,
   active,
-}: Readonly<{ label: string; path: string; tabs: readonly SettingsTab[]; active: string }>) {
+  param = 'tab',
+  keep,
+}: Readonly<{
+  label: string;
+  path: string;
+  tabs: readonly SettingsTab[];
+  active: string;
+  param?: string;
+  keep?: Readonly<Record<string, string>>;
+}>) {
   return (
     <nav
       aria-label={label}
@@ -38,7 +50,7 @@ export function SettingsTabs({
         return (
           <Link
             key={tab.key}
-            href={`${path}?tab=${tab.key}`}
+            href={`${path}?${new URLSearchParams({ ...keep, [param]: tab.key }).toString()}`}
             aria-current={active === tab.key ? 'page' : undefined}
             className={cn(
               'flex min-h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-4 text-[13.5px] font-semibold',

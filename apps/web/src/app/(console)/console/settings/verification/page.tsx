@@ -1,7 +1,8 @@
 /**
- * Verification settings: three tabs, each a "Coming soon" placeholder.
+ * Verification settings: three tabs, each a "Coming soon" placeholder. The
+ * Attestation and VC tabs also list the attributes of the chosen profile type.
  *
- * `?tab=` picks the tab; an unknown value opens the first.
+ * `?tab=` picks the tab and `?type=` the profile type; an unknown value opens the first.
  */
 
 import { getTranslations } from 'next-intl/server';
@@ -10,17 +11,15 @@ import {
   VERIFICATION_TABS,
   VerificationComingSoon,
 } from '@/components/console/settings/VerificationComingSoon';
-import { networkDomains } from '@/lib/console-domains.server';
-import { requireNetworkAdminPage } from '@/lib/instance-settings.server';
+import { readProfileTypes } from '@/lib/profile-type-attributes.server';
 
 export default async function ConsoleVerificationSettingsPage({
   searchParams,
-}: Readonly<{ searchParams: Promise<{ tab?: string }> }>) {
-  await requireNetworkAdminPage();
-  const [t, params, domains] = await Promise.all([
+}: Readonly<{ searchParams: Promise<{ tab?: string; type?: string; item?: string }> }>) {
+  const [t, params, profileTypes] = await Promise.all([
     getTranslations('console'),
     searchParams,
-    networkDomains(),
+    readProfileTypes(),
   ]);
   const tab = VERIFICATION_TABS.find((v) => v === params.tab) ?? VERIFICATION_TABS[0];
   return (
@@ -29,7 +28,12 @@ export default async function ConsoleVerificationSettingsPage({
         title={t('settings.pages.verification.title')}
         subtitle={t('settings.pages.verification.subtitle')}
       />
-      <VerificationComingSoon tab={tab} profileTypes={domains.map((d) => d.label)} />
+      <VerificationComingSoon
+        tab={tab}
+        profileTypes={profileTypes}
+        type={params.type}
+        item={params.item}
+      />
     </>
   );
 }

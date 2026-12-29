@@ -8,10 +8,13 @@
 import { getTranslations } from 'next-intl/server';
 import { Topbar } from '@/components/shell/Topbar';
 import { SettingsCards } from '@/components/console/settings/SettingsCards';
+import { ProfileTypeAttributeView } from '@/components/console/settings/ProfileTypeAttributeView';
 import { SettingsTabs } from '@/components/console/settings/SettingsTabs';
 import { getEnabledLocales } from '@/i18n/config';
 import type { IconName } from '@/icons';
 import { settingsCards } from '@/lib/instance-settings-cards';
+import { PROFILE_TYPE_PARAM, pick } from '@/lib/profile-type-attributes';
+import { readProfileTypes } from '@/lib/profile-type-attributes.server';
 import {
   SETTINGS_CONFIGURATION_PATH,
   SETTINGS_SECTIONS,
@@ -31,14 +34,22 @@ const TAB_ICON: Readonly<Record<SettingsSection, IconName>> = {
 
 export default async function ConsoleConfigurationSettingsPage({
   searchParams,
-}: Readonly<{ searchParams: Promise<{ tab?: string }> }>) {
+}: Readonly<{ searchParams: Promise<{ tab?: string; type?: string; item?: string }> }>) {
   const [t, params, data] = await Promise.all([
     getTranslations('console'),
     searchParams,
     readSettingsData(),
   ]);
   const section = SETTINGS_SECTIONS.find((s) => s === params.tab) ?? SETTINGS_SECTIONS[0];
-  const cards = settingsCards(section, data, getEnabledLocales());
+  const allCards = settingsCards(section, data, getEnabledLocales());
+  const onProfileTypes = section === 'profile-types';
+  const profileTypes = onProfileTypes ? await readProfileTypes() : null;
+  const profileType = pick(profileTypes ?? [], (p) => p.domain, params.type);
+  // Only the chosen profile type's summary card is shown.
+  const cards = profileType
+    ? allCards.filter((c) => c.card !== 'profile_type' || c.id === profileType.domain)
+    : allCards;
+  const keep = { tab: section, ...(profileType ? { type: profileType.domain } : {}) };
   return (
     <>
       <Topbar
@@ -56,10 +67,35 @@ export default async function ConsoleConfigurationSettingsPage({
             icon: TAB_ICON[s],
           }))}
         />
+        {profileTypes && profileTypes.length > 1 && profileType ? (
+          <SettingsTabs
+            label={t('settings.attributes.profile_type_label')}
+            path={SETTINGS_CONFIGURATION_PATH}
+            param={PROFILE_TYPE_PARAM}
+            keep={{ tab: section }}
+            active={profileType.domain}
+            tabs={profileTypes.map((p) => ({ key: p.domain, title: p.label, icon: 'users' }))}
+          />
+        ) : null}
         <SettingsCards
           intro={t(`settings.pages.${section}.subtitle`)}
           cards={cards}
           incomplete={cards.length === 0 || Object.values(data).includes(null)}
+          after={
+            onProfileTypes
+              ? {
+                  card: 'profile_type',
+                  content: (
+                    <ProfileTypeAttributeView
+                      profileType={profileType}
+                      item={params.item}
+                      path={SETTINGS_CONFIGURATION_PATH}
+                      keep={keep}
+                    />
+                  ),
+                }
+              : undefined
+          }
         />
       </div>
     </>
