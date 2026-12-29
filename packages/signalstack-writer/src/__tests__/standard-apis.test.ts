@@ -101,6 +101,7 @@ describe('HttpSignalStackWriter.onboard (standard APIs)', () => {
     const res = await writerWith(fetchMock).onboard(
       buildOnboardInput({
         actingOrgId: 'org-9',
+        coordinatorId: 'coordinator-1',
         requestId: 'req-7',
         phoneNumber: '+919876543210',
         email: 'asha@example.com',
@@ -128,6 +129,7 @@ describe('HttpSignalStackWriter.onboard (standard APIs)', () => {
     expect(a.headers).toMatchObject({
       'x-api-key': 'k',
       'x-acting-org-id': 'org-9',
+      'x-acting-coordinator-id': 'coordinator-1',
       'x-request-id': 'req-7',
       'idempotency-key': 'link-sub-1',
     });
@@ -151,6 +153,7 @@ describe('HttpSignalStackWriter.onboard (standard APIs)', () => {
     expect(i.headers).toMatchObject({
       'idempotency-key': 'link-sub-1',
       'x-acting-org-id': 'org-9',
+      'x-acting-coordinator-id': 'coordinator-1',
     });
     expect(i.body).toEqual({
       item_network: 'blue_dot',
@@ -511,7 +514,12 @@ describe('HttpSignalStackWriter.onboard (standard APIs)', () => {
 });
 
 describe('HttpSignalStackWriter.probeUser (accounts/search)', () => {
-  const probe = { actingOrgId: 'org-9', network: 'blue_dot', domain: 'seeker' };
+  const probe = {
+    actingOrgId: 'org-9',
+    coordinatorId: 'coordinator-1',
+    network: 'blue_dot',
+    domain: 'seeker',
+  };
 
   it('posts the phone number (not the email) with network and domain', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(json(200, { data: [] }));
@@ -648,7 +656,9 @@ describe('HttpSignalStackWriter.probeUser (accounts/search)', () => {
   it('refuses missing input without calling Signals', async () => {
     const fetchMock = vi.fn<typeof fetch>();
     const w = writerWith(fetchMock);
-    expect((await w.probeUser({ ...probe, actingOrgId: '' })).success).toBe(false);
+    expect(
+      (await w.probeUser({ ...probe, actingOrgId: '', coordinatorId: 'coordinator-1' })).success,
+    ).toBe(false);
     expect((await w.probeUser({ ...probe })).success).toBe(false);
     expect((await w.probeUser({ ...probe, domain: '', email: 'a@b.c' })).success).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -693,6 +703,7 @@ describe('HttpSignalStackWriter.fetchDecryptedProfiles (GET /items)', () => {
       );
     const res = await writerWith(fetchMock).fetchDecryptedProfiles({
       actingOrgId: 'org-9',
+      coordinatorId: 'coordinator-1',
       itemIds: [...ids, 'id-0'],
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -738,7 +749,11 @@ describe('HttpSignalStackWriter.fetchDecryptedProfiles (GET /items)', () => {
     });
     const plain = await writerWith(
       vi.fn<typeof fetch>().mockResolvedValueOnce(json(200, { data: [verifiedRow] })),
-    ).fetchDecryptedProfiles({ actingOrgId: 'org-9', itemIds: [ITEM_ID] });
+    ).fetchDecryptedProfiles({
+      actingOrgId: 'org-9',
+      coordinatorId: 'coordinator-1',
+      itemIds: [ITEM_ID],
+    });
     expect(plain.success && plain.value.profiles[0]).toMatchObject({
       verification_status: 'verified',
       verified_fields: ['name'],
@@ -748,7 +763,12 @@ describe('HttpSignalStackWriter.fetchDecryptedProfiles (GET /items)', () => {
 
     const short = await writerWith(
       vi.fn<typeof fetch>().mockResolvedValueOnce(json(200, { data: [verifiedRow] })),
-    ).fetchDecryptedProfiles({ actingOrgId: 'org-9', itemIds: [ITEM_ID], verification: true });
+    ).fetchDecryptedProfiles({
+      actingOrgId: 'org-9',
+      coordinatorId: 'coordinator-1',
+      itemIds: [ITEM_ID],
+      verification: true,
+    });
     expect(!short.success && short.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
   });
 
@@ -770,6 +790,7 @@ describe('HttpSignalStackWriter.fetchDecryptedProfiles (GET /items)', () => {
     );
     const res = await writerWith(fetchMock).fetchDecryptedProfiles({
       actingOrgId: 'org-9',
+      coordinatorId: 'coordinator-1',
       itemIds: [ITEM_ID],
       contact: ['phone'],
       verification: true,
@@ -790,6 +811,7 @@ describe('HttpSignalStackWriter.fetchDecryptedProfiles (GET /items)', () => {
     const noVerify = vi.fn<typeof fetch>().mockResolvedValueOnce(json(200, { data: [item()] }));
     await writerWith(noVerify).fetchDecryptedProfiles({
       actingOrgId: 'org-9',
+      coordinatorId: 'coordinator-1',
       itemIds: [ITEM_ID],
       fields: [],
       contact: true,
@@ -801,6 +823,7 @@ describe('HttpSignalStackWriter.fetchDecryptedProfiles (GET /items)', () => {
       .mockResolvedValueOnce(json(200, { data: [item({ verification: VERIFICATION })] }));
     const res = await writerWith(fetchMock).fetchDecryptedProfiles({
       actingOrgId: 'org-9',
+      coordinatorId: 'coordinator-1',
       itemIds: [ITEM_ID],
       fields: [],
       verification: true,
@@ -817,24 +840,47 @@ describe('HttpSignalStackWriter.fetchDecryptedProfiles (GET /items)', () => {
     const refused = vi.fn<typeof fetch>().mockResolvedValueOnce(problem(403, 'MISSING_CAPABILITY'));
     const r1 = await writerWith(refused).fetchDecryptedProfiles({
       actingOrgId: 'o',
+      coordinatorId: 'coordinator-1',
       itemIds: ['a'],
     });
     expect(!r1.success && r1.error.code).toBe('SIGNALSTACK_FORBIDDEN');
     const bad = vi.fn<typeof fetch>().mockResolvedValueOnce(json(200, { profiles: [] }));
-    const r2 = await writerWith(bad).fetchDecryptedProfiles({ actingOrgId: 'o', itemIds: ['a'] });
+    const r2 = await writerWith(bad).fetchDecryptedProfiles({
+      actingOrgId: 'o',
+      coordinatorId: 'coordinator-1',
+      itemIds: ['a'],
+    });
     expect(!r2.success && r2.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
     const down = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError('down'));
-    const r3 = await writerWith(down).fetchDecryptedProfiles({ actingOrgId: 'o', itemIds: ['a'] });
+    const r3 = await writerWith(down).fetchDecryptedProfiles({
+      actingOrgId: 'o',
+      coordinatorId: 'coordinator-1',
+      itemIds: ['a'],
+    });
     expect(!r3.success && r3.error.code).toBe('SIGNALSTACK_TRANSPORT_FAILED');
   });
 
   it('refuses missing input without calling Signals', async () => {
     const fetchMock = vi.fn<typeof fetch>();
     const w = writerWith(fetchMock);
-    expect((await w.fetchDecryptedProfiles({ actingOrgId: '', itemIds: ['a'] })).success).toBe(
-      false,
-    );
-    expect((await w.fetchDecryptedProfiles({ actingOrgId: 'o', itemIds: [] })).success).toBe(false);
+    expect(
+      (
+        await w.fetchDecryptedProfiles({
+          actingOrgId: '',
+          coordinatorId: 'coordinator-1',
+          itemIds: ['a'],
+        })
+      ).success,
+    ).toBe(false);
+    expect(
+      (
+        await w.fetchDecryptedProfiles({
+          actingOrgId: 'o',
+          coordinatorId: 'coordinator-1',
+          itemIds: [],
+        })
+      ).success,
+    ).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -850,6 +896,7 @@ describe('StaticBearerTokenProvider', () => {
     });
     const res = await w.probeUser({
       actingOrgId: 'org-9',
+      coordinatorId: 'coordinator-1',
       phoneNumber: '+91',
       network: 'blue_dot',
       domain: 'seeker',

@@ -15,9 +15,9 @@ import type { Result } from '@aggregator-dpg/shared-primitives/result';
 
 import {
   SignalStackWriterBase,
-  type SignalStackAggregator,
   type SignalStackAttachVerificationInput,
   type SignalStackAttachVerificationResult,
+  type SignalStackCaller,
   type SignalStackDashboardExport,
   type SignalStackDashboardExportQuery,
   type SignalStackDashboardPage,
@@ -34,7 +34,6 @@ import {
   type SignalStackProfile,
   type SignalStackFieldVerification,
   type SignalStackProfileVerification,
-  type SignalStackUpsertAggregatorInput,
 } from './interface.js';
 import { resolveConsents } from './consents.js';
 
@@ -50,6 +49,8 @@ interface StoredProfile extends SignalStackProfile {
   created_by: string;
   /** Acting org id (x-acting-org-id) from the onboard call. */
   acting_org_id: string;
+  /** Coordinator the profile was onboarded by; `null` when a seed names none. */
+  coordinator_id: string | null;
   /** Channel from the onboard call. */
   channel: 'bulk' | 'link';
   /** Source id from the onboard call (bulk_upload_id or link_id). */
@@ -76,14 +77,19 @@ const NOT_APPLICABLE: SignalStackProfileVerification = {
   needs_review: false,
 };
 
+/** Whether a caller reaches a profile: same org, and the coordinator's own when both name one. */
+function reaches(caller: SignalStackCaller, profile: StoredProfile): boolean {
+  if (profile.acting_org_id !== caller.actingOrgId) return false;
+  return (
+    caller.coordinatorId === null ||
+    profile.coordinator_id === null ||
+    profile.coordinator_id === caller.coordinatorId
+  );
+}
+
 export class InMemorySignalStackWriter extends SignalStackWriterBase {
   protected readonly users: Map<string, StoredUser> = new Map();
   protected readonly profiles: Map<string, StoredProfile> = new Map();
-  /**
-   * Aggregator orgs keyed by `external_id` (our aggregator UUID). Repeated
-   * upserts return the same `org_id`.
-   */
-  protected readonly aggregators: Map<string, SignalStackAggregator> = new Map();
   /**
    * Lifecycle status for the next item-creating `onboard()` call. Cleared after
    * one use. Set via {@link setNextClassification}.
@@ -108,7 +114,6 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
   > = new Map();
   private nextUserSeq = 1;
   private nextProfileSeq = 1;
-  private nextAggregatorSeq = 1;
 
   override async onboard(
     input: SignalStackOnboardParticipantInput,
@@ -183,7 +188,7 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
     const held = Array.from(this.profiles.values()).find(
       (p) =>
         p.created_by === userId &&
-        p.acting_org_id === input.actingOrgId &&
+        reaches(input, p) &&
         p.item_network === input.network &&
         p.item_domain === input.domain,
     );
@@ -215,6 +220,7 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
       lifecycle_status: classification.lifecycle_status,
       created_by: userRow.id,
       acting_org_id: input.actingOrgId,
+      coordinator_id: input.coordinatorId,
       channel: input.channel,
       source_id: input.source_id,
     };
@@ -323,47 +329,6 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
     });
   }
 
-  /**
-   * Creates or updates an aggregator row keyed by `external_id`.
-   *
-   * The first call assigns `mem-org-N`. Later calls update `name`, `slug`, and
-   * `metadata` and return the same `org_id`.
-   *
-   * @param input - external_id, display name, slug, and optional metadata.
-   * @returns ok(SignalStackAggregator); err(BaseError) when a required field is missing.
-   */
-  override async upsertAggregator(
-    input: SignalStackUpsertAggregatorInput,
-  ): Promise<Result<SignalStackAggregator, BaseError>> {
-    if (!input?.external_id || !input?.name || !input?.slug) {
-      return err(
-        new UpstreamError('external_id, name, and slug are required', {
-          code: 'SIGNALSTACK_INPUT_INVALID',
-        }),
-      );
-    }
-    const existing = this.aggregators.get(input.external_id);
-    if (existing) {
-      const updated: SignalStackAggregator = {
-        ...existing,
-        name: input.name,
-        slug: input.slug,
-        ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
-      };
-      this.aggregators.set(input.external_id, updated);
-      return ok(updated);
-    }
-    const row: SignalStackAggregator = {
-      org_id: `mem-org-${this.nextAggregatorSeq++}`,
-      external_id: input.external_id,
-      name: input.name,
-      slug: input.slug,
-      ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
-    };
-    this.aggregators.set(input.external_id, row);
-    return ok(row);
-  }
-
   /** Test helper. Returns all stored users. */
   listUsers(): StoredUser[] {
     return Array.from(this.users.values());
@@ -372,15 +337,6 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
   /** Test helper. Returns all stored profiles. */
   listProfiles(): StoredProfile[] {
     return Array.from(this.profiles.values());
-  }
-
-  /**
-   * Test helper. Returns all stored aggregator rows.
-   *
-   * @returns Array of stored aggregator rows in insertion order.
-   */
-  listAggregators(): SignalStackAggregator[] {
-    return Array.from(this.aggregators.values());
   }
 
   /**
@@ -464,7 +420,7 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
 
     for (const id of requested) {
       const stored = this.profiles.get(id);
-      if (stored && stored.acting_org_id === query.actingOrgId) {
+      if (stored && reaches(query, stored)) {
         // Apply `fields` and `contact` the same way as the HTTP implementation.
         const row: SignalStackDecryptedProfileRow = {
           item_id: stored.item_id,
@@ -525,7 +481,7 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
     const failure = this.attachFailures.shift();
     if (failure) return err(failure);
     const stored = this.profiles.get(input.itemId);
-    if (stored?.acting_org_id !== input.actingOrgId) {
+    if (!stored || !reaches(input, stored)) {
       return err(
         new UpstreamError('signalstack verification attach returned 404', {
           code: 'SIGNALSTACK_NOT_FOUND',
@@ -549,7 +505,7 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
       needs_review: Object.values(fields).some(
         (f) => f.state === 'not_checked' || f.state === 'check_again',
       ),
-      verified_by: verified ? input.actingOrgId : null,
+      verified_by: verified ? input.coordinatorId : null,
       verified_at: verified ? ISO_FIXED : null,
     });
     return ok({
@@ -557,7 +513,7 @@ export class InMemorySignalStackWriter extends SignalStackWriterBase {
       item_id: input.itemId,
       status: verified ? 'verified' : 'pending',
       verified_at: ISO_FIXED,
-      verified_by: input.actingOrgId,
+      verified_by: input.coordinatorId,
       superseded_record_id: null,
       signed: input.signedRecord !== undefined,
       verified_fields: verifiedFields,
