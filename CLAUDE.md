@@ -144,7 +144,7 @@ Auto-loaded when working inside their subtree — read the relevant one before m
 
 ## Project rules (`.claude/rules/`)
 
-Non-negotiable for any code change. Some load always; some are path-scoped and only enter context when you touch a matching file (frontmatter `paths:` — see each file):
+These apply to every code change. Some load always; some are path-scoped and only enter context when you touch a matching file (frontmatter `paths:` — see each file):
 
 - **`error-handling.md`**, **`logging-observability.md`**, **`configuration-discipline.md`**, **`code-documentation.md`** — **always loaded**, genuinely repo-wide (external-call timeouts/retry/typed errors; structured pino logging; no hardcoded domain/env values, and every limit, duration, count or business rule a named, explained value; TSDoc on every public API).
 - **`pull-requests.md`** — **always loaded**. One PR per block (api, worker, web, infra/config), with package and doc changes in the PR of the block they belong to, linked as a GitHub stack with `gh stack`; a combined PR only for a small change and only with the user's explicit approval; CI started by hand on stacked PRs.
