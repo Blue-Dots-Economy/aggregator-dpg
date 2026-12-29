@@ -5,7 +5,8 @@ Signal Stack ecosystem, wired for localhost:
 
 - **aggregator-dpg** (this repo) — portal (web) + API + worker
 - **signals-dpg** (upstream, sibling repo) — the Signals Stack backend
-- shared infra — Postgres (3 DBs), two Redis, Keycloak, MinIO, Mailpit
+- shared infra — Postgres (`aggregator`, `signals`, `keycloak`, `identity`, plus
+  `notification` from `notification-init`), two Redis, Keycloak, MinIO, Mailpit
 - **signals-search** (optional, `docker-compose.search.yml`) — relevance-ranked
   discover + match scores (search API, ingestion worker, bge-m3 embedder)
 
@@ -51,16 +52,16 @@ Needs **≈6 GB** of Docker memory (**≥10 GB** with search — the embedder al
 
 ## Contents
 
-| File                                 | Purpose                                                                   |
-| ------------------------------------ | ------------------------------------------------------------------------- |
-| `docker-compose.yml`                 | the unified stack (both DPGs + shared infra), without search              |
+| File                                 | Purpose                                                                                   |
+| ------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `docker-compose.yml`                 | the unified stack (both DPGs + shared infra), without search                              |
 | `docker-compose.search.yml`          | the stack WITH signals-search — includes `docker-compose.yml`, adds API, worker, embedder |
-| `.env.example`                       | single root env — copy to `.env`, then run `gen-secrets.sh`               |
-| `gen-secrets.sh`                     | fills every `CHANGE_ME_*` placeholder in `.env` (incl. the signals-search apikey) |
-| `LOCAL_SETUP.md`                     | from-scratch setup guide, both run modes, troubleshooting                 |
-| `infra/postgres.Dockerfile`          | Postgres 17 + PostGIS + pgvector image                                    |
-| `infra/postgres-init/`               | creates the `signals` + `keycloak` DBs on first boot                      |
-| `infra/signals-bootstrap.Dockerfile` | one-shot signals migrate + seed tools image                               |
+| `.env.example`                       | single root env — copy to `.env`, then run `gen-secrets.sh`                               |
+| `gen-secrets.sh`                     | fills every `CHANGE_ME_*` placeholder in `.env` (incl. the signals-search apikey)         |
+| `LOCAL_SETUP.md`                     | from-scratch setup guide, both run modes, troubleshooting                                 |
+| `infra/postgres.Dockerfile`          | Postgres 17 + PostGIS + pgvector image                                                    |
+| `infra/postgres-init/`               | creates the `signals` + `keycloak` DBs on first boot                                      |
+| `infra/signals-bootstrap.Dockerfile` | one-shot signals migrate + seed tools image                                               |
 
 > This is **local dev only**. The repo-root `../docker-compose.yml` is the
 > separate VM/prod nginx+certbot ingress variant for aggregator-dpg alone.
