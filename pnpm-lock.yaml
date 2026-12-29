@@ -372,9 +372,6 @@ importers:
       '@aggregator-dpg/db-schema':
         specifier: workspace:*
         version: link:../../packages/db-schema
-      '@aggregator-dpg/mailer':
-        specifier: workspace:*
-        version: link:../../packages/mailer
       '@aggregator-dpg/network-config':
         specifier: workspace:*
         version: link:../../packages/network-config

@@ -49,7 +49,7 @@ import type {
   SignalStackDecryptedProfileRow,
   SignalStackFetchDecryptedProfilesQuery,
 } from '@aggregator-dpg/signalstack-writer/interface';
-import type { SendInput, SendOk, MailerResult } from '@aggregator-dpg/mailer/interface';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
 import { VoiceProviderBase } from '@aggregator-dpg/voice-provider/interface';
 import type {
   VoiceDispatchInput,
@@ -202,7 +202,7 @@ function buildDeps(
       fetchDecryptedProfiles: async () => ok({ profiles: [], skipped: [] }),
       putObject: async () => undefined,
       signDownloadUrl: async (key) => ({ url: `https://signed/${key}`, key, expiresAt: 'x' }),
-      sendMail: async () => ({ ok: true, value: { messageId: 'export-mail' } }),
+      notify: { client: new NotificationClientFake(), budgetMs: 1_000 },
     },
     config: {
       decryptChunk: 500,
@@ -257,24 +257,23 @@ function successfulEmailCollaborators(): EmailCollaborators {
   return {
     fetchDecryptedProfiles: async (q: SignalStackFetchDecryptedProfilesQuery) =>
       ok({ profiles: q.itemIds.map((id) => piiRow(id)), skipped: [] }),
-    sendMail: async (_input: SendInput): Promise<MailerResult<SendOk>> =>
-      ({ ok: true, value: { messageId: 'msg-1' } }) as MailerResult<SendOk>,
+    notify: { client: new NotificationClientFake(), budgetMs: 1_000 },
   };
 }
 
 /**
- * Email collaborators that decrypt the PII row successfully, then blow up
- * with an unexpected (non-`MailerResult`) exception from the mailer —
+ * Email collaborators that decrypt the PII row successfully, then get a
+ * configuration refusal from notification-service, which fails the job —
  * modelling a final-attempt terminal failure that happens AFTER PII was
  * already resolved into memory.
  */
-function explodingEmailCollaborators(): EmailCollaborators {
+function refusedEmailCollaborators(): EmailCollaborators {
+  const client = new NotificationClientFake();
+  client.enqueue(ok({ ok: false, status: 403, error: 'forbidden' }));
   return {
     fetchDecryptedProfiles: async (q: SignalStackFetchDecryptedProfilesQuery) =>
       ok({ profiles: q.itemIds.map((id) => piiRow(id)), skipped: [] }),
-    sendMail: async (): Promise<MailerResult<SendOk>> => {
-      throw new Error('smtp transport exploded');
-    },
+    notify: { client, budgetMs: 1_000 },
   };
 }
 
@@ -321,13 +320,13 @@ describe('worker completed-audit rows never contain a decrypted participant PII 
     it('holds on the final-attempt failure path, even though PII was already decrypted', async () => {
       const audit = new CampaignAuditWriterFake();
       const deps = buildDeps(emailJob(), {
-        email: explodingEmailCollaborators(),
+        email: refusedEmailCollaborators(),
         audit,
         attempt: { attempt: 3, maxAttempts: 3 },
       });
 
       await expect(runCampaignJob('job-email-pii', deps)).rejects.toThrow(
-        'smtp transport exploded',
+        'notification-service refused the campaign email: forbidden',
       );
 
       const rows = audit.rows.filter((r) => r.kind === 'completed');

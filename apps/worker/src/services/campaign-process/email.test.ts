@@ -15,7 +15,6 @@ import type {
   SignalStackDecryptedProfileRow,
   SignalStackFetchDecryptedProfilesQuery,
 } from '@aggregator-dpg/signalstack-writer/interface';
-import type { SendInput, SendOk, MailerResult } from '@aggregator-dpg/mailer/interface';
 import type { JobStatusCounts, ProcessingJob } from '../campaign-job-client.js';
 import type { CampaignJobDeps, RunnableJob } from './index.js';
 import {
@@ -62,31 +61,38 @@ const ZERO_COUNTS: JobStatusCounts = {
   failed: 0,
 };
 
+/** Budget of one send in these tests; long enough for the fake's retries. */
+const SEND_BUDGET_MS = 1_000;
+
+/** A fake that takes a moment per send, so concurrent sends overlap observably. */
+class TrackingClient extends NotificationClientFake {
+  inFlight = 0;
+  maxInFlight = 0;
+
+  override async send(event: NotifyEvent) {
+    this.inFlight += 1;
+    this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    this.inFlight -= 1;
+    return super.send(event);
+  }
+}
+
 interface Harness {
   deps: EmailSendDeps;
-  sends: SendInput[];
+  client: TrackingClient;
   marks: Array<{ itemId: string; status: string; reason?: string; ref?: string }>;
-  maxInFlight: () => number;
   heartbeats: () => number;
 }
 
-function harness(over: Partial<Pick<EmailSendDeps, 'sendMail' | 'concurrency'>> = {}): Harness {
-  const sends: SendInput[] = [];
+function harness(over: Partial<Pick<EmailSendDeps, 'concurrency'>> = {}): Harness {
+  const client = new TrackingClient();
   const marks: Harness['marks'] = [];
-  let inFlight = 0;
-  let maxInFlight = 0;
   let heartbeats = 0;
 
   const deps: EmailSendDeps = {
-    sendMail: async (input): Promise<MailerResult<SendOk>> => {
-      inFlight += 1;
-      maxInFlight = Math.max(maxInFlight, inFlight);
-      // Yield so concurrent senders overlap observably.
-      await new Promise((resolve) => setTimeout(resolve, 1));
-      inFlight -= 1;
-      sends.push(input);
-      return { ok: true, value: { messageId: `msg-${sends.length}` } };
-    },
+    notify: { client, budgetMs: SEND_BUDGET_MS },
+    jobId: 'job-1',
     concurrency: 5,
     heartbeat: async () => {
       heartbeats += 1;
@@ -102,28 +108,28 @@ function harness(over: Partial<Pick<EmailSendDeps, 'sendMail' | 'concurrency'>> 
     log: { info: () => undefined },
     ...over,
   };
-  return { deps, sends, marks, maxInFlight: () => maxInFlight, heartbeats: () => heartbeats };
+  return { deps, client, marks, heartbeats: () => heartbeats };
 }
 
 describe('sendCampaignEmails', () => {
-  it('renders per recipient and reports sent with the mailer message id', async () => {
+  it('sends per recipient and reports sent with the event id', async () => {
     const h = harness();
     const summary = await sendCampaignEmails([row('a')], TEMPLATE, h.deps);
 
     expect(summary).toEqual({ sent: 1, skippedNoContact: 0, failed: 0, transient: [] });
-    expect(h.sends[0]!.to).toBe('a@example.com');
-    expect(h.sends[0]!.subject).toBe('Hi Asha');
-    expect(h.marks).toEqual([{ itemId: 'a', status: 'sent', ref: 'msg-1' }]);
+    expect(h.client.sent[0]!.to).toEqual({ email: 'a@example.com' });
+    expect(h.client.sent[0]!.variables.subject).toBe('Hi Asha');
+    expect(h.marks).toEqual([{ itemId: 'a', status: 'sent', ref: 'fake-event-1' }]);
   });
 
   it('sets Reply-To only when the template carries one', async () => {
     const withReply = harness();
     await sendCampaignEmails([row('a')], { ...TEMPLATE, replyTo: 'x@y.example' }, withReply.deps);
-    expect(withReply.sends[0]!.replyTo).toBe('x@y.example');
+    expect(withReply.client.sent[0]!.reply_to).toBe('x@y.example');
 
     const without = harness();
     await sendCampaignEmails([row('a')], TEMPLATE, without.deps);
-    expect(without.sends[0]!.replyTo).toBeUndefined();
+    expect(without.client.sent[0]!).not.toHaveProperty('reply_to');
   });
 
   it('reports a recipient with no email as skipped_no_contact and sends nothing', async () => {
@@ -134,74 +140,24 @@ describe('sendCampaignEmails', () => {
       h.deps,
     );
     expect(summary).toEqual({ sent: 0, skippedNoContact: 1, failed: 0, transient: [] });
-    expect(h.sends).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
     expect(h.marks).toEqual([
       { itemId: 'a', status: 'skipped_no_contact', reason: 'no_email_address' },
     ]);
-  });
-
-  it('records a permanently rejected address as failed, with the code only', async () => {
-    let call = 0;
-    const h = harness({
-      sendMail: async (): Promise<MailerResult<SendOk>> => {
-        call += 1;
-        return call === 1
-          ? {
-              ok: false,
-              // The provider's message quotes the address — exactly what must
-              // not reach the item row or the poll API.
-              error: {
-                code: 'INVALID_RECIPIENT',
-                message: '550 5.1.1 <a@example.com>: Recipient address rejected',
-              },
-            }
-          : { ok: true, value: { messageId: 'msg-ok' } };
-      },
-    });
-    const summary = await sendCampaignEmails([row('a'), row('b')], TEMPLATE, h.deps);
-
-    expect(summary.sent).toBe(1);
-    expect(summary.failed).toBe(1);
-    expect(summary.transient).toEqual([]);
-    // Only the typed code is persisted — no address, no provider text.
-    expect(h.marks).toContainEqual({ itemId: 'a', status: 'failed', reason: 'INVALID_RECIPIENT' });
-    const persisted = JSON.stringify(h.marks);
-    expect(persisted).not.toContain('a@example.com');
-    expect(persisted).not.toContain('550');
-    expect(h.marks).toContainEqual({ itemId: 'b', status: 'sent', ref: 'msg-ok' });
-  });
-
-  it('reports a transient send failure without writing it to the item row', async () => {
-    let call = 0;
-    const h = harness({
-      sendMail: async (): Promise<MailerResult<SendOk>> => {
-        call += 1;
-        return call === 1
-          ? { ok: false, error: { code: 'TRANSPORT_FAILED', message: 'smtp timeout' } }
-          : { ok: true, value: { messageId: 'msg-ok' } };
-      },
-    });
-    const summary = await sendCampaignEmails([row('a'), row('b')], TEMPLATE, h.deps);
-
-    // `failed` is terminal, so a transient error must NOT be written here — the
-    // caller decides from the job's retry position.
-    expect(summary.transient).toEqual([{ itemId: 'a', code: 'TRANSPORT_FAILED' }]);
-    expect(summary.failed).toBe(0);
-    expect(h.marks.map((m) => m.itemId)).toEqual(['b']);
   });
 
   it('records a render failure terminally rather than burning every attempt', async () => {
     const h = harness();
     const summary = await sendCampaignEmails(
       [row('a')],
-      // A body that makes the Markdown renderer throw is hard to construct, so
+      // A body that makes the Markdown parser throw is hard to construct, so
       // drive the same branch by making the template itself invalid input.
       { subject: 'S', bodyMarkdown: null as unknown as string },
       h.deps,
     );
     expect(summary.failed).toBe(1);
     expect(h.marks).toEqual([{ itemId: 'a', status: 'failed', reason: 'render_failed' }]);
-    expect(h.sends).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
   });
 
   it('beats the heartbeat during a long batch', async () => {
@@ -219,7 +175,7 @@ describe('sendCampaignEmails', () => {
     const summary = await sendCampaignEmails(rows, TEMPLATE, h.deps);
 
     expect(summary.sent).toBe(8);
-    expect(h.maxInFlight()).toBeLessThanOrEqual(2);
+    expect(h.client.maxInFlight).toBeLessThanOrEqual(2);
   });
 
   it('is a no-op for an empty recipient list', async () => {
@@ -230,7 +186,7 @@ describe('sendCampaignEmails', () => {
       failed: 0,
       transient: [],
     });
-    expect(h.sends).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
   });
 });
 
@@ -286,7 +242,7 @@ function pendingItem(itemId: string, status = 'pending') {
 
 interface JobHarness {
   deps: CampaignJobDeps;
-  emails: SendInput[];
+  client: NotificationClientFake;
   itemMarks: Array<{ itemId: string; status: string; err?: string; ref?: string }>;
   queries: SignalStackFetchDecryptedProfilesQuery[];
   heartbeats: () => number;
@@ -298,7 +254,7 @@ function jobHarness(
   over: Partial<EmailCollaborators> = {},
   attempt?: CampaignJobDeps['attempt'],
 ): JobHarness {
-  const emails: SendInput[] = [];
+  const client = new NotificationClientFake();
   const itemMarks: JobHarness['itemMarks'] = [];
   const queries: SignalStackFetchDecryptedProfilesQuery[] = [];
   const logs = { info: [] as object[], warn: [] as object[], error: [] as object[] };
@@ -330,17 +286,14 @@ function jobHarness(
       fetchDecryptedProfiles: async () => ok({ profiles: [], skipped: [] }),
       putObject: async () => undefined,
       signDownloadUrl: async (key) => ({ url: `https://signed/${key}`, key, expiresAt: 'x' }),
-      sendMail: async () => ({ ok: true, value: { messageId: 'export-mail' } }),
+      notify: { client: new NotificationClientFake(), budgetMs: SEND_BUDGET_MS },
     },
     email: {
       fetchDecryptedProfiles: async (q) => {
         queries.push(q);
         return ok({ profiles: (q.itemIds ?? []).map((id) => profileRow(id)), skipped: [] });
       },
-      sendMail: async (input): Promise<MailerResult<SendOk>> => {
-        emails.push(input);
-        return { ok: true, value: { messageId: `msg-${emails.length}` } };
-      },
+      notify: { client, budgetMs: SEND_BUDGET_MS },
       ...over,
     },
     config: {
@@ -356,21 +309,19 @@ function jobHarness(
     },
     ...(attempt ? { attempt } : {}),
   };
-  return { deps, emails, itemMarks, queries, heartbeats: () => heartbeats, logs };
+  return { deps, client, itemMarks, queries, heartbeats: () => heartbeats, logs };
 }
 
 describe('runEmailForJob', () => {
-  it('emails every resolved recipient and records the message id', async () => {
+  it('emails every resolved recipient and records the event id', async () => {
     const theJob = job({ items: [pendingItem('a'), pendingItem('b')] });
     const h = jobHarness(theJob);
     await runEmailForJob(theJob, h.deps);
 
-    expect(h.emails).toHaveLength(2);
-    expect(h.emails[0]!.subject).toBe('Hello Asha');
-    expect(h.emails[0]!.html).toContain('<strong>Asha</strong>');
-    // `sent` carries the mailer's message id as the item's provider ref.
-    expect(h.itemMarks).toContainEqual({ itemId: 'a', status: 'sent', ref: 'msg-1' });
-    expect(h.itemMarks).toContainEqual({ itemId: 'b', status: 'sent', ref: 'msg-2' });
+    expect(h.client.sent).toHaveLength(2);
+    expect(h.client.sent[0]!.variables.subject).toBe('Hello Asha');
+    expect(h.itemMarks).toContainEqual({ itemId: 'a', status: 'sent', ref: 'fake-event-1' });
+    expect(h.itemMarks).toContainEqual({ itemId: 'b', status: 'sent', ref: 'fake-event-2' });
     expect(h.heartbeats()).toBeGreaterThanOrEqual(1);
   });
 
@@ -380,7 +331,7 @@ describe('runEmailForJob', () => {
     });
     const h = jobHarness(theJob);
     await runEmailForJob(theJob, h.deps);
-    expect(h.emails[0]!.replyTo).toBe('campaign@org.example');
+    expect(h.client.sent[0]!.reply_to).toBe('campaign@org.example');
   });
 
   it('requests only the contact fields the template references', async () => {
@@ -407,7 +358,7 @@ describe('runEmailForJob', () => {
     });
     await runEmailForJob(theJob, h.deps);
 
-    expect(h.emails).toHaveLength(1);
+    expect(h.client.sent).toHaveLength(1);
     expect(h.itemMarks).toContainEqual({
       itemId: 'b',
       status: 'skipped_no_contact',
@@ -443,68 +394,6 @@ describe('runEmailForJob', () => {
     });
   });
 
-  it('retries the job on a transient send error while attempts remain', async () => {
-    const theJob = job({ items: [pendingItem('a'), pendingItem('b')] });
-    let call = 0;
-    const h = jobHarness(
-      theJob,
-      {
-        sendMail: async (): Promise<MailerResult<SendOk>> => {
-          call += 1;
-          return call === 1
-            ? { ok: true, value: { messageId: 'msg-1' } }
-            : { ok: false, error: { code: 'TRANSPORT_FAILED', message: 'smtp timeout' } };
-        },
-      },
-      { attempt: 1, maxAttempts: 3 },
-    );
-
-    await expect(runEmailForJob(theJob, h.deps)).rejects.toThrow(/transiently/);
-    // The successful recipient is still recorded, so the retry skips it...
-    expect(h.itemMarks).toContainEqual({ itemId: 'a', status: 'sent', ref: 'msg-1' });
-    // ...and the transient one is left open rather than terminally `failed`.
-    expect(h.itemMarks.some((m) => m.itemId === 'b')).toBe(false);
-  });
-
-  it('starts no new recipient after a transient send error while attempts remain', async () => {
-    const theJob = job({ items: [pendingItem('a'), pendingItem('b')] });
-    let calls = 0;
-    const h = jobHarness(
-      theJob,
-      {
-        sendMail: async (): Promise<MailerResult<SendOk>> => {
-          calls += 1;
-          return { ok: false, error: { code: 'TRANSPORT_FAILED', message: 'smtp timeout' } };
-        },
-      },
-      { attempt: 1, maxAttempts: 3 },
-    );
-    h.deps.config.emailSendConcurrency = 1;
-
-    await expect(runEmailForJob(theJob, h.deps)).rejects.toThrow(/1 recipient\(s\) failed/);
-    expect(calls).toBe(1);
-    expect(h.itemMarks).toEqual([]);
-  });
-
-  it('records a transient send error terminally on the final attempt', async () => {
-    const theJob = job({ items: [pendingItem('a')] });
-    const h = jobHarness(
-      theJob,
-      {
-        sendMail: async (): Promise<MailerResult<SendOk>> => ({
-          ok: false,
-          error: { code: 'TRANSPORT_FAILED', message: 'smtp timeout' },
-        }),
-      },
-      { attempt: 3, maxAttempts: 3 },
-    );
-
-    await runEmailForJob(theJob, h.deps);
-    // Out of retries: record the typed code so the caller sees a reason rather
-    // than an item stuck `pending`.
-    expect(h.itemMarks).toContainEqual({ itemId: 'a', status: 'failed', err: 'TRANSPORT_FAILED' });
-  });
-
   it('fails the items when the stored content has an unknown placeholder', async () => {
     // The API rejects these at submit; the worker re-asserts the same guarantee
     // against the persisted row rather than rendering a literal token.
@@ -512,7 +401,7 @@ describe('runEmailForJob', () => {
     const h = jobHarness(theJob);
     await runEmailForJob(theJob, h.deps);
 
-    expect(h.emails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
     expect(h.itemMarks).toEqual([
       { itemId: 'item-1', status: 'failed', err: 'invalid_email_content' },
     ]);
@@ -524,7 +413,7 @@ describe('runEmailForJob', () => {
     });
     const h = jobHarness(theJob);
     await runEmailForJob(theJob, h.deps);
-    expect(h.emails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
     expect(h.itemMarks).toEqual([
       { itemId: 'item-1', status: 'failed', err: 'invalid_email_content' },
     ]);
@@ -537,7 +426,7 @@ describe('runEmailForJob', () => {
     });
     await runEmailForJob(theJob, h.deps);
 
-    expect(h.emails).toHaveLength(1);
+    expect(h.client.sent).toHaveLength(1);
     expect(h.itemMarks).toContainEqual({
       itemId: 'b',
       status: 'skipped_not_owned',
@@ -545,24 +434,17 @@ describe('runEmailForJob', () => {
     });
   });
 
-  it('records a per-recipient send failure without aborting the batch (last attempt)', async () => {
+  it('records a per-recipient refusal without aborting the batch', async () => {
     const theJob = job({ items: [pendingItem('a'), pendingItem('b')] });
-    let call = 0;
-    const h = jobHarness(theJob, {
-      sendMail: async (): Promise<MailerResult<SendOk>> => {
-        call += 1;
-        return call === 1
-          ? { ok: true, value: { messageId: 'msg-1' } }
-          : { ok: false, error: { code: 'TRANSPORT_FAILED', message: 'smtp refused' } };
-      },
-    });
+    const h = jobHarness(theJob);
+    h.deps.config.emailSendConcurrency = 1;
+    h.client.enqueue(ok({ ok: false, status: 400, error: 'validation_failed' }));
     await runEmailForJob(theJob, h.deps);
 
-    expect(h.itemMarks.filter((m) => m.status === 'sent')).toHaveLength(1);
-    // No retry position injected ⇒ treated as the last attempt, so the failure
-    // is recorded terminally — with the typed code only, never the provider's
-    // message (which routinely quotes the address).
-    expect(h.itemMarks).toContainEqual({ itemId: 'b', status: 'failed', err: 'TRANSPORT_FAILED' });
+    expect(h.itemMarks).toEqual([
+      { itemId: 'a', status: 'failed', err: 'ns_validation_failed' },
+      { itemId: 'b', status: 'sent', ref: 'fake-event-2' },
+    ]);
   });
 
   it('never re-emails an item already sent when the job is retried', async () => {
@@ -571,7 +453,7 @@ describe('runEmailForJob', () => {
     const h = jobHarness(theJob);
     await runEmailForJob(theJob, h.deps);
 
-    expect(h.emails).toHaveLength(1);
+    expect(h.client.sent).toHaveLength(1);
     // The retry must not even ask Signals about the already-sent item.
     expect(h.queries[0]!.itemIds).toEqual(['b']);
     expect(h.itemMarks.map((m) => m.itemId)).toEqual(['b']);
@@ -582,7 +464,7 @@ describe('runEmailForJob', () => {
     const h = jobHarness(theJob);
     await runEmailForJob(theJob, h.deps);
 
-    expect(h.emails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
     expect(h.itemMarks).toHaveLength(0);
     expect(h.queries).toHaveLength(0);
   });
@@ -594,7 +476,7 @@ describe('runEmailForJob', () => {
 
     // Deterministic — a retry cannot fix it, so the items reach a terminal
     // status instead of the job being left `processing` for the watchdog.
-    expect(h.emails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
     expect(h.itemMarks).toEqual([
       { itemId: 'item-1', status: 'failed', err: 'invalid_email_content' },
     ]);
@@ -607,7 +489,7 @@ describe('runEmailForJob', () => {
       fetchDecryptedProfiles: async () => err(new UpstreamError('signals down', { code: 'X' })),
     });
     await expect(runEmailForJob(theJob, h.deps)).rejects.toThrow(/email decrypt failed/);
-    expect(h.emails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
   });
 
   it('throws when a contact projection returns no contact block', async () => {
@@ -635,7 +517,7 @@ describe('runEmailForJob', () => {
         }),
     });
     await expect(runEmailForJob(theJob, h.deps)).rejects.toThrow(/did not reveal contact/);
-    expect(h.emails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
   });
 
   it('logs a skip and sends nothing when no item is owned', async () => {
@@ -645,7 +527,7 @@ describe('runEmailForJob', () => {
     });
     await runEmailForJob(theJob, h.deps);
 
-    expect(h.emails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
     expect(JSON.stringify(h.logs.warn)).toContain('no_resolvable_items');
   });
 
@@ -668,25 +550,9 @@ describe('runEmailForJob', () => {
   });
 });
 
-// ─── notification-service as the sender (EMAIL_TRANSPORT=ns) ────────────────
+// ─── notification-service's answers ─────────────────────────────────────────
 
 describe('runEmailForJob through notification-service', () => {
-  /** The job harness with notification-service as its sender. */
-  function nsJobHarness(
-    theJob: ProcessingJob,
-    over: Pick<Partial<EmailCollaborators>, 'fetchDecryptedProfiles'> = {},
-    attempt?: CampaignJobDeps['attempt'],
-  ) {
-    const h = jobHarness(theJob, over, attempt);
-    const client = new NotificationClientFake();
-    if (!h.deps.email) throw new Error('jobHarness always wires email');
-    h.deps.email = {
-      fetchDecryptedProfiles: h.deps.email.fetchDecryptedProfiles,
-      notify: { client, budgetMs: 1_000 },
-    };
-    return { ...h, client };
-  }
-
   /** Signals returns this contact for every requested item. */
   function contactOf(contact: SignalStackDecryptedProfileRow['contact']) {
     return {
@@ -708,7 +574,7 @@ describe('runEmailForJob through notification-service', () => {
         reply_to: 'campaign@org.example',
       },
     });
-    const h = nsJobHarness(theJob);
+    const h = jobHarness(theJob);
     await runEmailForJob(theJob, h.deps);
 
     expect(h.client.sent).toEqual([
@@ -722,14 +588,13 @@ describe('runEmailForJob through notification-service', () => {
         reply_to: 'campaign@org.example',
       },
     ]);
-    expect(h.emails).toHaveLength(0);
     // `sent` stores notification-service's event id.
     expect(h.itemMarks).toEqual([{ itemId: 'item-1', status: 'sent', ref: 'fake-event-1' }]);
   });
 
   it('sends exactly the variables the aggregator.campaign.message contract declares', async () => {
     const theJob = job();
-    const h = nsJobHarness(theJob);
+    const h = jobHarness(theJob);
     await runEmailForJob(theJob, h.deps);
 
     const declared = AGGREGATOR_EVENT_CONTRACTS['aggregator.campaign.message'].map((s) => s.name);
@@ -741,7 +606,7 @@ describe('runEmailForJob through notification-service', () => {
     const theJob = job({
       content: { subject: 'Hi {{name}}', body_markdown: '**{{name}}**, _see_ this' },
     });
-    const h = nsJobHarness(
+    const h = jobHarness(
       theJob,
       contactOf({
         name: { value: 'a_b*c', source: 'item' },
@@ -754,7 +619,7 @@ describe('runEmailForJob through notification-service', () => {
 
   it('sends a fallback for a subject or body that is empty after substitution', async () => {
     const theJob = job({ content: { subject: '{{name}}', body_markdown: '{{phone}}' } });
-    const h = nsJobHarness(
+    const h = jobHarness(
       theJob,
       contactOf({ email: { value: 'asha@example.com', source: 'user' } }),
     );
@@ -772,7 +637,7 @@ describe('runEmailForJob through notification-service', () => {
     ['a 413', refusal(413, 'http_413'), 'ns_http_413'],
   ])('fails the item for good on %s', async (_case, answer, reason) => {
     const theJob = job();
-    const h = nsJobHarness(theJob, {}, { attempt: 1, maxAttempts: 5 });
+    const h = jobHarness(theJob, {}, { attempt: 1, maxAttempts: 5 });
     h.client.enqueue(answer);
     await runEmailForJob(theJob, h.deps);
     expect(h.itemMarks).toEqual([{ itemId: 'item-1', status: 'failed', err: reason }]);
@@ -780,10 +645,7 @@ describe('runEmailForJob through notification-service', () => {
 
   it('fails an address notification-service would reject without sending it', async () => {
     const theJob = job();
-    const h = nsJobHarness(
-      theJob,
-      contactOf({ email: { value: 'not-an-address', source: 'user' } }),
-    );
+    const h = jobHarness(theJob, contactOf({ email: { value: 'not-an-address', source: 'user' } }));
     await runEmailForJob(theJob, h.deps);
     expect(h.client.sent).toHaveLength(0);
     expect(h.itemMarks).toEqual([
@@ -798,7 +660,7 @@ describe('runEmailForJob through notification-service', () => {
     ['a Keycloak refusal', err(new NotifyTokenRefusedError(401))],
   ])('throws on %s, sends no one else and fails no item', async (_case, answer) => {
     const theJob = job({ items: [pendingItem('a'), pendingItem('b')] });
-    const h = nsJobHarness(theJob, {}, { attempt: 1, maxAttempts: 5 });
+    const h = jobHarness(theJob, {}, { attempt: 1, maxAttempts: 5 });
     h.deps.config.emailSendConcurrency = 1;
     h.client.enqueue(answer);
 
@@ -809,7 +671,7 @@ describe('runEmailForJob through notification-service', () => {
 
   it('leaves an item open and retries the job when there is no verdict', async () => {
     const theJob = job();
-    const h = nsJobHarness(theJob, {}, { attempt: 1, maxAttempts: 5 });
+    const h = jobHarness(theJob, {}, { attempt: 1, maxAttempts: 5 });
     h.client.enqueue(unavailable, unavailable);
 
     await expect(runEmailForJob(theJob, h.deps)).rejects.toThrow(/transiently/);
@@ -821,7 +683,7 @@ describe('runEmailForJob through notification-service', () => {
 
   it('marks the item sent when the retry gets the replay of an earlier accepted send', async () => {
     const theJob = job();
-    const h = nsJobHarness(theJob, {}, { attempt: 1, maxAttempts: 5 });
+    const h = jobHarness(theJob, {}, { attempt: 1, maxAttempts: 5 });
     h.client.enqueue(
       err(new NotifyTransportError('timeout')),
       err(new NotifyTransportError('timeout')),
@@ -857,12 +719,12 @@ describe('runEmailForJob through notification-service', () => {
       const theJob = job({
         items: ['a', 'b', 'c', 'd'].map((id) => pendingItem(id)),
       });
-      const h = nsJobHarness(theJob, {}, { attempt, maxAttempts: 5 });
+      const h = jobHarness(theJob, {}, { attempt, maxAttempts: 5 });
       const client = new SlowSecondRecipient();
       client.enqueue(unavailable, unavailable);
       h.deps.email = {
         fetchDecryptedProfiles: h.deps.email!.fetchDecryptedProfiles,
-        notify: { client, budgetMs: 1_000 },
+        notify: { client, budgetMs: SEND_BUDGET_MS },
       };
       h.deps.config.emailSendConcurrency = 2;
       const keys = () => client.sent.map((e) => e.idempotency_key?.split(':').at(-1));
@@ -893,7 +755,7 @@ describe('runEmailForJob through notification-service', () => {
 
   it('fails the item with ns_outcome_unknown on the last attempt', async () => {
     const theJob = job();
-    const h = nsJobHarness(theJob, {}, { attempt: 5, maxAttempts: 5 });
+    const h = jobHarness(theJob, {}, { attempt: 5, maxAttempts: 5 });
     h.client.enqueue(unavailable, unavailable);
 
     await runEmailForJob(theJob, h.deps);
@@ -904,7 +766,7 @@ describe('runEmailForJob through notification-service', () => {
 
   it('never logs the address, the subject or the body', async () => {
     const theJob = job();
-    const h = nsJobHarness(theJob);
+    const h = jobHarness(theJob);
     await runEmailForJob(theJob, h.deps);
     const serialized = JSON.stringify([...h.logs.info, ...h.logs.warn, ...h.logs.error]);
     expect(serialized).not.toContain('asha@example.com');

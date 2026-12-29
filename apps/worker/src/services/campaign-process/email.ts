@@ -5,13 +5,10 @@
  * the template uses), build each message, send with bounded concurrency, and
  * write each recipient's status. `index.ts` owns the job lifecycle.
  *
- * With the mailer the Markdown is rendered to HTML and text. With
- * notification-service the body is sent as plain text, which NS escapes and frames.
+ * The body is sent to notification-service as plain text, which NS escapes and frames.
  *
- * A retry skips items already `sent`. With the mailer, a crash between the
- * send and the `sent` write means that recipient is emailed again: SMTP and SES
- * have no idempotency key. notification-service gets one key per recipient,
- * so it replays an email it already accepted instead of sending it again.
+ * A retry skips items already `sent`. notification-service gets one key per
+ * recipient, so it replays an email it already accepted instead of sending it again.
  * Unlike export, there is no job-level `notified_at` guard: a partly sent job
  * resumes per recipient.
  *
@@ -25,7 +22,6 @@ import type {
   SignalStackDecryptedProfiles,
   SignalStackDecryptedProfileRow,
 } from '@aggregator-dpg/signalstack-writer/interface';
-import type { SendInput, SendOk, MailerResult } from '@aggregator-dpg/mailer/interface';
 import { notifyLogFields, sendNotification } from '@aggregator-dpg/notification-client';
 import type { AggregatorEventType } from '@aggregator-dpg/ns-contracts/interface';
 import {
@@ -38,23 +34,17 @@ import {
 } from '@aggregator-dpg/campaign-template';
 import { emailContentSchema, type EmailContent } from '@aggregator-dpg/campaign-template/content';
 import { toPlainText } from '@aggregator-dpg/campaign-template/plain-text';
-import { renderEmail } from '@aggregator-dpg/campaign-template/render';
 import { TERMINAL_ITEM_STATUSES, type ProcessingJob } from '../campaign-job-client.js';
-import type {
-  CampaignJobDeps,
-  EmailSender,
-  NotifyChannel,
-  NotifyLogFields,
-  RunnableJob,
-} from './index.js';
+import type { CampaignJobDeps, NotifyChannel, NotifyLogFields, RunnableJob } from './index.js';
 import { chunkArray } from './util.js';
 
 /** Email-channel collaborators (decrypt + sender). */
-export type EmailCollaborators = EmailSender & {
+export interface EmailCollaborators {
+  notify: NotifyChannel;
   fetchDecryptedProfiles: (
     q: SignalStackFetchDecryptedProfilesQuery,
   ) => Promise<Result<SignalStackDecryptedProfiles, BaseError>>;
-};
+}
 
 /** The message the caller submitted (the job row's `content` block). */
 export interface EmailTemplate {
@@ -116,15 +106,6 @@ export async function runEmailForJob(job: RunnableJob, deps: CampaignJobDeps): P
     return;
   }
 
-  const loop: EmailSendLoopDeps = {
-    concurrency: deps.config.emailSendConcurrency,
-    stopOnTransient: !isFinalAttempt(deps.attempt),
-    markRecipient: (itemId, status, detail) =>
-      deps.client.markItem(job.id, itemId, status, detail?.reason, detail?.providerRef),
-    // Keeps a long batch from being marked `stalled` by the watchdog.
-    heartbeat: () => deps.client.heartbeat(job.id),
-    log: deps.log,
-  };
   const summary = await sendCampaignEmails(
     rows,
     {
@@ -132,14 +113,18 @@ export async function runEmailForJob(job: RunnableJob, deps: CampaignJobDeps): P
       bodyMarkdown: content.body_markdown,
       ...(content.reply_to ? { replyTo: content.reply_to } : {}),
     },
-    'sendMail' in email
-      ? { ...loop, sendMail: email.sendMail }
-      : {
-          ...loop,
-          notify: email.notify,
-          jobId: job.id,
-          ...(job.requestId ? { correlationId: job.requestId } : {}),
-        },
+    {
+      concurrency: deps.config.emailSendConcurrency,
+      stopOnTransient: !isFinalAttempt(deps.attempt),
+      markRecipient: (itemId, status, detail) =>
+        deps.client.markItem(job.id, itemId, status, detail?.reason, detail?.providerRef),
+      // Keeps a long batch from being marked `stalled` by the watchdog.
+      heartbeat: () => deps.client.heartbeat(job.id),
+      log: deps.log,
+      notify: email.notify,
+      jobId: job.id,
+      ...(job.requestId ? { correlationId: job.requestId } : {}),
+    },
   );
   await deps.client.heartbeat(job.id);
 
@@ -325,16 +310,11 @@ async function decryptEmailItems(
 /** Per-recipient outcome the caller persists as the item's terminal status. */
 export type EmailRecipientStatus = 'sent' | 'skipped_no_contact' | 'failed';
 
-/**
- * Mailer error codes that will not succeed on retry. All others are transient.
- */
-const PERMANENT_SEND_ERRORS: ReadonlySet<string> = new Set(['INVALID_RECIPIENT']);
-
 /** How many recipients to send between watchdog heartbeats inside the loop. */
 const HEARTBEAT_EVERY = 25;
 
-/** Collaborators for the send loop, whichever transport sends. */
-interface EmailSendLoopDeps {
+/** Collaborators for the send loop. */
+export interface EmailSendDeps {
   /** How many recipients to send in parallel (`EMAIL_SEND_CONCURRENCY`). */
   concurrency: number;
   /**
@@ -345,8 +325,8 @@ interface EmailSendLoopDeps {
   /** Beats the job's watchdog heartbeat periodically during a long batch. */
   heartbeat?: () => Promise<void>;
   /**
-   * Records one recipient's terminal outcome. `providerRef` is the mailer's
-   * message id or notification-service's event id, present only on `sent`.
+   * Records one recipient's terminal outcome. `providerRef` is
+   * notification-service's event id, present only on `sent`.
    */
   markRecipient: (
     itemId: string,
@@ -354,15 +334,6 @@ interface EmailSendLoopDeps {
     detail?: { reason?: string; providerRef?: string },
   ) => Promise<void>;
   log: { info(obj: object): void };
-}
-
-/** Send-loop collaborators for the aggregator mailer. */
-export interface EmailSendDeps extends EmailSendLoopDeps {
-  sendMail: (input: SendInput) => Promise<MailerResult<SendOk>>;
-}
-
-/** Send-loop collaborators for notification-service. */
-export interface NotifyEmailSendDeps extends EmailSendLoopDeps {
   notify: NotifyChannel;
   /** Part of each recipient's idempotency key, so a job retry reuses it. */
   jobId: string;
@@ -400,11 +371,10 @@ export interface EmailSendSummary {
 export async function sendCampaignEmails(
   rows: readonly SignalStackDecryptedProfileRow[],
   template: EmailTemplate,
-  deps: EmailSendDeps | NotifyEmailSendDeps,
+  deps: EmailSendDeps,
 ): Promise<EmailSendSummary> {
   const summary: EmailSendSummary = { sent: 0, skippedNoContact: 0, failed: 0, transient: [] };
-  const deliver =
-    'sendMail' in deps ? mailerDelivery(template, deps) : notifyDelivery(template, deps);
+  const deliver = notifyDelivery(template, deps);
   let done = 0;
 
   const stop = () => deps.stopOnTransient === true && summary.transient.length > 0;
@@ -471,39 +441,6 @@ type Delivery = (
 
 type Deliver = (to: string, itemId: string, values: PlaceholderValues) => Promise<Delivery>;
 
-/** Renders the Markdown to HTML and text, and sends it through the mailer. */
-function mailerDelivery(template: EmailTemplate, deps: EmailSendDeps): Deliver {
-  return async (to, _itemId, values) => {
-    let rendered;
-    try {
-      rendered = renderEmail({
-        subject: template.subject,
-        bodyMarkdown: template.bodyMarkdown,
-        values,
-      });
-    } catch {
-      // A retry would fail the same way. The error text is not stored because
-      // it can quote the template.
-      return { status: 'failed', reason: 'render_failed' };
-    }
-
-    const res = await deps.sendMail({
-      to,
-      subject: rendered.subject,
-      html: rendered.html,
-      text: rendered.text,
-      ...(template.replyTo ? { replyTo: template.replyTo } : {}),
-    });
-    if (res.ok) return { status: 'sent', providerRef: res.value.messageId };
-    // Store only the code. The provider message can contain the address,
-    // and this reason is returned by the poll API.
-    if (PERMANENT_SEND_ERRORS.has(res.error.code)) {
-      return { status: 'failed', reason: res.error.code };
-    }
-    return { status: 'transient', code: res.error.code };
-  };
-}
-
 const CAMPAIGN_EVENT_TYPE: AggregatorEventType = 'aggregator.campaign.message';
 
 /** Sent when the subject is empty after substitution; NS treats an empty value as missing. */
@@ -520,7 +457,7 @@ const OUTCOME_UNKNOWN = 'ns_outcome_unknown';
  * event. The Markdown becomes text before values are substituted, so a value
  * is never read as Markdown.
  */
-function notifyDelivery(template: EmailTemplate, deps: NotifyEmailSendDeps): Deliver {
+function notifyDelivery(template: EmailTemplate, deps: EmailSendDeps): Deliver {
   return async (to, itemId, values) => {
     let subject;
     let body;

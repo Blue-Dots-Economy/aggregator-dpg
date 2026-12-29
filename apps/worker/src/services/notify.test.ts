@@ -8,7 +8,6 @@ import { parseWorkerRoles } from '../worker-roles.js';
 import { assertEmailTransportConfig, type EmailTransportConfig } from './notify.js';
 
 const nsConfig: EmailTransportConfig = {
-  EMAIL_TRANSPORT: 'ns',
   NOTIFICATION_SERVICE_ENDPOINT: 'http://notification-service.local:3000',
   NOTIFY_CLIENT_ID: 'aggregator-notify',
   NOTIFY_CLIENT_SECRET: 'not-a-real-secret',
@@ -31,14 +30,8 @@ const incomplete: EmailTransportConfig = {
 const allRoles = parseWorkerRoles();
 
 describe('assertEmailTransportConfig', () => {
-  it('accepts a complete ns setup', () => {
+  it('accepts a complete setup', () => {
     expect(() => assertEmailTransportConfig(nsConfig, allRoles)).not.toThrow();
-  });
-
-  it('checks nothing with the mailer', () => {
-    expect(() =>
-      assertEmailTransportConfig({ ...incomplete, EMAIL_TRANSPORT: 'mailer' }, allRoles),
-    ).not.toThrow();
   });
 
   it('checks nothing when this process does not run the campaign role', () => {
@@ -50,7 +43,7 @@ describe('assertEmailTransportConfig', () => {
 
   it('names every missing connection setting', () => {
     expect(() => assertEmailTransportConfig(incomplete, allRoles)).toThrow(
-      'EMAIL_TRANSPORT=ns: NOTIFICATION_SERVICE_ENDPOINT is not set; NOTIFY_CLIENT_SECRET is not set; KEYCLOAK_URL is not set; KEYCLOAK_REALM is not set',
+      'notification-service email: NOTIFICATION_SERVICE_ENDPOINT is not set; NOTIFY_CLIENT_SECRET is not set; KEYCLOAK_URL is not set; KEYCLOAK_REALM is not set',
     );
   });
 

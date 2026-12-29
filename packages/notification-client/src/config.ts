@@ -12,11 +12,6 @@ import { DEFAULT_SEND_BUDGET_MS } from './send-notification.js';
 
 export const notifyConfigFields = {
   /**
-   * `mailer`: the process renders its emails and sends them through `@aggregator-dpg/mailer`.
-   * `ns`: it sends each email as an event to notification-service.
-   */
-  EMAIL_TRANSPORT: z.enum(['mailer', 'ns']).default('mailer'),
-  /**
    * notification-service base URL. With `NOTIFY_CLIENT_SECRET` also unset, the
    * process sends no email, which it allows only with `EMAIL_DISABLED`; see
    * {@link notifySettingsState}. An empty value counts as unset.
