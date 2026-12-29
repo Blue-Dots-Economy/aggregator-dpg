@@ -14,6 +14,7 @@ import { runCli } from './cli.js';
 process.exitCode = await runCli(process.argv.slice(2), {
   cwd: process.env.INIT_CWD ?? process.cwd(),
   configRoot: fileURLToPath(new URL('../../../config', import.meta.url)),
+  copyRoot: fileURLToPath(new URL('../copy', import.meta.url)),
   print: (line) => process.stdout.write(`${line}\n`),
   now: new Date(),
 });

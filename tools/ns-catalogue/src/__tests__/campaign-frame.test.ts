@@ -1,14 +1,18 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { generateForDir } from '../generate.js';
 import type { NsTemplateEntry } from '../ns-rules.js';
-import { REPO_CONFIG } from './helpers.js';
+import { REPO_CONFIG, REPO_COPY } from './helpers.js';
 import { renderNsEmail } from './ns-render.js';
 
 describe('campaign frame', () => {
   let frame: NsTemplateEntry;
 
   beforeAll(async () => {
-    const result = await generateForDir('blue_dot', { configRoot: REPO_CONFIG, version: 'test' });
+    const result = await generateForDir('blue_dot', {
+      configRoot: REPO_CONFIG,
+      copyRoot: REPO_COPY,
+      version: 'test',
+    });
     if (!result.ok) throw new Error(result.errors.join('\n'));
     const found = result.catalogue.templates.find(
       (t) => t.template_key === 'aggregator.campaign.message',

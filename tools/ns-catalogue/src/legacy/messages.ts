@@ -6,11 +6,11 @@
  * problems to a callback instead of the API logger. Uses the same layering
  * model as Signals-DPG.
  *
- * Per-key precedence, lowest first:
+ * Per-key precedence, lowest first, under `tools/ns-catalogue/copy/`:
  *
- *   1. `config/emails/messages.properties` — aggregator-level default, complete
- *   2. `config/<network>/emails/messages.properties`
- *   3. `config/<network>/<brand>/emails/messages.properties`
+ *   1. `messages.properties` — aggregator-level default, complete
+ *   2. `<network>/messages.properties`
+ *   3. `<network>/<brand>/messages.properties`
  *
  * Layers 2-3 are partial: a file lists only the keys it changes. Layer 1 must
  * be complete; {@link assertMessagesComplete} checks this.

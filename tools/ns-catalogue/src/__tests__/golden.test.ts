@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { generateForDir } from '../generate.js';
 import type { NsCatalogue } from '../ns-rules.js';
-import { REPO_CONFIG } from './helpers.js';
+import { REPO_CONFIG, REPO_COPY } from './helpers.js';
 import { escapeHtml, renderNsEmail } from './ns-render.js';
 
 /**
@@ -54,7 +54,11 @@ describe('generated templates against the live renderers', () => {
   let catalogue: NsCatalogue;
 
   beforeAll(async () => {
-    const result = await generateForDir('blue_dot', { configRoot: REPO_CONFIG, version: 'test' });
+    const result = await generateForDir('blue_dot', {
+      configRoot: REPO_CONFIG,
+      copyRoot: REPO_COPY,
+      version: 'test',
+    });
     if (!result.ok) throw new Error(result.errors.join('\n'));
     catalogue = result.catalogue;
   });

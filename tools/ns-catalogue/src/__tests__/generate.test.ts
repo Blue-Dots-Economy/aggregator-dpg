@@ -16,9 +16,16 @@ import {
   generateForSchemasRepo,
   stableJson,
 } from '../generate.js';
-import { DIRECTORIES, makeConfigRoot, makeSchemasRepo, REPO_CONFIG } from './helpers.js';
+import {
+  DIRECTORIES,
+  makeConfigRoot,
+  makeCopyRoot,
+  makeSchemasRepo,
+  REPO_CONFIG,
+  REPO_COPY,
+} from './helpers.js';
 
-const OPTS = { version: 'test' };
+const OPTS = { version: 'test', configRoot: REPO_CONFIG, copyRoot: REPO_COPY };
 
 describe('findDirectories', () => {
   it('lists the directories with aggregator schemas and a matching config', () => {
@@ -30,7 +37,7 @@ describe('findDirectories', () => {
 describe('generateForSchemasRepo', () => {
   it('writes a passing catalogue into each of the eight directories', async () => {
     const schemas = makeSchemasRepo();
-    const results = await generateForSchemasRepo(schemas, { ...OPTS, configRoot: REPO_CONFIG });
+    const results = await generateForSchemasRepo(schemas, OPTS);
 
     expect(results.map((r) => [r.dir, r.ok])).toEqual(DIRECTORIES.map((d) => [d, true]));
     for (const dir of DIRECTORIES) {
@@ -42,14 +49,14 @@ describe('generateForSchemasRepo', () => {
 
   it('writes nothing for a failing directory and still writes the others', async () => {
     const schemas = makeSchemasRepo();
-    const config = makeConfigRoot();
-    mkdirSync(join(config, 'purple_dot/alimco/emails'));
+    const copy = makeCopyRoot();
+    mkdirSync(join(copy, 'purple_dot/alimco'), { recursive: true });
     writeFileSync(
-      join(config, 'purple_dot/alimco/emails/messages.properties'),
+      join(copy, 'purple_dot/alimco/messages.properties'),
       'org_known_as.heading=Changed.\norg_known_as.intro=Changed.\n',
     );
 
-    const results = await generateForSchemasRepo(schemas, { ...OPTS, configRoot: config });
+    const results = await generateForSchemasRepo(schemas, { ...OPTS, copyRoot: copy });
 
     const failed = results.filter((r) => !r.ok).map((r) => r.dir);
     expect(failed).toEqual(['purple_dot/alimco']);
@@ -60,7 +67,7 @@ describe('generateForSchemasRepo', () => {
 
 describe('generateForDir', () => {
   it('gives every template its fixed contract, a policy and the aggregator prefix', async () => {
-    const result = await generateForDir('blue_dot', { ...OPTS, configRoot: REPO_CONFIG });
+    const result = await generateForDir('blue_dot', OPTS);
     if (!result.ok) throw new Error(result.errors.join('\n'));
     const { templates, policies } = result.catalogue;
 
@@ -83,7 +90,7 @@ describe('generateForDir', () => {
   });
 
   it('writes stable, key-sorted JSON with no locale and a null domain', async () => {
-    const result = await generateForDir('blue_dot', { ...OPTS, configRoot: REPO_CONFIG });
+    const result = await generateForDir('blue_dot', OPTS);
     if (!result.ok) throw new Error(result.errors.join('\n'));
     const json = stableJson(result.catalogue);
 
@@ -91,13 +98,13 @@ describe('generateForDir', () => {
     expect(json.indexOf('"policies"')).toBeLessThan(json.indexOf('"templates"'));
     expect(json).not.toContain('"locale"');
     expect(JSON.parse(json).policies[0].domain).toBeNull();
-    const again = await generateForDir('blue_dot', { ...OPTS, configRoot: REPO_CONFIG });
+    const again = await generateForDir('blue_dot', OPTS);
     if (!again.ok) throw new Error(again.errors.join('\n'));
     expect(stableJson(again.catalogue)).toBe(json);
   });
 
   it('uses the brand of the most specific directory', async () => {
-    const result = await generateForDir('orange_dot/onetac', { ...OPTS, configRoot: REPO_CONFIG });
+    const result = await generateForDir('orange_dot/onetac', OPTS);
     if (!result.ok) throw new Error(result.errors.join('\n'));
     const invite = result.catalogue.templates.find(
       (t) => t.template_key === 'aggregator.invite.org',
@@ -120,18 +127,18 @@ describe('generateForDir', () => {
   });
 
   it('applies brand copy over network copy over the defaults', async () => {
-    const config = makeConfigRoot();
-    mkdirSync(join(config, 'blue_dot/upsdm/emails'), { recursive: true });
+    const copy = makeCopyRoot();
+    mkdirSync(join(copy, 'blue_dot/upsdm'), { recursive: true });
     writeFileSync(
-      join(config, 'blue_dot/emails/messages.properties'),
+      join(copy, 'blue_dot/messages.properties'),
       'org_joined.subject=Network: {{orgName}}\norg_known_as.subject=Network: {{orgName}}\n',
     );
     writeFileSync(
-      join(config, 'blue_dot/upsdm/emails/messages.properties'),
+      join(copy, 'blue_dot/upsdm/messages.properties'),
       'org_joined.subject=Brand: {{orgName}}\n',
     );
 
-    const result = await generateForDir('blue_dot/upsdm', { ...OPTS, configRoot: config });
+    const result = await generateForDir('blue_dot/upsdm', { ...OPTS, copyRoot: copy });
     if (!result.ok) throw new Error(result.errors.join('\n'));
     const subject = (key: string) =>
       result.catalogue.templates.find((t) => t.template_key === key)?.subject;
@@ -144,42 +151,42 @@ describe('generateForDir', () => {
   it.each([
     [
       'a wording override that drops a token',
-      'blue_dot/emails/messages.properties',
+      'blue_dot/messages.properties',
       'coordinator_invite.intro={{greeting}} You are invited to {{brandLong}}.\n',
       'aggregator.invite.coordinator: tokens differ from the contract (missing: inviterEmail; extra: none)',
     ],
     [
       'a wording override that adds a token',
-      'blue_dot/emails/messages.properties',
+      'blue_dot/messages.properties',
       'coordinator_invite.subject=Hi {{recipientName}}, join {{orgName}}\n',
       'aggregator.invite.coordinator: tokens differ from the contract (missing: none; extra: recipientName)',
     ],
     [
       'an override key no email uses',
-      'blue_dot/emails/messages.properties',
+      'blue_dot/messages.properties',
       'coordinator_invite.subjekt=Hello\n',
       'unknown key coordinator_invite.subjekt',
     ],
     [
       'a malformed override line',
-      'blue_dot/emails/messages.properties',
+      'blue_dot/messages.properties',
       'not a property\n',
       'malformed lines 1',
     ],
   ])('fails on %s', async (_label, file, content, message) => {
-    const config = makeConfigRoot();
-    writeFileSync(join(config, file), content);
-    const result = await generateForDir('blue_dot', { ...OPTS, configRoot: config });
+    const copy = makeCopyRoot();
+    writeFileSync(join(copy, file), content);
+    const result = await generateForDir('blue_dot', { ...OPTS, copyRoot: copy });
 
     expect(result.ok).toBe(false);
     expect(result.ok ? [] : result.errors.join('\n')).toContain(message);
   });
 
   it('fails on a missing copy key', async () => {
-    const config = makeConfigRoot();
-    const defaults = join(config, 'emails/messages.properties');
+    const copy = makeCopyRoot();
+    const defaults = join(copy, 'messages.properties');
     writeFileSync(defaults, readFileSync(defaults, 'utf8').replace(/^org_joined\.cta=.*$/m, ''));
-    const result = await generateForDir('blue_dot', { ...OPTS, configRoot: config });
+    const result = await generateForDir('blue_dot', { ...OPTS, copyRoot: copy });
 
     expect(result.ok ? [] : result.errors).toEqual([
       'email copy is missing 1 key(s): org_joined.cta',
@@ -229,7 +236,7 @@ describe('generateForDir', () => {
   });
 
   it('fails on a version NS would refuse', async () => {
-    const result = await generateForDir('blue_dot', { version: 'a b', configRoot: REPO_CONFIG });
+    const result = await generateForDir('blue_dot', { ...OPTS, version: 'a b' });
 
     expect(result.ok ? [] : result.errors).toEqual(['version "a b" is not [A-Za-z0-9._-]{1,64}']);
   });

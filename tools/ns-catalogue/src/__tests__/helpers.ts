@@ -1,6 +1,6 @@
 /**
  * Shared setup for the `ns-catalogue` tool's tests: scratch bluedots-schemas
- * checkouts and scratch copies of this repo's config.
+ * checkouts, and scratch copies of this repo's config and of the tool's copy.
  *
  * @module ns-catalogue
  */
@@ -20,6 +20,9 @@ function scratchDir(prefix: string): string {
 
 /** This repo's `config/`, as the generator reads it. */
 export const REPO_CONFIG = fileURLToPath(new URL('../../../../config', import.meta.url));
+
+/** This tool's `copy/`, as the generator reads it. */
+export const REPO_COPY = fileURLToPath(new URL('../../copy', import.meta.url));
 
 /** The directories that get an aggregator catalogue today. */
 export const DIRECTORIES = [
@@ -50,19 +53,27 @@ export function makeSchemasRepo(dirs: readonly string[] = DIRECTORIES): string {
 }
 
 /**
- * Copies the email copy and brand files of this repo's config to a scratch
- * directory a test may change.
+ * Copies the brand files of this repo's config to a scratch directory a test
+ * may change.
  *
- * @returns The copy's path.
+ * @returns The scratch directory's path.
  */
 export function makeConfigRoot(): string {
   const root = scratchDir('ns-catalogue-config-');
   cpSync(REPO_CONFIG, root, {
     recursive: true,
-    filter: (src) =>
-      statSync(src).isDirectory() ||
-      src.endsWith('aggregator.config.yaml') ||
-      src.endsWith('messages.properties'),
+    filter: (src) => statSync(src).isDirectory() || src.endsWith('aggregator.config.yaml'),
   });
+  return root;
+}
+
+/**
+ * Copies the tool's email copy to a scratch directory a test may change.
+ *
+ * @returns The scratch directory's path.
+ */
+export function makeCopyRoot(): string {
+  const root = scratchDir('ns-catalogue-copy-');
+  cpSync(REPO_COPY, root, { recursive: true });
   return root;
 }
