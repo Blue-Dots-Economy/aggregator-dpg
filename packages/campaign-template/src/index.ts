@@ -2,8 +2,8 @@
  * Placeholder helpers for campaign email templates.
  *
  * The API uses them to validate a template at submit time. The worker uses
- * them to substitute per-recipient values. Markdown rendering is in the
- * `./render` subpath. Belongs to `@aggregator-dpg/campaign-template`.
+ * them to substitute per-recipient values. Markdown to plain text is in the
+ * `./plain-text` subpath. Belongs to `@aggregator-dpg/campaign-template`.
  */
 
 /** The fixed set of supported `{{token}}` placeholders (v1). */
@@ -117,29 +117,13 @@ function stripControlChars(value: string): string {
  *
  * @param text - The template string.
  * @param values - Per-recipient placeholder values.
- * @param escape - Optional value transform applied before insertion (e.g. HTML-escape).
  * @returns The substituted string.
  */
-export function substitute(
-  text: string,
-  values: PlaceholderValues,
-  escape?: (value: string) => string,
-): string {
+export function substitute(text: string, values: PlaceholderValues): string {
   const supported = new Set<string>(SUPPORTED_PLACEHOLDERS);
   return text.replace(TOKEN_RE, (whole, rawKey: string) => {
     const key = rawKey.toLowerCase();
     if (!supported.has(key)) return whole;
-    const value = values[key as Placeholder] ?? '';
-    return escape ? escape(value) : value;
+    return values[key as Placeholder] ?? '';
   });
-}
-
-/** Escapes the five HTML metacharacters so a substituted value can't inject markup. */
-export function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
 }
