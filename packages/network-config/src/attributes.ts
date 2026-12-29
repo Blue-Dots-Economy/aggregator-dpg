@@ -234,3 +234,52 @@ export function schemaAttributes(schema: Record<string, unknown>): SchemaAttribu
     sections,
   };
 }
+
+/**
+ * A profile type's verification or credential settings from `config.json`:
+ * which attributes take part and which of those are required.
+ *
+ * `configured` is false when `config.json` has no such block for the profile type.
+ */
+export const AttributeConfigSchema = z.object({
+  configured: z.boolean(),
+  enabled: z.boolean(),
+  level: z.string().nullable(),
+  bulk_upload_confirmation: z.string().nullable(),
+  required: z.array(z.string()),
+  optional: z.array(z.string()),
+});
+export type AttributeConfig = z.infer<typeof AttributeConfigSchema>;
+
+/**
+ * Reads one `verification`-shaped block of a domain in `config.json`.
+ *
+ * The block is `{ enabled, level, bulk_upload_confirmation, fields: { required, optional } }`.
+ * A missing or malformed part reads as not set; an attribute listed in both
+ * lists counts as required.
+ *
+ * @param block - The block as loaded, or undefined when the domain has none.
+ * @returns The settings, with `configured: false` when there is no block.
+ */
+export function attributeConfig(block: unknown): AttributeConfig {
+  if (!isObject(block)) {
+    return {
+      configured: false,
+      enabled: false,
+      level: null,
+      bulk_upload_confirmation: null,
+      required: [],
+      optional: [],
+    };
+  }
+  const fields = isObject(block.fields) ? block.fields : {};
+  const required = [...new Set(stringsOf(fields.required))];
+  return {
+    configured: true,
+    enabled: block.enabled === true,
+    level: textOf(block.level) ?? null,
+    bulk_upload_confirmation: textOf(block.bulk_upload_confirmation) ?? null,
+    required,
+    optional: [...new Set(stringsOf(fields.optional))].filter((key) => !required.includes(key)),
+  };
+}

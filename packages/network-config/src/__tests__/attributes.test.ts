@@ -1,7 +1,7 @@
 // The flat attribute list built from a profile type's JSON Schema.
 
 import { describe, it, expect } from 'vitest';
-import { schemaAttributes } from '../attributes.js';
+import { attributeConfig, schemaAttributes } from '../attributes.js';
 
 const schema = {
   title: 'Seeker Profile',
@@ -117,5 +117,42 @@ describe('schemaAttributes', () => {
     expect(flat.sections).toEqual([
       { title: null, attributes: [expect.objectContaining({ key: 'a', type: 'yes_no' })] },
     ]);
+  });
+});
+
+describe('attributeConfig', () => {
+  it('reads the block with its required and optional attributes', () => {
+    expect(
+      attributeConfig({
+        enabled: true,
+        level: 'verification',
+        bulk_upload_confirmation: 'mandatory',
+        fields: { required: ['name', 'phone', 'name'], optional: ['email', 'phone'] },
+      }),
+    ).toEqual({
+      configured: true,
+      enabled: true,
+      level: 'verification',
+      bulk_upload_confirmation: 'mandatory',
+      required: ['name', 'phone'],
+      optional: ['email'],
+    });
+  });
+
+  it('reads a block that is off and has no attributes', () => {
+    expect(attributeConfig({ enabled: false })).toEqual({
+      configured: true,
+      enabled: false,
+      level: null,
+      bulk_upload_confirmation: null,
+      required: [],
+      optional: [],
+    });
+    expect(attributeConfig({ enabled: 'yes', fields: 'x' }).enabled).toBe(false);
+  });
+
+  it('reports a missing block as not configured', () => {
+    expect(attributeConfig(undefined).configured).toBe(false);
+    expect(attributeConfig('on').configured).toBe(false);
   });
 });

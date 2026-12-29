@@ -14,7 +14,9 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import {
+  AttributeConfigSchema,
   SchemaAttributesSchema,
+  attributeConfig,
   schemaAttributes,
 } from '@aggregator-dpg/network-config/attributes';
 import { IdentitySelectorsSchema } from '@aggregator-dpg/network-config/interface';
@@ -179,6 +181,8 @@ export const InstanceProfileTypesResponseSchema = z.object({
       domain: z.string(),
       singular_label: z.string(),
       plural_label: z.string(),
+      verification: AttributeConfigSchema,
+      vc: AttributeConfigSchema,
       item_types: z.array(
         SchemaAttributesSchema.extend({ item_type: z.string(), default: z.boolean() }),
       ),
@@ -188,7 +192,8 @@ export const InstanceProfileTypesResponseSchema = z.object({
 type InstanceProfileTypesResponse = z.infer<typeof InstanceProfileTypesResponseSchema>;
 
 /**
- * Lists the attributes of every item schema of every profile type.
+ * Lists the attributes of every item schema of every profile type, with the
+ * profile type's verification and credential settings from `config.json`.
  *
  * @returns The profile types in configuration order, the default item type first.
  */
@@ -198,6 +203,8 @@ async function readInstanceProfileTypes(): Promise<InstanceProfileTypesResponse>
     profile_types: cfg.domainIds.flatMap((id) => {
       const d = cfg.domains[id];
       if (!d) return [];
+      // `config.json` holds one block per feature for each domain; `vc` has the same shape as `verification`.
+      const features = cfg.features?.domains[id];
       const others = Object.entries(
         cfg.network.domains.find((domain) => domain.id === id)?.item_schemas ?? {},
       ).filter(([itemType]) => itemType !== d.itemType);
@@ -206,6 +213,8 @@ async function readInstanceProfileTypes(): Promise<InstanceProfileTypesResponse>
           domain: d.id,
           singular_label: d.singularLabel,
           plural_label: d.pluralLabel,
+          verification: attributeConfig(features?.verification),
+          vc: attributeConfig(features?.vc),
           item_types: [
             { item_type: d.itemType, default: true, ...schemaAttributes(d.schema) },
             ...others.map(([itemType, schema]) => ({
@@ -257,7 +266,7 @@ export function registerV1InstanceRoutes(base: FastifyInstance): void {
         security: [{ bearerAuth: [] }],
         summary: 'The attributes of each profile type (network admin)',
         description:
-          'Read-only. Each profile type of this instance with the attributes of its item schemas, grouped by form section: key, label, type, required, private, conditional, allowed values and validation rules. Schema definitions only; no participant data.',
+          'Read-only. Each profile type of this instance with the attributes of its item schemas, grouped by form section: key, label, type, required, private, conditional, allowed values and validation rules. Also the `verification` and `vc` settings of the profile type from the instance config file: whether each is on, and which attributes it uses and requires. Definitions only; no participant data.',
         response: { 200: InstanceProfileTypesResponseSchema, ...errorResponses(401, 403, 503) },
       },
     },

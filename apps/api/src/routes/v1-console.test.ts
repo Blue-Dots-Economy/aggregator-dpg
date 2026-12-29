@@ -2199,12 +2199,37 @@ describe('console routes /v1/user, /v1/org', () => {
           age: { type: 'integer', minimum: 14 },
         },
       };
-      _setNetworkConfig({ ...base, domains: { ...base.domains, [firstId]: { ...first, schema } } });
+      _setNetworkConfig({
+        ...base,
+        domains: { ...base.domains, [firstId]: { ...first, schema } },
+        features: {
+          domains: {
+            [firstId]: {
+              verification: {
+                enabled: true,
+                level: 'verification',
+                bulk_upload_confirmation: 'optional',
+                fields: { required: ['name'], optional: ['age'] },
+              },
+            },
+          },
+        },
+      });
 
       const res = await get('/v1/instance/profile-types', 'na');
       expect(res.statusCode).toBe(200);
       const body = InstanceProfileTypesResponseSchema.parse(res.json());
       expect(body.profile_types.map((p) => p.domain)).toEqual(base.domainIds);
+      expect(body.profile_types[0]?.verification).toEqual({
+        configured: true,
+        enabled: true,
+        level: 'verification',
+        bulk_upload_confirmation: 'optional',
+        required: ['name'],
+        optional: ['age'],
+      });
+      expect(body.profile_types[0]?.vc.configured).toBe(false);
+      expect(body.profile_types[1]?.verification.configured).toBe(false);
       expect(body.profile_types[0]?.item_types).toEqual([
         {
           item_type: first.itemType,

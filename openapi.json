@@ -18113,7 +18113,7 @@
         "tags": [
           "console"
         ],
-        "description": "Read-only. Each profile type of this instance with the attributes of its item schemas, grouped by form section: key, label, type, required, private, conditional, allowed values and validation rules. Schema definitions only; no participant data.",
+        "description": "Read-only. Each profile type of this instance with the attributes of its item schemas, grouped by form section: key, label, type, required, private, conditional, allowed values and validation rules. Also the `verification` and `vc` settings of the profile type from the instance config file: whether each is on, and which attributes it uses and requires. Definitions only; no participant data.",
         "security": [
           {
             "bearerAuth": []
@@ -18140,6 +18140,86 @@
                           },
                           "plural_label": {
                             "type": "string"
+                          },
+                          "verification": {
+                            "type": "object",
+                            "properties": {
+                              "configured": {
+                                "type": "boolean"
+                              },
+                              "enabled": {
+                                "type": "boolean"
+                              },
+                              "level": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "bulk_upload_confirmation": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "required": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "optional": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "configured",
+                              "enabled",
+                              "level",
+                              "bulk_upload_confirmation",
+                              "required",
+                              "optional"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "vc": {
+                            "type": "object",
+                            "properties": {
+                              "configured": {
+                                "type": "boolean"
+                              },
+                              "enabled": {
+                                "type": "boolean"
+                              },
+                              "level": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "bulk_upload_confirmation": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "required": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "optional": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "configured",
+                              "enabled",
+                              "level",
+                              "bulk_upload_confirmation",
+                              "required",
+                              "optional"
+                            ],
+                            "additionalProperties": false
                           },
                           "item_types": {
                             "type": "array",
@@ -18283,6 +18363,8 @@
                           "domain",
                           "singular_label",
                           "plural_label",
+                          "verification",
+                          "vc",
                           "item_types"
                         ],
                         "additionalProperties": false
