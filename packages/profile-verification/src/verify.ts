@@ -39,9 +39,9 @@ export interface RetryPolicy {
 
 /** The organisation that vouches for the profile, and who acts for it. */
 export interface VerifyingCoordinator {
-  /** The coordinator's Signals org id, sent as the acting organisation. */
-  signalstackOrgId: string;
-  /** The coordinator's aggregator-dpg organisation id; names the issuer DID. */
+  /** The coordinator (`users.id`); Signals records it as the verifier. */
+  coordinatorId: string;
+  /** The coordinator's organisation (`organisations.id`); names the issuer DID. */
   orgId: string;
   /** The organisation's display name, written into the record. */
   orgName: string;
@@ -148,7 +148,8 @@ export async function verifyProfile(
   input: VerifyProfileInput,
 ): Promise<VerifyOutcome> {
   const lookup = await (deps.reader ?? deps.signals).fetchDecryptedProfiles({
-    actingOrgId: input.coordinator.signalstackOrgId,
+    actingOrgId: input.coordinator.orgId,
+    coordinatorId: input.coordinator.coordinatorId,
     itemIds: [input.itemId],
     fields: [],
     verification: true,
@@ -326,7 +327,8 @@ function attachRequest(
   );
   const body = { verify, revoke: plan.revoke, ...(signedRecord ? { signedRecord } : {}) };
   return {
-    actingOrgId: input.coordinator.signalstackOrgId,
+    actingOrgId: input.coordinator.orgId,
+    coordinatorId: input.coordinator.coordinatorId,
     itemId: input.itemId,
     source: input.source,
     uploadId: input.uploadId,

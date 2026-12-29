@@ -30,18 +30,14 @@ import { FakeMailer, _setMailer } from '@aggregator-dpg/mailer';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import { getIdentityStore } from '../services/identity-store/index.js';
 import { _setNetworkConfig } from '../services/network-config.js';
-import { _setSignalStackWriter } from '../services/signalstack.js';
 import { buildBlueDotConfig } from '@aggregator-dpg/network-config/testing';
-import { SignalStackWriterFake } from '@aggregator-dpg/signalstack-writer/testing';
 import { _setConsoleWriteRateChecker } from '../services/console-rate.js';
 import {
   RegistrationInvitesStoreFake,
   _setRegistrationInvitesStore,
 } from '../services/registration-invites-store/index.js';
-import { err } from '@aggregator-dpg/shared-primitives/result';
 import { ConsentLedgerFake } from '@aggregator-dpg/consent-ledger/testing';
 import { _setConsentLedger } from '../services/consent-ledger/index.js';
-import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 
 /** A store `err` result (the aggregator / org fakes use `{ ok, ... }`). */
 // A forced store failure for any store method. The concrete error unions differ
@@ -261,7 +257,6 @@ describe('console routes /v1/user, /v1/org', () => {
     _setIdpAdmin(idp);
     _setMailer(mailer);
     _setNetworkConfig(buildBlueDotConfig());
-    _setSignalStackWriter(new SignalStackWriterFake());
     _setRegistrationInvitesStore(new RegistrationInvitesStoreFake());
     _setConsoleWriteRateChecker(async () => ({ allowed: true, retryAfterSeconds: 0 }));
     _setAccessTokenVerifier(async (token) => {
@@ -280,7 +275,6 @@ describe('console routes /v1/user, /v1/org', () => {
     _setIdpAdmin(null);
     _setMailer(null);
     _setNetworkConfig(null);
-    _setSignalStackWriter(null);
     _setRegistrationInvitesStore(null);
     _setConsoleWriteRateChecker(null);
     _setAccessTokenVerifier(null);
@@ -1034,7 +1028,7 @@ describe('console routes /v1/user, /v1/org', () => {
       _setConsentLedger(null);
     });
 
-    it("adds the owner as an active coordinator of its org, writing only the login's Signals org", async () => {
+    it("adds the owner as an active coordinator of its org, writing only the login's organisation", async () => {
       const spies = spyUserWrites();
 
       const res = await selfAdd('a', { org_id: ORG_A });
@@ -1042,11 +1036,10 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(201);
       const body = res.json() as { id: string; status: string; serves: string[] };
       expect(body).toMatchObject({ status: 'active', serves: ['seeker'] });
-      // #1280: only `signalstack_org_id`, so the owner's token names the org to Signals.
       for (const spy of spies) {
         for (const call of spy.mock.calls) {
           expect(spy.getMockName()).toBe('setAttributes');
-          expect(Object.keys(call[1] as object)).toEqual(['signalstack_org_id']);
+          expect(Object.keys(call[1] as object)).toEqual(['org_id']);
         }
       }
       expect(await getIdentityStore().accountsOf('keycloak', 'sub-a')).toEqual({
@@ -1139,9 +1132,6 @@ describe('console routes /v1/user, /v1/org', () => {
 
     it("changes the self account's profile types without touching the owner's Keycloak user", async () => {
       const added = (await selfAdd('a', { org_id: ORG_A })).json() as { id: string };
-      const ss = new SignalStackWriterFake();
-      _setSignalStackWriter(ss);
-      const upsert = vi.spyOn(ss, 'upsertAggregator');
       const spies = [...spyUserWrites(), vi.spyOn(idp, 'findByAttribute')];
 
       const res = await patch(`/v1/user/metadata/update/${added.id}`, 'a', {
@@ -1151,9 +1141,6 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(200);
       expect((res.json() as { serves: string[] }).serves).toEqual(['seeker', 'provider']);
       for (const spy of spies) expect(spy).not.toHaveBeenCalled();
-      expect(upsert).toHaveBeenCalledWith(
-        expect.objectContaining({ external_id: added.id, domains: ['seeker', 'provider'] }),
-      );
     });
 
     it("writes Keycloak for a legacy coordinator on the owner's login whose user carries user_id", async () => {
@@ -1167,7 +1154,6 @@ describe('console routes /v1/user, /v1/org', () => {
       await getIdentityStore().link(C4, 'keycloak', 'sub-a', 'coordinator');
       // The owner's login is that Keycloak user: it carries the coordinator's pointer.
       vi.spyOn(idp, 'findById').mockResolvedValue({ ok: true, value: kc.value });
-      _setSignalStackWriter(new SignalStackWriterFake());
 
       const res = await patch(`/v1/user/metadata/update/${C4}`, 'a', { serves: ['seeker'] });
 
@@ -2338,7 +2324,6 @@ describe('console routes /v1/user, /v1/org', () => {
 
   const ORG_X = '00000000-0000-4000-8000-00000000000f'; // never seeded
   const C4 = '00000000-0000-4000-8000-0000000000c4'; // ORG_A, active, null contact
-  const C5 = '00000000-0000-4000-8000-0000000000c5'; // ORG_A, pending
   const C6 = '00000000-0000-4000-8000-0000000000c6'; // ORG_A, rejected, null contact
   const C7 = '00000000-0000-4000-8000-0000000000c7'; // NA_ORG, pending
 
@@ -2460,30 +2445,8 @@ describe('console routes /v1/user, /v1/org', () => {
     });
   });
 
-  describe('v1-user: metadata update signalstack and store edges', () => {
-    it('updates with no signalstack writer configured', async () => {
-      _setSignalStackWriter(null);
-      const res = await patch(`/v1/user/metadata/update/${C3}`, 'a', { serves: ['seeker'] });
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('sends Signals exactly the profile types saved', async () => {
-      const ss = new SignalStackWriterFake();
-      const upsert = vi.spyOn(ss, 'upsertAggregator');
-      _setSignalStackWriter(ss);
-      const res = await patch(`/v1/user/metadata/update/${C3}`, 'a', {
-        serves: ['provider', 'seeker'],
-      });
-      expect(res.statusCode).toBe(200);
-      expect(upsert).toHaveBeenCalledWith(
-        expect.objectContaining({ domains: ['provider', 'seeker'] }),
-      );
-    });
-
+  describe('v1-user: metadata update store edges', () => {
     it('503 IDP_UNAVAILABLE when the Keycloak write fails, and nothing else changes', async () => {
-      const ss = new SignalStackWriterFake();
-      const upsert = vi.spyOn(ss, 'upsertAggregator');
-      _setSignalStackWriter(ss);
       const update = vi.spyOn(coordinators, 'update');
       idp.setAttributes = async () => ({
         ok: false,
@@ -2492,7 +2455,6 @@ describe('console routes /v1/user, /v1/org', () => {
       const res = await patch(`/v1/user/metadata/update/${C3}`, 'a', { serves: ['seeker'] });
       expect(res.statusCode).toBe(503);
       expect((res.json() as { error: { code: string } }).error.code).toBe('IDP_UNAVAILABLE');
-      expect(upsert).not.toHaveBeenCalled();
       expect(update).not.toHaveBeenCalled();
     });
 
@@ -2511,95 +2473,28 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(200);
     });
 
-    it('502 when the signalstack push fails for an active coordinator, and Keycloak is restored', async () => {
+    it('503 when the metadata store update fails, and Keycloak gets the old types back', async () => {
       const kc = await kcUserOf(C3);
       await idp.setAttributes(kc.id, { [KC_ATTR.AGGREGATOR_TYPE]: ['provider'] });
       const found = await coordinators.findById(C3);
       if (!found.ok || !found.value) throw new Error('seed');
       coordinators.seed([{ ...found.value, serves: ['provider'], type: 'provider' }]);
-      const ss = new SignalStackWriterFake();
-      ss.upsertAggregator = async () => err(new UpstreamError('down', { code: 'SS_DOWN' }));
-      _setSignalStackWriter(ss);
-      const res = await patch(`/v1/user/metadata/update/${C3}`, 'a', { serves: ['seeker'] });
-      expect(res.statusCode).toBe(502);
-      expect((res.json() as { error: { code: string } }).error.code).toBe(
-        'SIGNALSTACK_PUSH_FAILED',
-      );
-      expect((await kcUserOf(C3)).attributes?.[KC_ATTR.AGGREGATOR_TYPE]).toEqual(['provider']);
-      expect(idp.logouts.get(kc.id)).toBeUndefined();
-    });
-
-    it('503 when the metadata store update fails, and Keycloak and Signals get the old types back', async () => {
-      const kc = await kcUserOf(C3);
-      await idp.setAttributes(kc.id, { [KC_ATTR.AGGREGATOR_TYPE]: ['provider'] });
-      const found = await coordinators.findById(C3);
-      if (!found.ok || !found.value) throw new Error('seed');
-      coordinators.seed([{ ...found.value, serves: ['provider'], type: 'provider' }]);
-      const ss = new SignalStackWriterFake();
-      const upsert = vi.spyOn(ss, 'upsertAggregator');
-      _setSignalStackWriter(ss);
       coordinators.update = async () => storeErr();
       const res = await patch(`/v1/user/metadata/update/${C3}`, 'a', { serves: ['seeker'] });
       expect(res.statusCode).toBe(503);
       expect((res.json() as { error: { code: string } }).error.code).toBe('DB_UNAVAILABLE');
       expect((await kcUserOf(C3)).attributes?.[KC_ATTR.AGGREGATOR_TYPE]).toEqual(['provider']);
-      expect(upsert.mock.calls.map(([input]) => input.domains)).toEqual([['seeker'], ['provider']]);
       expect(idp.logouts.get(kc.id)).toBeUndefined();
-    });
-
-    it('503 on a store failure for a pending coordinator: Keycloak restored, Signals untouched', async () => {
-      coordinators.seed([{ ...coordinator(C5, ORG_A, 'pending', 5), serves: ['provider'] }]);
-      await idp.createUser({
-        email: 'c5@x.org',
-        enabled: false,
-        attributes: { [KC_ATTR.USER_ID]: C5, [KC_ATTR.AGGREGATOR_TYPE]: ['provider'] },
-      });
-      const ss = new SignalStackWriterFake();
-      const upsert = vi.spyOn(ss, 'upsertAggregator');
-      _setSignalStackWriter(ss);
-      coordinators.update = async () => storeErr();
-      const res = await patch(`/v1/user/metadata/update/${C5}`, 'a', { serves: ['seeker'] });
-      expect(res.statusCode).toBe(503);
-      expect((await kcUserOf(C5)).attributes?.[KC_ATTR.AGGREGATOR_TYPE]).toEqual(['provider']);
-      expect(upsert).not.toHaveBeenCalled();
     });
 
     it('removes the Keycloak attribute on rollback when the old types were empty', async () => {
       const found = await coordinators.findById(C3);
       if (!found.ok || !found.value) throw new Error('seed');
       coordinators.seed([{ ...found.value, serves: [], type: null }]);
-      const ss = new SignalStackWriterFake();
-      const upsert = vi.spyOn(ss, 'upsertAggregator');
-      _setSignalStackWriter(ss);
       coordinators.update = async () => storeErr();
       const res = await patch(`/v1/user/metadata/update/${C3}`, 'a', { serves: ['seeker'] });
       expect(res.statusCode).toBe(503);
       expect((await kcUserOf(C3)).attributes?.[KC_ATTR.AGGREGATOR_TYPE]).toBeUndefined();
-      // Signals is not sent an empty list.
-      expect(upsert).toHaveBeenCalledTimes(1);
-    });
-
-    it('502 when a coordinator is approved mid-update and the re-push fails', async () => {
-      coordinators.seed([coordinator(C5, ORG_A, 'pending', 5)]);
-      await idp.createUser({
-        email: 'c5@x.org',
-        enabled: false,
-        attributes: { [KC_ATTR.USER_ID]: C5 },
-      });
-      const ss = new SignalStackWriterFake();
-      ss.upsertAggregator = async () => err(new UpstreamError('down', { code: 'SS_DOWN' }));
-      _setSignalStackWriter(ss);
-      coordinators.update = async () => ({
-        ok: true,
-        value: { ...coordinator(C5, ORG_A, 'active', 5), serves: ['seeker'] },
-      });
-      const res = await patch(`/v1/user/metadata/update/${C5}`, 'a', { serves: ['seeker'] });
-      expect(res.statusCode).toBe(502);
-      expect((res.json() as { error: { code: string } }).error.code).toBe(
-        'SIGNALSTACK_PUSH_FAILED',
-      );
-      // The types were saved, so the sessions are still ended.
-      expect(idp.logouts.get((await kcUserOf(C5)).id)).toBe(1);
     });
   });
 

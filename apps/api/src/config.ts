@@ -263,8 +263,8 @@ const ConfigSchema = z
     ...signalStackConfigFields,
     ...phoneConfigFields,
     /**
-     * Signals org id sent as `x-acting-org-id` for admin upserts. Required when
-     * SIGNALSTACK_BASE_URL is set, so approval can register the aggregator in Signals.
+     * Signals org id a network-admin campaign acts for: the network's own
+     * `network_service` org. Unset, network-admin campaigns answer CAMPAIGN_NOT_CONFIGURED.
      */
     SIGNALSTACK_ACTING_ORG_ID: z.string().optional(),
     /**

@@ -1,7 +1,4 @@
-/**
- * Tests for keeping a shared login's Signals org in step with its coordinator
- * account (aggregator-dpg#1280).
- */
+/** Tests for keeping a login's organisation in step with its coordinator account. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IdpAdminFake, _setIdpAdmin } from '../idp-admin/index.js';
@@ -33,9 +30,9 @@ describe('syncLoginOrg', () => {
   it("stamps the coordinator account's org on the login when the token lacks it", async () => {
     const set = vi.spyOn(idp, 'setAttributes');
     expect(await syncLoginOrg(sub, 'org-a', undefined)).toBe('written');
-    expect(set).toHaveBeenCalledWith(sub, { [KC_ATTR.SIGNALSTACK_ORG_ID]: 'org-a' });
+    expect(set).toHaveBeenCalledWith(sub, { [KC_ATTR.ORG_ID]: 'org-a' });
     const user = await idp.findById(sub);
-    expect(user.ok && user.value?.attributes?.[KC_ATTR.SIGNALSTACK_ORG_ID]).toEqual(['org-a']);
+    expect(user.ok && user.value?.attributes?.[KC_ATTR.ORG_ID]).toEqual(['org-a']);
   });
 
   it('does nothing when the token already carries that org', async () => {
@@ -47,7 +44,7 @@ describe('syncLoginOrg', () => {
   it('clears a stale org when the account no longer has one', async () => {
     const set = vi.spyOn(idp, 'setAttributes');
     expect(await syncLoginOrg(sub, null, 'org-a')).toBe('written');
-    expect(set).toHaveBeenCalledWith(sub, { [KC_ATTR.SIGNALSTACK_ORG_ID]: null });
+    expect(set).toHaveBeenCalledWith(sub, { [KC_ATTR.ORG_ID]: null });
   });
 
   it('writes once per login and org until the token catches up', async () => {
@@ -95,9 +92,9 @@ describe('clearing a login whose coordinator account went away', () => {
     if (!a.ok || !b.ok) throw new Error('seed failed');
     shared = a.value.id;
     own = b.value.id;
-    await idp.setAttributes(shared, { [KC_ATTR.SIGNALSTACK_ORG_ID]: 'org-a' });
+    await idp.setAttributes(shared, { [KC_ATTR.ORG_ID]: 'org-a' });
     await idp.setAttributes(own, {
-      [KC_ATTR.SIGNALSTACK_ORG_ID]: 'org-b',
+      [KC_ATTR.ORG_ID]: 'org-b',
       [KC_ATTR.USER_ID]: 'coord-own',
     });
     identities.seed([
@@ -116,8 +113,8 @@ describe('clearing a login whose coordinator account went away', () => {
     expect(await clearLoginOrgOf(['coord-1', 'coord-own', 'nobody'])).toBe(1);
     const s = await idp.findById(shared);
     const o = await idp.findById(own);
-    expect(s.ok && s.value?.attributes?.[KC_ATTR.SIGNALSTACK_ORG_ID]).toBeFalsy();
-    expect(o.ok && o.value?.attributes?.[KC_ATTR.SIGNALSTACK_ORG_ID]).toEqual(['org-b']);
+    expect(s.ok && s.value?.attributes?.[KC_ATTR.ORG_ID]).toBeFalsy();
+    expect(o.ok && o.value?.attributes?.[KC_ATTR.ORG_ID]).toEqual(['org-b']);
   });
 
   it('clears an unlinked login, and keeps a login that still holds a coordinator', async () => {

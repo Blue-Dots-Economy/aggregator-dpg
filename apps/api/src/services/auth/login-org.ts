@@ -1,15 +1,13 @@
 /**
- * Keeps a shared login's `signalstack_org_id` equal to its coordinator
- * account's Signals org (aggregator-dpg#1280).
+ * Keeps a login's `org_id` equal to its coordinator account's organisation.
  *
- * An org owner, or the network admin, acts as their own coordinator account on
- * the same login. A login holds at most one coordinator account, so it has at
- * most one Signals org to act for. With that org on the login, the portal
- * token's `signals_acting_orgs` claim (mapper from #1279) names exactly it, and
- * Signals accepts the forwarded token for that org and refuses any other.
+ * A login holds at most one coordinator account, its own or the one an org
+ * owner acts as, so it has at most one organisation. With it on the login, the
+ * portal token's `signals_acting_orgs` claim names exactly it, and Signals
+ * accepts the forwarded token for that organisation and refuses any other.
  *
- * Writes are best-effort: a failure is logged and retried on the next acting
- * call. The token carries the new value from its next refresh.
+ * Writes are best-effort: a failure is logged and retried on the next call
+ * whose token lacks the organisation. The token carries the new value from its next refresh.
  *
  * @module @aggregator-dpg/api
  */
@@ -33,12 +31,12 @@ const MAX_REMEMBERED_LOGINS = 10_000;
 const written = new Map<string, string | null>();
 
 /**
- * Sets (or clears, with `null`) the login's `signalstack_org_id` when the
+ * Sets (or clears, with `null`) the login's `org_id` when the
  * token does not already carry `orgId`.
  *
  * @param subject - Keycloak `sub` of the login.
- * @param orgId - The coordinator account's Signals org, or `null` to clear.
- * @param tokenOrgId - The token's `signalstack_org_id` claim.
+ * @param orgId - The coordinator account's organisation, or `null` to clear.
+ * @param tokenOrgId - The organisation the token names.
  * @returns What happened.
  */
 export async function syncLoginOrg(
@@ -52,7 +50,7 @@ export async function syncLoginOrg(
   return writeLoginOrg(subject, orgId);
 }
 
-/** Writes the login's `signalstack_org_id` (`null` clears it). Never throws. */
+/** Writes the login's `org_id` (`null` clears it). Never throws. */
 async function writeLoginOrg(subject: string, orgId: string | null): Promise<LoginOrgSync> {
   let idp: ReturnType<typeof getIdpAdmin>;
   try {
@@ -62,7 +60,7 @@ async function writeLoginOrg(subject: string, orgId: string | null): Promise<Log
     logger.warn({ operation: 'syncLoginOrg', status: 'skipped', error: errorMessage(e) });
     return 'failed';
   }
-  const res = await idp.setAttributes(subject, { [KC_ATTR.SIGNALSTACK_ORG_ID]: orgId });
+  const res = await idp.setAttributes(subject, { [KC_ATTR.ORG_ID]: orgId });
   if (!res.ok) {
     logger.warn({
       operation: 'syncLoginOrg',
@@ -84,13 +82,13 @@ async function writeLoginOrg(subject: string, orgId: string | null): Promise<Log
 }
 
 /**
- * Clears the login's Signals org when it no longer holds a coordinator
+ * Clears the login's organisation when it no longer holds a coordinator
  * account (unlinked). Used when an acting call names an account that is not
  * linked to the login: if the login still holds a coordinator account, the
  * stamp is that account's and stays.
  *
  * @param subject - Keycloak `sub` of the login.
- * @param tokenOrgId - The token's `signalstack_org_id` claim.
+ * @param tokenOrgId - The organisation the token names.
  * @returns What happened.
  */
 export async function clearLoginOrgIfUnlinked(
@@ -105,7 +103,7 @@ export async function clearLoginOrgIfUnlinked(
 }
 
 /**
- * Clears the Signals org of every shared login holding one of these
+ * Clears the organisation of every shared login holding one of these
  * coordinator accounts, for accounts that were just deactivated, moved or
  * removed. A login that is the coordinator's own (it carries `user_id`) is
  * left alone: its org is that account's. Soft-fail per login: a login left

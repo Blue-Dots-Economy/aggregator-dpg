@@ -171,7 +171,6 @@ async function setupHomeOrg(req: FastifyRequest, reply: FastifyReply): Promise<F
     auth.subject,
     { org_id: org.id, serves: body.serves, consent: teamConsent },
     log,
-    req.id,
   );
   const response: HomeOrgSetupResponse = {
     org_id: org.id,

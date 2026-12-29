@@ -106,9 +106,8 @@ describe('InMemoryUserStore.update', () => {
   it('returns NOT_FOUND for an unknown id on every write', async () => {
     const store = new InMemoryUserStore();
     const update = await store.update('missing', { name: 'x', updatedBy: 't' });
-    const stamp = await store.updateSignalstackOrgId('missing', 'org_1', 't');
     const del = await store.deleteById('missing');
-    for (const r of [update, stamp, del]) {
+    for (const r of [update, del]) {
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error.code).toBe('NOT_FOUND');
     }
@@ -286,13 +285,17 @@ describe('InMemoryUserStore CAS, list, search and counts', () => {
     expect(r.ok && r.value.map((x) => x.id)).toEqual(['c1']);
   });
 
-  it('updateStatus and updateSignalstackOrgId write through', async () => {
+  it('updateStatus writes through', async () => {
     const store = new UserStoreFake();
     store.seed([buildCoordinator({ id: 's1', status: 'pending' })]);
     const st = await store.updateStatus('s1', 'active', 't');
     expect(st.ok && st.value.status).toBe('active');
-    const sig = await store.updateSignalstackOrgId('s1', 'org_x', 't');
-    expect(sig.ok && sig.value.signalstackOrgId).toBe('org_x');
+  });
+
+  it('namesByIds returns the names of the coordinators it finds', async () => {
+    const store = new UserStoreFake();
+    store.seed([buildCoordinator({ id: 'n1', name: 'Asha' }), buildCoordinator({ id: 'n2' })]);
+    expect(await store.namesByIds(['n1', 'missing'])).toEqual({ ok: true, value: { n1: 'Asha' } });
   });
 
   it('re-indexes email and phone when an update changes both', async () => {

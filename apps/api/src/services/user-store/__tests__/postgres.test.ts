@@ -14,6 +14,7 @@
  *
  * @module @aggregator-dpg/api
  */
+import { randomUUID } from 'node:crypto';
 import { contactId } from '@aggregator-dpg/shared-primitives/contact';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -820,50 +821,6 @@ describe('PostgresUserStore.approveFromPending', () => {
   });
 });
 
-// ─── updateSignalstackOrgId ─────────────────────────────────────────────────
-
-describe('PostgresUserStore.updateSignalstackOrgId', () => {
-  it('stamps the signalstack org id and returns the mapped row', async () => {
-    let captured: ChainCall[] = [];
-    const db = makeFakeDb((chain) => {
-      // A write runs contact statements, then the aggregators statement, then
-      // a joined re-read; keep the aggregators write (or the first read).
-      if (isAggregatorWrite(chain) || captured.length === 0) captured = chain;
-      return [makeRow({ signalstackOrgId: 'ss-org-1' })];
-    });
-    _setDbClients(null, db as never);
-    const store = new PostgresUserStore();
-
-    const result = await store.updateSignalstackOrgId('agg-1', 'ss-org-1', 'tester');
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.value.signalstackOrgId).toBe('ss-org-1');
-    expect(callArgs(captured, 'set')?.[0]).toMatchObject({ signalstackOrgId: 'ss-org-1' });
-  });
-
-  it('returns NOT_FOUND when no row matches', async () => {
-    const db = makeFakeDb(() => []);
-    _setDbClients(null, db as never);
-    const store = new PostgresUserStore();
-
-    const result = await store.updateSignalstackOrgId('missing', 'ss-org-1', 'tester');
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.code).toBe('NOT_FOUND');
-  });
-
-  it('maps a driver throw through mapWriteError', async () => {
-    const db = makeFakeDb(() => {
-      throw new Error('boom');
-    });
-    _setDbClients(null, db as never);
-    const store = new PostgresUserStore();
-
-    const result = await store.updateSignalstackOrgId('agg-1', 'ss-org-1', 'tester');
-    expect(result.ok).toBe(false);
-  });
-});
-
 // ─── deleteById ─────────────────────────────────────────────────────────────
 
 describe('PostgresUserStore.deleteById', () => {
@@ -1026,10 +983,7 @@ describe('PostgresUserStore — coordinator accounts only (0027)', () => {
     ['findByContactPhone', (s: PostgresUserStore) => s.findByContactPhone('+919000000001')],
     ['findByParentOrgId', (s: PostgresUserStore) => s.findByParentOrgId('org-1')],
     ['approveFromPending', (s: PostgresUserStore) => s.approveFromPending('id-1', 't')],
-    [
-      'updateSignalstackOrgId',
-      (s: PostgresUserStore) => s.updateSignalstackOrgId('id-1', 'o', 't'),
-    ],
+    ['namesByIds', (s: PostgresUserStore) => s.namesByIds([randomUUID()])],
     ['deleteById', (s: PostgresUserStore) => s.deleteById('id-1')],
   ] as const)('%s filters on user_type = coordinator', async (_name, run) => {
     const wheres = await wheresOf(run);

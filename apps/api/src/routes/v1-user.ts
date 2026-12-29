@@ -61,7 +61,6 @@ import { ownerSelfAdd } from '../services/registration/owner-self-add.js';
 import { stampConsent } from '../services/registration-consent.js';
 import { authenticateAny } from '../services/auth/access-token.js';
 import { getRegistrationInvitesStore } from '../services/registration-invites-store/index.js';
-import { getSignalStackWriter } from '../services/signalstack.js';
 import { getNetworkConfig } from '../services/network-config.js';
 import { getIdpAdmin } from '../services/idp-admin/index.js';
 import { IDP_PROVIDER } from '../services/idp-admin/provider.js';
@@ -216,36 +215,6 @@ async function restoreTokenTypes(
 }
 
 /**
- * Puts a coordinator's previous profile types back after a later step of a
- * change failed: Keycloak first, then the Signals org's domains when they were
- * already changed. Best effort: each failure is logged for an operator to
- * repair.
- *
- * @param kcUserId - The coordinator's Keycloak user id, or `null` for a shared login (not written).
- * @param previous - The profile types stored before the change.
- * @param log - Request logger.
- * @param pushDomains - Writes the Signals org's domains, or null when Signals was not changed.
- */
-async function rollbackServes(
-  kcUserId: string | null,
-  previous: string[],
-  log: FastifyBaseLogger,
-  pushDomains: ((domains: string[]) => Promise<boolean>) | null,
-): Promise<void> {
-  if (kcUserId !== null) await restoreTokenTypes(kcUserId, previous, log);
-  if (!pushDomains) return;
-  // Signals is not sent an empty list; its org keeps the new domains, which
-  // give no access because requests are checked against the token claim.
-  if (previous.length === 0) {
-    log.warn({ status: 'skipped', sub_operation: 'signalstack.upsertAggregator.restore' });
-    return;
-  }
-  if (!(await pushDomains(previous))) {
-    log.error({ status: 'failure', sub_operation: 'signalstack.upsertAggregator.restore' });
-  }
-}
-
-/**
  * The root organisation's id, or null when there is none yet.
  *
  * @throws {HttpError} DB_UNAVAILABLE.
@@ -280,36 +249,6 @@ function assertKnownDomains(serves: string[], domainIds: string[]): void {
       fields: { field: 'serves', unknown },
     });
   }
-}
-
-/**
- * Pushes a coordinator's domains to its Signals organisation, or null when no
- * Signals writer is configured.
- */
-function buildPushDomains(
-  row: { id: string; name: string; orgSlug: string },
-  requestId: string,
-  log: FastifyBaseLogger,
-): ((domains: string[]) => Promise<boolean>) | null {
-  const signalstack = getSignalStackWriter();
-  if (!signalstack) return null;
-  return async (domains) => {
-    const upsert = await signalstack.upsertAggregator({
-      external_id: row.id,
-      name: row.name,
-      slug: row.orgSlug,
-      domains,
-      requestId,
-    });
-    if (!upsert.success) {
-      log.error({
-        status: 'failure',
-        sub_operation: 'signalstack.upsertAggregator',
-        code: upsert.error.code,
-      });
-    }
-    return upsert.success;
-  };
 }
 
 function logLogoutFailure(log: FastifyBaseLogger, code: string): void {
@@ -746,7 +685,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
           "Called by the portal right after an invitee's first sign-in. The account must come from an invite (`decision_made = invited`) and the sign-in must have verified the email (an email code). Runs the approve step without its mail and tells the inviting organisation's owner; an invited organisation becomes active with its owner. Already active answers 200 with `activated: false`. The caller refreshes its token afterwards to pick up the new access.",
         response: {
           200: ActivateResponseSchema,
-          ...errorResponses(401, 403, 404, 409, 502, 503),
+          ...errorResponses(401, 403, 404, 409, 503),
         },
       },
     },
@@ -759,7 +698,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
       if (auth.context.preferredUsername?.startsWith('service-account-')) {
         throw httpError('FORBIDDEN', { detail: 'activation requires a signed-in user' });
       }
-      const outcome = await activateInvitedAccount(auth.context.subject, req.log, req.id);
+      const outcome = await activateInvitedAccount(auth.context.subject, req.log);
       switch (outcome.kind) {
         case 'activated':
         case 'already_active':
@@ -780,7 +719,6 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
           throw httpError('NO_PROFILE_TYPES');
         case 'unavailable':
           if (outcome.dependency === 'idp') throw httpError('IDP_UNAVAILABLE');
-          if (outcome.dependency === 'signalstack') throw httpError('SIGNALSTACK_PUSH_FAILED');
           throw httpError('DB_UNAVAILABLE');
       }
     },
@@ -814,13 +752,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
           fields: { 'consent.valid_till': 'invalid' },
         });
       }
-      const added = await ownerSelfAdd(
-        actor,
-        auth.subject,
-        { ...req.body, consent },
-        req.log,
-        req.id,
-      );
+      const added = await ownerSelfAdd(actor, auth.subject, { ...req.body, consent }, req.log);
       if (!added.success) {
         throw selfAddHttpError(added.error.code);
       }
@@ -841,10 +773,10 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: "Change a coordinator's profile types",
         description:
-          "`serves` lists one or more network domain ids. The coordinator's Keycloak `aggregator_type` attribute is written first, then, for an approved coordinator, the Signals organisation's domains. The coordinator's sessions are then ended, so its next login carries the new types.",
+          "`serves` lists one or more network domain ids. The coordinator's Keycloak `aggregator_type` attribute is written first. The coordinator's sessions are then ended, so its next login carries the new types.",
         params: IdParamsSchema,
         body: UserMetadataUpdateRequestSchema,
-        response: { 200: UserSchema, ...errorResponses(400, 401, 403, 404, 429, 502, 503) },
+        response: { 200: UserSchema, ...errorResponses(400, 401, 403, 404, 429, 503) },
       },
     },
     async (req, reply) => {
@@ -869,42 +801,20 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
       const kcUserId = await coordinatorLoginForWrite(row.id, log);
       if (kcUserId !== null) await writeTokenTypes(kcUserId, serves, log);
 
-      // An approved coordinator's Signals org carries its domains. If a later
-      // step fails, Keycloak and Signals are put back, so every side stays
-      // unchanged.
-      const pushDomains = buildPushDomains(row, req.id, log);
-      // What Keycloak and Signals are put back to: the stored types still in
-      // the network, the same value the profile-types sync writes.
-      const previous = servedDomains(row.serves, networkCfg.domainIds);
-      const signalsUpdated = row.status === 'active' && pushDomains !== null;
-      if (signalsUpdated && !(await pushDomains(serves))) {
-        await rollbackServes(kcUserId, previous, log, null);
-        throw httpError('SIGNALSTACK_PUSH_FAILED');
-      }
-
       const updated = await getUserStore().update(row.id, {
         serves,
         updatedBy: actor.userId,
       });
       if (!updated.ok) {
-        await rollbackServes(kcUserId, previous, log, signalsUpdated ? pushDomains : null);
+        // Back to the stored types still in the network, the value the profile-types sync writes.
+        if (kcUserId !== null) {
+          await restoreTokenTypes(kcUserId, servedDomains(row.serves, networkCfg.domainIds), log);
+        }
         dbDown('userStore.update', updated.error.message);
       }
       // End the coordinator's sessions so its next login carries the new types.
       const logout = kcUserId === null ? null : await getIdpAdmin().logoutSessions(kcUserId);
       if (logout && !logout.ok) logLogoutFailure(log, logout.error.code);
-      // Approved meanwhile with the old domains: push again. Saving again
-      // repeats the push.
-      if (
-        pushDomains &&
-        row.status !== 'active' &&
-        updated.value.status === 'active' &&
-        !(await pushDomains(serves))
-      ) {
-        throw httpError('SIGNALSTACK_PUSH_FAILED', {
-          detail: 'The domains were saved, but Signals was not updated. Save them again.',
-        });
-      }
       log.info({
         status: 'success',
         fields: ['serves'],

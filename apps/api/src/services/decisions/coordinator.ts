@@ -2,14 +2,14 @@
  * Coordinator approval (`@aggregator-dpg/api`).
  *
  * The one place a pending coordinator becomes active, run by invite
- * activation and by an owner's self-add. Approve provisions Signals and
- * Keycloak before its compare-and-set; if that loses, the Keycloak user is
+ * activation and by an owner's self-add. Approve provisions Keycloak before its
+ * compare-and-set; if that loses, the Keycloak user is
  * disabled and stamped `rejected` again.
  *
  * A shared login (the coordinator's login also holds an admin account and its
  * Keycloak user has no `user_id`, as the owner self-add leaves it) is
- * never written in Keycloak here: the row's `status`
- * and `signalstack_org_id` are the only record of that account.
+ * not enabled or stamped in Keycloak here: the row's `status` is the only record
+ * of that account.
  */
 
 import type { FastifyBaseLogger } from 'fastify';
@@ -21,7 +21,6 @@ import { IDP_PROVIDER } from '../idp-admin/provider.js';
 import { getIdentityStore } from '../identity-store/index.js';
 import { isSharedLogin } from '../auth/shared-login.js';
 import { syncLoginOrg } from '../auth/login-org.js';
-import { getSignalStackWriter } from '../signalstack.js';
 import { getNetworkConfig } from '../network-config.js';
 import { servedDomains } from '../user-store/serves.js';
 import { recordLoginIdentity } from '../identity-store/record.js';
@@ -36,14 +35,13 @@ export type ApprovalOutcome =
   | { kind: 'org_inactive' }
   /** The coordinator serves no profile type of the network (approve only). */
   | { kind: 'no_profile_types' }
-  | { kind: 'unavailable'; dependency: 'signalstack' | 'idp' | 'db' };
+  | { kind: 'unavailable'; dependency: 'idp' | 'db' };
 
 /** Inputs of {@link approveCoordinator}. */
 export interface CoordinatorApprovalInput {
   userId: string;
   /** Written to `updated_by`: `invite:<inviter id>`, or the owner's admin id for a self-add. */
   decidedBy: string;
-  requestId?: string;
   log: FastifyBaseLogger;
 }
 
@@ -132,59 +130,24 @@ async function approve( // NOSONAR typescript:S3776 — inherently branchy decis
     return { kind: 'no_profile_types' };
   }
 
-  // 1. Signals first. Until it succeeds the row stays pending; a retry is safe
-  //    (idempotent on external_id).
-  const signalstack = getSignalStackWriter();
-  let signalstackOrgId: string | null = null;
-  if (signalstack) {
-    const started = Date.now();
-    const upsert = await signalstack.upsertAggregator({
-      external_id: aggregator.id,
-      name: aggregator.name,
-      slug: aggregator.orgSlug,
-      domains: served,
-      ...(input.requestId ? { requestId: input.requestId } : {}),
-    });
-    if (!upsert.success) {
-      log.error({
-        status: 'failure',
-        sub_operation: 'signalstack.upsertAggregator',
-        code: upsert.error.code,
-        latency_ms: Date.now() - started,
-      });
-      return { kind: 'unavailable', dependency: 'signalstack' };
-    }
-    signalstackOrgId = upsert.value.org_id;
-  }
-
   if (sharedLogin) {
     log.info({ status: 'skipped', sub_operation: 'idp.provision', reason: 'shared_login' });
   } else {
-    // 2. Enable the Keycloak user (idempotent); must succeed to sign in.
+    // 1. Enable the Keycloak user (idempotent); must succeed to sign in.
     const enable = await idp.enableUser(kcUserId);
     if (!enable.ok) {
       log.error({ status: 'failure', sub_operation: 'idp.enableUser', code: enable.error.code });
       return { kind: 'unavailable', dependency: 'idp' };
     }
-    // 3. The gate attribute. Soft-fail: the enabled flag already admits them, and
+    // 2. The gate attribute. Soft-fail: the enabled flag already admits them, and
     //    the login-time check repairs it.
     const stamp = await idp.setUserDecision(kcUserId, 'approved');
     if (!stamp.ok) {
       log.warn({ status: 'failure', sub_operation: 'idp.setUserDecision', code: stamp.error.code });
     }
-    // 4. Signals org id on Keycloak. Soft-fail: login backfill repairs it.
-    //    The row's copy is written after the commit point, so a losing approval
-    //    never touches the row.
-    if (signalstackOrgId) {
-      const attr = await idp.setAttributes(kcUserId, {
-        [KC_ATTR.SIGNALSTACK_ORG_ID]: signalstackOrgId,
-      });
-      if (!attr.ok)
-        log.warn({ status: 'failure', sub_operation: 'idp.setAttributes', code: attr.error.code });
-    }
   }
 
-  // 5. The commit point: compare-and-set pending → active.
+  // 3. The commit point: compare-and-set pending → active.
   const cas = await store.approveFromPending(aggregator.id, input.decidedBy);
   if (!cas.ok || cas.value === null) {
     // Failed or lost. Unless the row is now approved, undo the Keycloak
@@ -197,10 +160,6 @@ async function approve( // NOSONAR typescript:S3776 — inherently branchy decis
       } else {
         await compensate(kcUserId, log);
       }
-    }
-    if (signalstackOrgId) {
-      // The Signals org stays; a later approval reuses it.
-      log.warn({ status: 'skipped', sub_operation: 'signalstack.orgLeftByLostApproval' });
     }
     if (!cas.ok) {
       log.error({
@@ -215,20 +174,11 @@ async function approve( // NOSONAR typescript:S3776 — inherently branchy decis
   }
   // RBAC edge: the coordinator now holds its base role; refresh its token claim.
   requestTokenRolesSync([aggregator.id], 'coordinator_approved');
-  // The owner's login acts for this account's Signals org (#1280); a login
-  // holds one coordinator account, so it is the only org. Written after the
-  // commit point so a lost approval leaves the login alone. Soft-fail: the
-  // first acting call repairs it.
-  if (sharedLogin && signalstackOrgId) await syncLoginOrg(kcUserId, signalstackOrgId, undefined);
-  if (signalstackOrgId) {
-    const db = await store.updateSignalstackOrgId(aggregator.id, signalstackOrgId, input.decidedBy);
-    if (!db.ok)
-      log.warn({
-        status: 'failure',
-        sub_operation: 'store.updateSignalstackOrgId',
-        code: db.error.code,
-      });
-  }
+  // The login names this account's organisation to Signals; it holds one
+  // coordinator account, so it is the only one. Written after the commit point
+  // so a lost approval leaves the login alone. Soft-fail: the first request
+  // whose token lacks it repairs it.
+  if (aggregator.parentOrgId) await syncLoginOrg(kcUserId, aggregator.parentOrgId, undefined);
 
   log.info({ status: 'success', decided_by: input.decidedBy });
   return { kind: 'approved' };

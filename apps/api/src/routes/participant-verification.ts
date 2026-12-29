@@ -36,6 +36,7 @@ import { getRequestSignalStackWriter, getSignalStackWriter } from '../services/s
 import { getCredentialService } from '../services/credential-service.js';
 import { getIdempotencyStore } from '../services/idempotency-store/index.js';
 import type { IdempotencyEntryKey } from '../services/idempotency-store/interface.js';
+import { signalsCaller } from '../services/auth/signals-caller.js';
 import { getUserStore } from '../services/user-store/index.js';
 import { getOrganisationStore } from '../services/organisation-store/index.js';
 import { requireCoordinatorAuth } from './coordinator-auth-shared.js';
@@ -139,10 +140,10 @@ export function registerParticipantVerificationRoutes(base: FastifyInstance): vo
       const log = req.log.child({ operation: 'participantVerification.read', item_id: itemId });
       const start = Date.now();
       const reader = requireSignals(log, req);
-      const signalstackOrgId = await coordinatorSignalstackOrgId(auth, log);
+      const caller = await signalsCaller(auth, log);
 
       const lookup = await reader.fetchDecryptedProfiles({
-        actingOrgId: signalstackOrgId,
+        ...caller,
         itemIds: [itemId],
         verification: true,
         requestId: req.id,
@@ -473,36 +474,18 @@ function requireSignals(log: FastifyBaseLogger, req?: FastifyRequest): SignalSta
 }
 
 /**
- * Resolves the coordinator's Signals org id from the token, else the stored row.
- *
- * @throws DB_UNAVAILABLE if the store read fails.
- * @throws SIGNALSTACK_ORG_NOT_REGISTERED if no Signals org id is on file.
- */
-async function coordinatorSignalstackOrgId(
-  auth: AuthContext,
-  log: FastifyBaseLogger,
-): Promise<string> {
-  if (auth.signalstackOrgId) return auth.signalstackOrgId;
-  return (await coordinatorRow(auth, log)).signalstackOrgId;
-}
-
-/**
- * Resolves who signs: the coordinator's Signals org id and its organisation.
+ * Resolves who signs: the coordinator and its organisation.
  *
  * @throws DB_UNAVAILABLE if a store read fails.
- * @throws SIGNALSTACK_ORG_NOT_REGISTERED if no Signals org id is on file.
- * @throws NOT_VERIFIABLE if the coordinator has no organisation.
+ * @throws FORBIDDEN if the coordinator has no organisation.
+ * @throws NOT_VERIFIABLE if the organisation does not exist.
  */
 async function verifyingCoordinator(
   auth: AuthContext,
   log: FastifyBaseLogger,
 ): Promise<VerifyingCoordinator> {
-  const row = await coordinatorRow(auth, log);
-  if (!row.parentOrgId) {
-    log.warn({ status: 'failure', reason: 'coordinator_without_org' });
-    throw httpError('NOT_VERIFIABLE');
-  }
-  const org = await getOrganisationStore().findById(row.parentOrgId);
+  const { actingOrgId, coordinatorId } = await signalsCaller(auth, log);
+  const org = await getOrganisationStore().findById(actingOrgId);
   if (!org.ok) {
     log.error({ status: 'failure', sub: 'orgStore.findById', code: org.error.code });
     throw httpError('DB_UNAVAILABLE', { fields: { sub_operation: 'orgStore.findById' } });
@@ -511,29 +494,7 @@ async function verifyingCoordinator(
     log.warn({ status: 'failure', reason: 'coordinator_org_missing' });
     throw httpError('NOT_VERIFIABLE');
   }
-  return {
-    signalstackOrgId: auth.signalstackOrgId ?? row.signalstackOrgId,
-    orgId: org.value.id,
-    orgName: org.value.displayName,
-  };
-}
-
-/** Reads the coordinator row and requires a Signals org id on it. */
-async function coordinatorRow(
-  auth: AuthContext,
-  log: FastifyBaseLogger,
-): Promise<{ signalstackOrgId: string; parentOrgId: string | null }> {
-  const row = await getUserStore().findById(auth.userId);
-  if (!row.ok) {
-    log.error({ status: 'failure', sub: 'userStore.findById', code: row.error.code });
-    throw httpError('DB_UNAVAILABLE', { fields: { sub_operation: 'userStore.findById' } });
-  }
-  const signalstackOrgId = auth.signalstackOrgId ?? row.value?.signalstackOrgId ?? null;
-  if (!row.value || !signalstackOrgId) {
-    log.warn({ status: 'failure', sub: 'signalstack.org_not_registered' });
-    throw httpError('SIGNALSTACK_ORG_NOT_REGISTERED', { fields: { aggregator_id: auth.userId } });
-  }
-  return { signalstackOrgId, parentOrgId: row.value.parentOrgId };
+  return { coordinatorId, orgId: org.value.id, orgName: org.value.displayName };
 }
 
 /** Keeps only the verification fields, so the screen never carries other profile details. */
@@ -547,12 +508,9 @@ function verificationValues(
 }
 
 /** Looks up the verifier's name; a failed read leaves it out rather than failing the screen. */
-async function verifierName(
-  signalstackOrgId: string,
-  log: FastifyBaseLogger,
-): Promise<string | null> {
-  const names = await getUserStore().namesBySignalstackOrgId([signalstackOrgId]);
-  if (names.ok) return names.value[signalstackOrgId] ?? null;
-  log.warn({ status: 'failure', sub: 'userStore.namesBySignalstackOrgId', code: names.error.code });
+async function verifierName(coordinatorId: string, log: FastifyBaseLogger): Promise<string | null> {
+  const names = await getUserStore().namesByIds([coordinatorId]);
+  if (names.ok) return names.value[coordinatorId] ?? null;
+  log.warn({ status: 'failure', sub: 'userStore.namesByIds', code: names.error.code });
   return null;
 }
