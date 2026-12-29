@@ -161,18 +161,14 @@ cp apps/web/.env.example apps/web/.env
 # Approval JWT signing key — must be ≥ 32 chars
 APPROVAL_TOKEN_SECRET=<openssl rand -hex 32>
 
-# Real SMTP (skip for local dev — MailHog defaults work)
-# MAIL_PROVIDER=smtp
-# SMTP_HOST=smtp.gmail.com
-# SMTP_PORT=587
-# SMTP_FROM=ops@yourorg.in
-# SMTP_USER=ops@yourorg.in
-# SMTP_PASSWORD=<gmail-app-password>
+# notification-service sends every email (local-setup/LOCAL_SETUP.md §11)
+# NOTIFICATION_SERVICE_ENDPOINT=http://localhost:3001
+# NOTIFY_CLIENT_SECRET=<secret of the aggregator-notify Keycloak client>
 # ADMIN_EMAILS=admin@yourorg.in
 ```
 
-- `SUPPORT_EMAIL` — recipient for the portal "Contact support" form (Sidebar). Unset ⇒ the button is hidden and the endpoint returns 503. Uses the same mailer as registration emails; Reply-To is the submitting coordinator. Locally, mail lands in Mailpit (`:8025`).
-- `SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES` / `SUPPORT_ATTACHMENT_MAX_FILES` — attachment budget for that form (defaults 5 MB total across 3 files). The form reads them from `GET /v1/support/config`, so raising them needs no web rebuild, and the route's HTTP body limit is derived from the byte budget rather than configured separately. Two ceilings sit above them: a proxy or ingress in front of the BFF must allow the larger body (~7 MB for a 5 MB budget, since base64 inflates by 4/3), and SES caps a message at 10 MB **after** inflation, making ~7 MB of original file the practical maximum on that transport.
+- `SUPPORT_EMAIL` — recipient for the portal "Contact support" form (Sidebar). Unset ⇒ the button is hidden and the endpoint returns 503. Sent through notification-service; Reply-To is the submitting coordinator. Locally, mail lands in Mailpit (`:8025`).
+- `SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES` / `SUPPORT_ATTACHMENT_MAX_FILES` — attachment budget for that form (defaults 5 MB total across 3 files). The form reads them from `GET /v1/support/config`, so raising them needs no web rebuild, and the route's HTTP body limit is derived from the byte budget rather than configured separately. Two ceilings sit above them: a proxy or ingress in front of the BFF must allow the larger body (~7 MB for a 5 MB budget, since base64 inflates by 4/3), and notification-service's own limits (`NOTIFY_ATTACHMENT_MAX_FILES` / `NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES`), which the API checks at boot.
 - **The support mailbox must scan attachments.** The API checks the client-declared `contentType` against an allowlist and never inspects the bytes, so it filters honest mistakes (a PDF, a zip) but not a renamed executable declared as `image/png`. Content safety belongs to the receiving mailbox: whatever is behind `SUPPORT_EMAIL` must have malware/attachment scanning enabled, and agents should treat these as inbound attachments from unvetted users. Unset `SUPPORT_EMAIL` to disable the form entirely.
 
 The realm import does **not** carry literal client secrets — `render-realm.sh` substitutes them from `KEYCLOAK_ADMIN_CLIENT_SECRET` (→ `aggregator-api`), `OIDC_CLIENT_SECRET` (→ `aggregator-portal`), and `BFF_SERVICE_CLIENT_SECRET` (→ `aggregator-bff`) at Keycloak boot, and fails hard if any is unset. Choose the secrets yourself; the app-side value must equal the value Keycloak rendered. The BFF uses the dedicated minimal-scope `aggregator-bff` client — **never** the `aggregator-api` client (which holds realm-management).
@@ -371,8 +367,7 @@ apps/
         aggregator-store/             Postgres + in-memory + fake (per the rules)
         aggregator-profile-store/     Same shape as aggregator-store
         idp-admin/                    Keycloak admin REST adapter
-        mailer/                       SMTP / SES / Fake
-        email-templates/              Inline HTML email shells
+        notify/                       notification-service email transport and event values
         approval-token.ts             Sign / verify approval JWT (HS256)
         registration-validator.ts     Ajv 2020 compile of registration.v1.json
         profile-validator.ts          Ajv 2020 compile of profile.v1.json
@@ -421,7 +416,7 @@ docker-compose.yml         All backing services
 | `409 PHONE_EXISTS` on registration                              | Phone already used by another KC user (unique check is intentional — same phone can't OTP-route to two accounts)                                                                                                         |
 | Approval link page shows "Already approved" on first click      | Test data left over — KC user has `decision_made=approved` attribute. Delete the user in KC admin or pick a different aggregator id                                                                                      |
 | Login complains "user does not exist" with the registered email | KC user's email field is empty. Either (a) re-register so the new createUser path populates email + emailVerified, or (b) edit the user in KC admin                                                                      |
-| Submit returns 201 but no email arrives                         | `apps/api/.env` still points at MailHog. Check <http://localhost:8025> for captured mail or switch `MAIL_PROVIDER=smtp` to a real provider                                                                               |
+| Submit returns 201 but no email arrives                         | Check <http://localhost:8025> for captured mail, then the notification-service logs and `NOTIFICATION_SERVICE_ENDPOINT` / `NOTIFY_CLIENT_SECRET` in `apps/api/.env`                                                      |
 | Login redirects to `/login?error=invalid_flow_cookie`           | `COOKIE_SECURE` is `true` (or unset, defaulting to `true` under `NODE_ENV=production`) but the portal is served over plain HTTP. Set `COOKIE_SECURE=false` in `.env` and run `docker compose up -d --force-recreate web` |
 
 ---

@@ -23,7 +23,7 @@ Route permissions are decided by an Envoy + OPA edge in front of the API, not by
 
 Replace `localhost` and `keycloak` everywhere in `.env` with the VM hostname/IP, and update the `aggregator-portal` client's **Valid Redirect URIs** + **Web Origins** in the Keycloak admin console.
 
-**`CONFIG_ROOT` must resolve, or the API will not boot.** Email copy is read from `config/emails/messages.properties` at startup and validated for completeness, so a wrong `CONFIG_ROOT` — or a bind mount shadowing the image's own `config/` copy with an incomplete tree — crash-loops the container instead of failing one endpoint. That is deliberate (blank emails are worse than a loud stop), but it makes the config path a boot dependency rather than a request-path one. The error names the file and the variable: `email copy defaults not found at <path> — check CONFIG_ROOT and that config/ is present`. Same class of mistake as a stale `AGGREGATOR_CONFIG_PATH`, with a wider blast radius.
+**`CONFIG_ROOT` must resolve.** The network config, schemas and consent copy are read from it, so a wrong `CONFIG_ROOT` — or a bind mount shadowing the image's own `config/` copy with an incomplete tree — breaks those reads. Same class of mistake as a stale `AGGREGATOR_CONFIG_PATH`.
 
 ## Stack commands
 

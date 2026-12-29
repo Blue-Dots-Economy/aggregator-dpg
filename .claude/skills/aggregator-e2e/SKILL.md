@@ -55,11 +55,11 @@ mail_clear        # a clean inbox makes "the newest mail" unambiguous
 `stack_up` runs `pnpm stack:up`, which is `docker compose -f docker-compose.yml -f
 docker-compose.dev.yml --profile storage up -d --build`. Three things that matters for:
 
-- **The dev overlay is what makes mail testable.** It points the api, the worker
-  _and_ Keycloak at `mailpit:1025`, so OTP codes and approval links land in
-  mailpit (`http://localhost:8025`) instead of trying real SMTP. Without it the
-  api falls back to whatever `SMTP_HOST` is in `apps/api/.env` — commonly a real
-  Gmail host, which fails auth and makes the login/approval flows untestable.
+- **The dev overlay is what makes sign-in codes testable.** It points Keycloak
+  at `mailpit:1025`, so OTP codes land in mailpit (`http://localhost:8025`)
+  instead of trying real SMTP. The api and worker send every email (invites,
+  support, campaigns) through notification-service, which only the
+  `local-setup/` stack runs (`local-setup/LOCAL_SETUP.md` §11).
 - **Onboarding is by invite only.** There is no public sign-up: an owner invites
   (`/v1/user/invite`, `/v1/org/invite`), the invitee registers from the link and
   becomes active after signing in with the emailed code (`/v1/user/activate`).

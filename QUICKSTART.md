@@ -66,7 +66,7 @@ ADMIN_EMAILS=you@yourorg.com           # comma-separated for multiple admins
 
 Without this, you won't receive the Approve/Reject email and can't complete registration flow.
 
-Optional — SMTP creds. Default ships with Gmail SMTP (Sahamati). To send from your own Gmail, replace `SMTP_USER` / `SMTP_PASSWORD` (use a Gmail App Password, not the account password).
+Optional — SMTP creds for Keycloak's sign-in codes. Default ships with Gmail SMTP (Sahamati). To send from your own Gmail, replace `SMTP_USER` / `SMTP_PASSWORD` (use a Gmail App Password, not the account password). Aggregator emails go through notification-service, which runs in the `local-setup/` stack (`local-setup/LOCAL_SETUP.md` §11).
 
 > Production / staging: use `infra/env.template` instead. Replace every `change-me-*` and generate real secrets with `openssl rand -hex 32`. Never use `infra/env.local` values outside localhost.
 
@@ -151,7 +151,7 @@ make rebuild-web
 | `403 MISSING_USER_ID` on profile                   | Realm mappers missing — re-import realm. Verify `infra/keycloak/realms/realm.json` has `user_id` + `phone_number` mappers on `aggregator-portal` client.                |
 | Login: "user does not exist" with registered email | KC user has empty email — re-register or edit user in KC admin.                                                                                                         |
 | Approval link "Already approved" first click       | Leftover user state. Delete user in KC admin or pick different aggregator id.                                                                                           |
-| No mail arrives                                    | Check <http://localhost:8025> first; real SMTP requires `MAIL_PROVIDER=smtp` + creds in `.env`.                                                                         |
+| No mail arrives                                    | Check <http://localhost:8025> first. Sign-in codes need the `SMTP_*` creds in `.env`; aggregator emails need notification-service.                                      |
 
 ---
 
