@@ -2158,6 +2158,31 @@ describe('console routes /v1/user, /v1/org', () => {
     });
   });
 
+  describe('GET /v1/instance/settings', () => {
+    it('gives the network admin the grouped settings, without secrets', async () => {
+      const res = await get('/v1/instance/settings', 'na');
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as {
+        profile_types: { domain: string; identity_fields: { name: string } }[];
+        onboarding: { bulk_max_rows: number; phone_countries: { country: string; code: string }[] };
+        access: { rbac_mode: string; admin_emails: string[] };
+        integrations: { storage: { bucket: string } };
+      };
+      expect(body.profile_types.map((p) => p.domain)).toEqual(buildBlueDotConfig().domainIds);
+      expect(body.profile_types[0]?.identity_fields.name).toBeTruthy();
+      expect(body.onboarding.bulk_max_rows).toBeGreaterThan(0);
+      expect(body.onboarding.phone_countries[0]).toEqual({ country: 'IN', code: '+91' });
+      expect(body.access.rbac_mode).toBe(config.RBAC_MODE);
+      expect(body.integrations.storage.bucket).toBe(config.S3_BUCKET);
+      expect(res.body).not.toMatch(/secret|password|admin_key|access_key/i);
+    });
+
+    it('refuses an org owner and a coordinator with 403', async () => {
+      expect((await get('/v1/instance/settings', 'a')).statusCode).toBe(403);
+      expect((await get('/v1/instance/settings', 'coord')).statusCode).toBe(403);
+    });
+  });
+
   describe('GET /v1/org/hierarchy', () => {
     beforeEach(() => {
       useHierarchy({ max_children: 10 });

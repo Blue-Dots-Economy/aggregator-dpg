@@ -140,6 +140,13 @@
     },
     {
       "method": "GET",
+      "path": "/v1/instance/settings",
+      "access": {
+        "capability": "network.administer"
+      }
+    },
+    {
+      "method": "GET",
       "path": "/v1/links",
       "access": {
         "capability": "profiles.view"

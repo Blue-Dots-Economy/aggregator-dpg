@@ -1,0 +1,195 @@
+/**
+ * Instance settings route of the api app.
+ *
+ *   GET /v1/instance/settings   the instance configuration, read-only (network admin)
+ *
+ * The console's Settings pages read it. The response is built from a fixed
+ * list of fields. Secrets, keys and connection strings are never included.
+ *
+ * @module apps/api/routes/v1-instance
+ */
+
+import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { IdentitySelectorsSchema } from '@aggregator-dpg/network-config/interface';
+import { phoneCountryInfo } from '@aggregator-dpg/shared-primitives/phone';
+import { adminEmails, config, supportAttachmentLimits, supportEmail } from '../config.js';
+import { httpError } from '../errors/http-error.js';
+import { errorResponses } from '../errors/openapi.js';
+import { isNetworkAdmin, requireActor } from '../services/auth/actor/index.js';
+import { getNetworkConfig } from '../services/network-config.js';
+
+/** Limits of one campaign channel. */
+const CampaignLimitsSchema = z.object({
+  max_items: z.number().int(),
+  submit_window_seconds: z.number().int(),
+  submit_max: z.number().int(),
+  max_active_per_org: z.number().int(),
+});
+
+/** Response of `GET /v1/instance/settings`, grouped as the console pages show it. */
+export const InstanceSettingsResponseSchema = z.object({
+  instance: z.object({
+    environment: z.string().nullable(),
+    description: z.string().nullable(),
+    portal_url: z.string(),
+    public_link_base_url: z.string(),
+  }),
+  profile_types: z.array(
+    z.object({
+      domain: z.string(),
+      item_type: z.string(),
+      identity_fields: IdentitySelectorsSchema,
+    }),
+  ),
+  onboarding: z.object({
+    bulk_max_rows: z.number().int(),
+    presume_consent: z.boolean(),
+    csv_array_delimiter: z.string(),
+    public_submit_rate: z.object({ window_seconds: z.number().int(), max: z.number().int() }),
+    invite_max_recipients: z.number().int(),
+    registration_pending_grace_ms: z.number().int(),
+    phone_countries: z.array(z.object({ country: z.string(), code: z.string() })),
+  }),
+  access: z.object({
+    rbac_mode: z.enum(['off', 'log', 'enforce']),
+    admin_emails: z.array(z.string()),
+  }),
+  communication: z.object({
+    support: z.object({
+      enabled: z.boolean(),
+      email: z.string().nullable(),
+      attachment_max_files: z.number().int(),
+      attachment_max_total_bytes: z.number().int(),
+    }),
+    campaigns: z.object({
+      export: CampaignLimitsSchema,
+      voice: CampaignLimitsSchema,
+      email: CampaignLimitsSchema,
+    }),
+  }),
+  integrations: z.object({
+    signals: z.object({
+      configured: z.boolean(),
+      base_url: z.string().nullable(),
+      auth_mode: z.enum(['apikey', 'bearer']),
+      item_network: z.string(),
+      acting_org_id: z.string().nullable(),
+    }),
+    storage: z.object({
+      provider: z.string(),
+      bucket: z.string(),
+      region: z.string(),
+    }),
+  }),
+});
+export type InstanceSettingsResponse = z.infer<typeof InstanceSettingsResponseSchema>;
+
+/**
+ * Builds the settings response from the loaded configuration.
+ *
+ * @returns The grouped settings, without any secret.
+ */
+async function readInstanceSettings(): Promise<InstanceSettingsResponse> {
+  const cfg = await getNetworkConfig();
+  const support = supportEmail();
+  const attachments = supportAttachmentLimits();
+  return {
+    instance: {
+      environment: config.INSTANCE_ENV ?? null,
+      description: cfg.network.description ?? null,
+      portal_url: config.PUBLIC_PORTAL_URL,
+      public_link_base_url: config.PUBLIC_LINK_BASE_URL,
+    },
+    profile_types: cfg.domainIds.flatMap((id) => {
+      const d = cfg.domains[id];
+      return d ? [{ domain: d.id, item_type: d.itemType, identity_fields: d.identity }] : [];
+    }),
+    onboarding: {
+      bulk_max_rows: cfg.aggregator.onboarding.bulk_max_rows,
+      presume_consent: cfg.aggregator.onboarding.presume_consent,
+      csv_array_delimiter: cfg.aggregator.network.csv_array_delimiter,
+      public_submit_rate: {
+        window_seconds: config.PUBLIC_SUBMIT_RATE_WINDOW_SECONDS,
+        max: config.PUBLIC_SUBMIT_RATE_MAX_PER_WINDOW,
+      },
+      invite_max_recipients: config.INVITE_MINT_MAX_RECIPIENTS,
+      registration_pending_grace_ms: config.REGISTRATION_PENDING_GRACE_MS,
+      phone_countries: config.PHONE_COUNTRIES.map((country) => ({
+        country,
+        code: phoneCountryInfo(country).code,
+      })),
+    },
+    access: { rbac_mode: config.RBAC_MODE, admin_emails: adminEmails },
+    communication: {
+      support: {
+        enabled: support !== undefined,
+        email: support ?? null,
+        attachment_max_files: attachments.maxFiles,
+        attachment_max_total_bytes: attachments.maxTotalBytes,
+      },
+      campaigns: {
+        export: {
+          max_items: config.CAMPAIGN_EXPORT_MAX_ITEMS,
+          submit_window_seconds: config.CAMPAIGN_EXPORT_SUBMIT_WINDOW_SECONDS,
+          submit_max: config.CAMPAIGN_EXPORT_SUBMIT_MAX,
+          max_active_per_org: config.CAMPAIGN_EXPORT_MAX_ACTIVE_PER_ORG,
+        },
+        voice: {
+          max_items: config.CAMPAIGN_VOICE_MAX_ITEMS,
+          submit_window_seconds: config.CAMPAIGN_VOICE_SUBMIT_WINDOW_SECONDS,
+          submit_max: config.CAMPAIGN_VOICE_SUBMIT_MAX,
+          max_active_per_org: config.CAMPAIGN_VOICE_MAX_ACTIVE_PER_ORG,
+        },
+        email: {
+          max_items: config.CAMPAIGN_EMAIL_MAX_ITEMS,
+          submit_window_seconds: config.CAMPAIGN_EMAIL_SUBMIT_WINDOW_SECONDS,
+          submit_max: config.CAMPAIGN_EMAIL_SUBMIT_MAX,
+          max_active_per_org: config.CAMPAIGN_EMAIL_MAX_ACTIVE_PER_ORG,
+        },
+      },
+    },
+    integrations: {
+      signals: {
+        configured: config.SIGNALSTACK_BASE_URL !== undefined,
+        base_url: config.SIGNALSTACK_BASE_URL ?? null,
+        auth_mode: config.SIGNALSTACK_AUTH_MODE,
+        item_network: config.SIGNALSTACK_ITEM_NETWORK,
+        acting_org_id: config.SIGNALSTACK_ACTING_ORG_ID ?? null,
+      },
+      storage: {
+        provider: config.STORAGE_PROVIDER,
+        bucket: config.S3_BUCKET,
+        region: config.S3_REGION,
+      },
+    },
+  };
+}
+
+/**
+ * Registers the `/v1/instance/*` console routes.
+ *
+ * @param base - Fastify instance to attach the routes to.
+ */
+export function registerV1InstanceRoutes(base: FastifyInstance): void {
+  const app = base.withTypeProvider<ZodTypeProvider>();
+  app.get(
+    '/v1/instance/settings',
+    {
+      config: { rbac: { capability: 'network.administer' } },
+      schema: {
+        tags: ['console'],
+        summary: 'The instance configuration, read-only (network admin)',
+        description:
+          'Read-only. Settings of this instance that GET /v1/aggregator-config does not carry: environment and URLs, identity fields per profile type, onboarding limits, access mode, support and campaign limits, and the Signals and storage bindings. Built from a fixed list of fields; secrets, keys and connection strings are never included.',
+        response: { 200: InstanceSettingsResponseSchema, ...errorResponses(401, 403, 503) },
+      },
+    },
+    async (req, reply) => {
+      const { actor } = await requireActor(req);
+      if (!isNetworkAdmin(actor)) throw httpError('FORBIDDEN');
+      return reply.status(200).send(await readInstanceSettings());
+    },
+  );
+}
