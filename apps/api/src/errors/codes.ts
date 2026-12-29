@@ -98,22 +98,22 @@ export const ERR = {
     status: 429,
     title: 'Too many requests',
     detail: 'Too many campaign requests in a short window. Please retry shortly.',
-    hint: 'Ingress rate-limit tripped (per-channel CAMPAIGN_<CHANNEL>_SUBMIT_MAX per CAMPAIGN_<CHANNEL>_SUBMIT_WINDOW_SECONDS, per org). See Retry-After.',
+    hint: 'Ingress rate-limit tripped (per-channel CAMPAIGN_<CHANNEL>_SUBMIT_MAX per CAMPAIGN_<CHANNEL>_SUBMIT_WINDOW_SECONDS, per account). See Retry-After.',
   },
   CAMPAIGN_ACTIVE_LIMIT: {
     code: 'CAMPAIGN_ACTIVE_LIMIT',
     status: 429,
     title: 'Too many active jobs',
     detail:
-      'This organisation already has the maximum number of campaign jobs in progress. Wait for one to finish.',
-    hint: 'Active (queued|processing) job count reached CAMPAIGN_<CHANNEL>_MAX_ACTIVE_PER_ORG for this signalstack_org_id.',
+      'Your account already has the maximum number of campaign jobs in progress. Wait for one to finish.',
+    hint: 'Active (queued|processing) job count reached CAMPAIGN_<CHANNEL>_MAX_ACTIVE_PER_ORG for this account (campaign_job.user_id).',
   },
   CAMPAIGN_JOB_FORBIDDEN: {
     code: 'CAMPAIGN_JOB_FORBIDDEN',
     status: 403,
     title: 'Job not accessible',
-    detail: 'That campaign job does not belong to your organisation.',
-    hint: 'getJob/getJobItems is tenant-scoped by signalstack_org_id. Per the contract spec §5 an unknown or other-org job id is a 403, not a 404.',
+    detail: 'That campaign job does not belong to your account.',
+    hint: 'getJob/getJobItems is scoped to the account that created the job (campaign_job.user_id). An unknown job id, or one of another account, is a 403, not a 404.',
   },
   CAMPAIGN_NOT_CONFIGURED: {
     code: 'CAMPAIGN_NOT_CONFIGURED',
@@ -156,21 +156,6 @@ export const ERR = {
     title: 'Consent required',
     detail: 'You must accept the terms and privacy policy to continue.',
     hint: 'The registration submit did not carry consent_terms=true and consent_privacy=true. The form must send both as booleans.',
-  },
-  JOB_TOKEN_REQUIRED: {
-    code: 'JOB_TOKEN_REQUIRED',
-    status: 400,
-    title: 'Sign in again to start this upload',
-    detail:
-      'Your session cannot run this upload for you. Sign out, sign in again and start the upload once more.',
-    hint: 'JOB_TOKEN_REQUIRED is true and the start carried no usable offline refresh token (x-job-refresh-token): missing, not an offline token, another user, another client, or an owner acting as a coordinator. The log line names the reason. The portal session needs OIDC_SCOPE with offline_access.',
-  },
-  JOB_TOKEN_STORE_UNAVAILABLE: {
-    code: 'JOB_TOKEN_STORE_UNAVAILABLE',
-    status: 503,
-    title: 'Service temporarily unavailable',
-    detail: 'The upload could not be started. Please try again shortly.',
-    hint: 'JOB_TOKEN_REQUIRED is true and Redis refused the job-token write. The upload is left uploaded; starting it again stores the token. Check Redis.',
   },
   U18_REGISTRATION_REDIRECT: {
     code: 'U18_REGISTRATION_REDIRECT',
@@ -362,10 +347,9 @@ export const ERR = {
   SIGNALSTACK_ORG_NOT_REGISTERED: {
     code: 'SIGNALSTACK_ORG_NOT_REGISTERED',
     status: 503,
-    title: 'Aggregator not registered with signalstack',
-    detail:
-      'This aggregator has no signalstack organisation id on file. Submissions cannot be pushed until the aggregator owner signs into the portal once so the org registration completes.',
-    hint: 'aggregators.signalstack_org_id is NULL. Bulk upload and registration links still read this column, which is no longer written.',
+    title: 'Registration unavailable',
+    detail: 'Registrations cannot be saved right now. Please try again later.',
+    hint: 'SIGNALSTACK_BASE_URL is unset, so this API has no Signals client.',
   },
 
   SIGNALSTACK_PROBE_FAILED: {

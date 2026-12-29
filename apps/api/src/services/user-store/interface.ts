@@ -86,11 +86,6 @@ export interface Coordinator {
   createdAt: Date;
   updatedAt: Date;
   /**
-   * The former Signals organisation id. No longer written; read only by bulk
-   * upload and registration links.
-   */
-  signalstackOrgId: string | null;
-  /**
    * The coordinator's org (`users.org_id`), the single authority for the
    * org-coordinator link. Every coordinator has one; the type allows `null`
    * only for a store without org data.

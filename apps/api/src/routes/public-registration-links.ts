@@ -24,7 +24,6 @@ import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import { getRegistrationLinksStore } from '../services/registration-links-store/index.js';
 import type { RegistrationLink } from '../services/registration-links-store/index.js';
-import { getUserStore } from '../services/user-store/index.js';
 import { getNetworkConfig } from '../services/network-config.js';
 import { domainRequiresConsent, type VoiceBot } from '@aggregator-dpg/network-config/interface';
 import {
@@ -49,6 +48,7 @@ import { errorResponses } from '../errors/openapi.js';
 import { consume } from '../services/rate-limiter/index.js';
 import { config } from '../config.js';
 import { consentVersionsFor } from '../services/consent-versions.js';
+import type { SignalStackCoordinatorCaller } from '@aggregator-dpg/signalstack-writer/interface';
 import { buildSignalStackItemState } from '@aggregator-dpg/signalstack-writer/item-state';
 import {
   checkAccountOnlyBody,
@@ -455,28 +455,7 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
       const emailRaw = readString(body, emailSourceKey) ?? '';
       const emailNormalised = emailRaw ? emailRaw.trim().toLowerCase() : null;
 
-      // 2a. Read the signalstack org id from `users.signalstack_org_id` before the
-      // transaction. NULL means the org was never registered with signalstack: answer
-      // 503 so the participant retries.
       const ss = getSignalStackWriter();
-      let signalstackOrgId: string | null = null;
-      if (ss) {
-        const aggLookup = await getUserStore().findById(link.userId);
-        if (!aggLookup.ok) {
-          throw httpError('DB_UNAVAILABLE', {
-            fields: { sub_operation: 'userStore.findById' },
-          });
-        }
-        if (!aggLookup.value) {
-          throw httpError('NOT_FOUND', { detail: 'Aggregator missing for live link.' });
-        }
-        signalstackOrgId = aggLookup.value.signalstackOrgId;
-        if (!signalstackOrgId) {
-          throw httpError('SIGNALSTACK_ORG_NOT_REGISTERED', {
-            fields: { aggregator_id: link.userId, link_id: link.id },
-          });
-        }
-      }
 
       // 3 + 4. The link_submission INSERT and the signalstack push commit together:
       // a push failure rolls the row back, so a 2xx means signals has the profile.
@@ -501,7 +480,7 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
           .returning({ id: linkSubmissions.id });
 
         // Push inside the transaction so a failure rolls back the submission row.
-        if (ss && signalstackOrgId) {
+        if (ss) {
           const nameSourceKey = linkDomainCfg.identity.name;
           // Fallback only; the guard above rejects a blank name. The link id is an opaque UUID.
           const name = readString(body, nameSourceKey) ?? link.id;
@@ -509,7 +488,7 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
           const submissionId = submission[0]?.id;
           if (!submissionId) throw httpError('DB_UNAVAILABLE');
           const result = await ss.onboard({
-            actingOrgId: signalstackOrgId,
+            ...linkCaller(link),
             requestId: req.id,
             idempotencyKey: `link-submission:${submissionId}`,
             name,
@@ -699,24 +678,11 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
           detail: 'Signalstack integration is not configured.',
         });
       }
-      const aggLookup = await getUserStore().findById(link.userId);
-      if (!aggLookup.ok) {
-        throw httpError('DB_UNAVAILABLE', { fields: { sub_operation: 'userStore.findById' } });
-      }
-      if (!aggLookup.value) {
-        throw httpError('NOT_FOUND', { detail: 'Aggregator missing for live link.' });
-      }
-      const actingOrgId = aggLookup.value.signalstackOrgId;
-      if (!actingOrgId) {
-        throw httpError('SIGNALSTACK_ORG_NOT_REGISTERED', {
-          fields: { aggregator_id: link.userId, link_id: link.id },
-        });
-      }
 
       // Probe first: an account-only onboard for an existing user is not a
       // no-op in Signals (it records consent again and can put drafts live).
       const probe = await ss.probeUser({
-        actingOrgId,
+        ...linkCaller(link),
         requestId: req.id,
         phoneNumber,
         network: config.SIGNALSTACK_ITEM_NETWORK,
@@ -768,7 +734,7 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
           if (!submissionId) throw httpError('DB_UNAVAILABLE');
           const consentVersions = consentVersionsFor(networkCfg);
           const result = await ss.onboard({
-            actingOrgId,
+            ...linkCaller(link),
             requestId: req.id,
             idempotencyKey: `link-submission:${submissionId}`,
             name: readString(body, domainCfg.identity.name) ?? link.id,
@@ -867,6 +833,11 @@ function stripEmptyCells(payload: Record<string, unknown>): void {
       delete payload[field];
     }
   }
+}
+
+/** The coordinator and organisation a link's Signals calls are made for. */
+function linkCaller(link: RegistrationLink): SignalStackCoordinatorCaller {
+  return { actingOrgId: link.orgId, coordinatorId: link.userId };
 }
 
 /**

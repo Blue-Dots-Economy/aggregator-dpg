@@ -105,7 +105,6 @@ describe('GET /v1/campaign/dump', () => {
             azp: 'campaign-manager',
             preferred_username: 'coordinator@org.example',
             aggregator_id: 'agg-1',
-            signalstack_org_id: 'org_5d3b7fa4',
           };
         case 'portal':
           return {

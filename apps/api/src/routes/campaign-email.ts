@@ -11,8 +11,8 @@
  * `content` (subject, Markdown body, optional `reply_to`) is validated against
  * `emailContentSchema`; an unknown `{{placeholder}}` answers 400.
  *
- * Auth is a campaign-manager Bearer token; its `signalstack_org_id` claim
- * scopes the decrypt, and unowned ids are skipped. The route never returns
+ * Auth is a campaign-manager Bearer token; the worker
+ * reads only the coordinator's own profiles, and other ids are skipped. The route never returns
  * PII. Belongs to `@aggregator-dpg/api`.
  */
 import type { FastifyInstance } from 'fastify';

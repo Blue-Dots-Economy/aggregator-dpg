@@ -29,7 +29,7 @@ export interface RequestedAuditInput {
   correlationId: string;
   channel: Exclude<AuditChannel, 'dump'>;
   actorUserId: string;
-  actorSignalstackOrgId: string;
+  actorOrgId: string;
   actorAzp?: string;
   /** PII field names this action will release. Never values. */
   piiFields: string[];
@@ -49,12 +49,12 @@ export interface RequestedAuditInput {
  * The `completed` row, written by the worker once the job reaches a terminal
  * status. Never written for an attempt that will be retried.
  *
- * `actorSignalstackOrgId` is repeated so per-org queries need no self-join.
+ * `actorOrgId` is repeated so per-org queries need no self-join.
  */
 export interface CompletedAuditInput {
   correlationId: string;
   channel: Exclude<AuditChannel, 'dump'>;
-  actorSignalstackOrgId: string;
+  actorOrgId: string;
   outcome: AuditOutcome;
   completedAt: Date;
   /** `raya` | the mail provider | `s3://bucket/key`. */
@@ -72,7 +72,7 @@ export interface CompletedAuditInput {
  * The single row for a non-PII dump access.
  *
  * The dump is synchronous and has no org, items or purpose, so it writes one
- * row instead of a requested/completed pair. It has no `actorSignalstackOrgId`
+ * row instead of a requested/completed pair. It has no `actorOrgId`
  * because it is a whole-network access.
  */
 export interface DumpAuditInput {

@@ -369,9 +369,9 @@ describe('onboarding routes', () => {
     beforeEach(async () => {
       const users = new UserStoreFake();
       users.seed([
-        buildCoordinator({ id: OWN, status: 'active', parentOrgId: ORG, signalstackOrgId: 'o1' }),
+        buildCoordinator({ id: OWN, status: 'active', parentOrgId: ORG }),
         // A second coordinator in the same org, whose counts must not be read.
-        buildCoordinator({ id: AGG_A, status: 'active', parentOrgId: ORG, signalstackOrgId: 'o2' }),
+        buildCoordinator({ id: AGG_A, status: 'active', parentOrgId: ORG }),
       ]);
       _setUserStore(users);
       const orgs = new OrganisationStoreFake();

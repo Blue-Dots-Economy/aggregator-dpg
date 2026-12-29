@@ -3,8 +3,7 @@
  *
  * Org-scoped `/v1/campaign/*` routes accept only tokens from the campaign-manager
  * client(s) (`CAMPAIGN_MANAGER_ALLOWED_AZP`, default `campaign-manager`). Other
- * routes reject those tokens. The caller's Signals org id is the
- * `signalstack_org_id` claim.
+ * routes reject those tokens.
  *
  * The same client also issues the system (client credentials) token for the
  * dump route. `requireCampaignCaller` rejects the system username;
@@ -30,7 +29,6 @@ import { logger } from '../logger.js';
 /** A campaign caller: a coordinator, or the network admin. */
 export type CampaignCaller = {
   userId: string;
-  signalstackOrgId: string;
   subject: string;
   azp?: string;
 } & (
@@ -59,7 +57,6 @@ export async function requireCampaignCaller(req: FastifyRequest): Promise<Campai
   return {
     scope: 'aggregator',
     userId: auth.userId,
-    signalstackOrgId: requireOrgId(auth),
     subject: auth.subject,
     ...(auth.email ? { email: auth.email } : {}),
     ...(auth.azp ? { azp: auth.azp } : {}),
@@ -120,8 +117,7 @@ async function requireNetworkAdmin(
     );
   }
 
-  const signalstackOrgId = config.SIGNALSTACK_ACTING_ORG_ID;
-  if (!signalstackOrgId) {
+  if (!config.SIGNALSTACK_ACTING_ORG_ID) {
     logger.error({
       operation: 'campaign.networkAdminAuth',
       status: 'failure',
@@ -138,7 +134,6 @@ async function requireNetworkAdmin(
     scope: 'network',
     userId: actor.userId,
     orgId: rootOrgId,
-    signalstackOrgId,
     email: auth.email,
     subject: auth.subject,
     ...(auth.authorizedParty ? { azp: auth.authorizedParty } : {}),
@@ -169,23 +164,6 @@ export function assertNetworkCampaignConfig(): void {
 function forbidNetworkAdmin(subject: string, reason: string, detail: string): HttpError {
   logger.warn({ operation: 'campaign.networkAdminAuth', status: 'failure', reason, sub: subject });
   return httpError('FORBIDDEN', { detail, fields: { reason } });
-}
-
-/**
- * Resolves the caller's Signals org id from the auth context, or throws 403.
- *
- * @param auth - The verified auth context.
- * @returns The non-empty `signalstack_org_id`.
- * @throws `FORBIDDEN` when the token carries no `signalstack_org_id` claim.
- */
-export function requireOrgId(auth: AuthContext): string {
-  if (!auth.signalstackOrgId) {
-    throw httpError('FORBIDDEN', {
-      detail: 'token has no signalstack_org_id claim',
-      fields: { reason: 'MISSING_SIGNALSTACK_ORG' },
-    });
-  }
-  return auth.signalstackOrgId;
 }
 
 /** Identity of a verified campaign-manager system caller, for audit logging. */

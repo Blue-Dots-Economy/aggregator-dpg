@@ -170,7 +170,6 @@ function makeRow(overrides: Partial<Coordinator> = {}): Coordinator {
     updatedBy: 'system',
     createdAt,
     updatedAt: createdAt,
-    signalstackOrgId: null,
     parentOrgId: 'org-0',
     inviteEmail: null,
     inviteId: null,

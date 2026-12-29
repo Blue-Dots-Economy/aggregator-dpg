@@ -55,7 +55,6 @@ export class PostgresCampaignJobStore extends CampaignJobStoreBase {
         const values = {
           userId: input.userId,
           ...(input.orgId ? { orgId: input.orgId } : {}),
-          signalstackOrgId: input.signalstackOrgId,
           channel: input.channel,
           metadata: input.metadata,
           content: input.content,
@@ -68,8 +67,8 @@ export class PostgresCampaignJobStore extends CampaignJobStoreBase {
               .insert(campaignJob)
               .values(values)
               .onConflictDoNothing({
-                // Must match the partial unique index, which is per tenant.
-                target: [campaignJob.signalstackOrgId, campaignJob.idempotencyKey],
+                // Must match the partial unique index, which is per account.
+                target: [campaignJob.userId, campaignJob.idempotencyKey],
                 where: sql`idempotency_key IS NOT NULL`,
               })
               .returning()
@@ -80,13 +79,13 @@ export class PostgresCampaignJobStore extends CampaignJobStoreBase {
         if (!row) {
           // Idempotency-key conflict — return the original job, add no items.
           created = false;
-          // Scoped to the org, so another org's key never returns its job.
+          // Scoped to the account, so another account's key never returns its job.
           const existing = await tx
             .select()
             .from(campaignJob)
             .where(
               and(
-                eq(campaignJob.signalstackOrgId, input.signalstackOrgId),
+                eq(campaignJob.userId, input.userId),
                 eq(campaignJob.idempotencyKey, input.idempotencyKey!),
               ),
             )
@@ -191,10 +190,7 @@ export class PostgresCampaignJobStore extends CampaignJobStoreBase {
     return dup;
   }
 
-  async countActiveJobs(
-    signalstackOrgId: string,
-    channel?: CampaignChannel,
-  ): Promise<StoreResult<number>> {
+  async countActiveJobs(userId: string, channel?: CampaignChannel): Promise<StoreResult<number>> {
     const start = Date.now();
     try {
       const rows = await getDb()
@@ -202,7 +198,7 @@ export class PostgresCampaignJobStore extends CampaignJobStoreBase {
         .from(campaignJob)
         .where(
           and(
-            eq(campaignJob.signalstackOrgId, signalstackOrgId),
+            eq(campaignJob.userId, userId),
             inArray(campaignJob.status, [...ACTIVE_JOB_STATUSES]),
             ...(channel ? [eq(campaignJob.channel, channel)] : []),
           ),
@@ -213,13 +209,13 @@ export class PostgresCampaignJobStore extends CampaignJobStoreBase {
     }
   }
 
-  async getJob(jobId: string, signalstackOrgId: string): Promise<StoreResult<JobView | null>> {
+  async getJob(jobId: string, userId: string): Promise<StoreResult<JobView | null>> {
     const start = Date.now();
     try {
       const rows = await getDb()
         .select()
         .from(campaignJob)
-        .where(and(eq(campaignJob.id, jobId), eq(campaignJob.signalstackOrgId, signalstackOrgId)))
+        .where(and(eq(campaignJob.id, jobId), eq(campaignJob.userId, userId)))
         .limit(1);
       const row = rows[0];
       if (!row) return { ok: true, value: null };
@@ -231,16 +227,13 @@ export class PostgresCampaignJobStore extends CampaignJobStoreBase {
     }
   }
 
-  async getJobItems(
-    jobId: string,
-    signalstackOrgId: string,
-  ): Promise<StoreResult<JobItemView[] | null>> {
+  async getJobItems(jobId: string, userId: string): Promise<StoreResult<JobItemView[] | null>> {
     const start = Date.now();
     try {
       const owner = await getDb()
         .select({ id: campaignJob.id })
         .from(campaignJob)
-        .where(and(eq(campaignJob.id, jobId), eq(campaignJob.signalstackOrgId, signalstackOrgId)))
+        .where(and(eq(campaignJob.id, jobId), eq(campaignJob.userId, userId)))
         .limit(1);
       if (!owner[0]) return { ok: true, value: null };
       const rows = await getDb()
@@ -254,14 +247,11 @@ export class PostgresCampaignJobStore extends CampaignJobStoreBase {
     }
   }
 
-  async listJobs(
-    signalstackOrgId: string,
-    options: ListJobsOptions,
-  ): Promise<StoreResult<ListJobsResult>> {
+  async listJobs(userId: string, options: ListJobsOptions): Promise<StoreResult<ListJobsResult>> {
     const start = Date.now();
     const limit = options.limit ?? 20;
     try {
-      const conds = [eq(campaignJob.signalstackOrgId, signalstackOrgId)];
+      const conds = [eq(campaignJob.userId, userId)];
       if (options.channel) conds.push(eq(campaignJob.channel, options.channel));
       const cursor = options.cursor ? decodeCursor(options.cursor) : null;
       if (cursor) {
@@ -309,7 +299,7 @@ export class PostgresCampaignJobStore extends CampaignJobStoreBase {
           id: row.id,
           channel: row.channel,
           status: row.status,
-          signalstackOrgId: row.signalstackOrgId,
+          orgId: row.orgId,
           metadata: row.metadata,
           content: row.content,
           requestedBy: row.requestedBy,
@@ -516,7 +506,7 @@ function toRecord(row: JobRow): JobRecord {
     id: row.id,
     channel: row.channel,
     status: row.status,
-    signalstackOrgId: row.signalstackOrgId,
+    orgId: row.orgId,
   };
 }
 

@@ -154,7 +154,6 @@ export class InMemoryUserStore extends UserStoreBase {
       updatedBy: input.updatedBy,
       createdAt: now,
       updatedAt: now,
-      signalstackOrgId: null,
       parentOrgId: input.orgId,
       inviteEmail: input.inviteId ? (this.inviteEmails.get(input.inviteId) ?? null) : null,
       inviteId: input.inviteId ?? null,

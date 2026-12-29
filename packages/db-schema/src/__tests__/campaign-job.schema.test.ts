@@ -61,8 +61,7 @@ describe('campaign_job columns', () => {
     expect(campaignJob.userId.name).toBe('user_id');
     expect(campaignJob.userId.notNull).toBe(true);
 
-    expect(campaignJob.signalstackOrgId.name).toBe('signalstack_org_id');
-    expect(campaignJob.signalstackOrgId.notNull).toBe(true);
+    expect(campaignJob.orgId.notNull).toBe(true);
 
     expect(campaignJob.channel.name).toBe('channel');
     expect(campaignJob.channel.notNull).toBe(true);
@@ -91,11 +90,11 @@ describe('campaign_job columns', () => {
     expect(campaignJob.lastProgressAt.notNull).toBe(false);
   });
 
-  it('has the idempotency + tenant-list + watchdog indexes', () => {
+  it('has the idempotency, per-account list and watchdog indexes', () => {
     const { indexes } = getTableConfig(campaignJob);
     const names = indexes.map((i) => i.config.name);
     expect(names).toContain('campaign_job_idempotency_key_unique');
-    expect(names).toContain('campaign_job_org_status_idx');
+    expect(names).toContain('campaign_job_user_status_idx');
     expect(names).toContain('campaign_job_status_progress_idx');
     const idem = indexes.find((i) => i.config.name === 'campaign_job_idempotency_key_unique');
     expect(idem!.config.unique).toBe(true);
