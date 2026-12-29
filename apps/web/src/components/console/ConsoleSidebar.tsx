@@ -7,7 +7,8 @@
  * organisation (the API also checks it), so the network admin has none; Account Details
  * is the caller's own organisation. An owner with their own coordinator account also
  * gets "Onboard participants" under My onboarding, which switches the session to acting
- * as that account and opens its onboarding. "My account" opens from the account card
+ * as that account and opens its onboarding. The network admin also gets the Settings
+ * group: one entry per read-only configuration page, and Verification. "My account" opens from the account card
  * at the foot of the sidebar (`SidebarAccount.details`).
  */
 
@@ -23,6 +24,17 @@ export const CONSOLE_PROFILE_HREF = '/console/profile';
 /** Keys the "Onboard participants" entry; the acting route answers with the page to open. */
 const OWN_ONBOARDING_KEY = '/onboarding';
 
+/** The Settings pages, in menu order, each with its icon. */
+const SETTINGS_NAV = [
+  { key: 'instance', icon: 'globe' },
+  { key: 'profile-types', icon: 'users' },
+  { key: 'onboarding', icon: 'upload' },
+  { key: 'organisations', icon: 'briefcase' },
+  { key: 'communication', icon: 'mail' },
+  { key: 'integrations', icon: 'link' },
+  { key: 'verification', icon: 'check' },
+] as const;
+
 /**
  * Builds the console links for the actor and renders the shared sidebar.
  *
@@ -30,17 +42,20 @@ const OWN_ONBOARDING_KEY = '/onboarding';
  * @param props.showProfile - The caller owns one organisation to show as its profile.
  * @param props.account - The account card: the admin's name and role.
  * @param props.ownCoordinatorAccountId - The owner's own coordinator account, from `read/me`; none hides "Onboard participants".
+ * @param props.showSettings - The caller is the network admin, who sees the Settings group.
  */
 export function ConsoleSidebar({
   teamHref,
   showProfile,
   account,
   ownCoordinatorAccountId = null,
+  showSettings = false,
 }: Readonly<{
   teamHref: string | null;
   showProfile: boolean;
   account: SidebarAccount;
   ownCoordinatorAccountId?: string | null;
+  showSettings?: boolean;
 }>) {
   const t = useTranslations('console');
   const [actingError, setActingError] = useState<string | null>(null);
@@ -77,6 +92,15 @@ export function ConsoleSidebar({
     { to: '/console/orgs', label: t('nav.organisations'), icon: 'briefcase' as const },
     ...(showProfile
       ? [{ to: CONSOLE_PROFILE_HREF, label: t('nav.profile'), icon: 'user' as const }]
+      : []),
+    ...(showSettings
+      ? SETTINGS_NAV.map((entry) => ({
+          to: `/console/settings/${entry.key}`,
+          label: t(`settings.nav.${entry.key}`),
+          icon: entry.icon,
+          section: t('settings.nav.section'),
+          sectionIcon: 'shield' as const,
+        }))
       : []),
     ...(ownCoordinatorAccountId
       ? [

@@ -1399,7 +1399,161 @@
       "aggregated_body": "ನಿಮ್ಮ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ಶೀಘ್ರದಲ್ಲೇ ಬರಲಿದೆ.",
       "participants_body": "ನೀವೇ ಸೀಕರ್ ಮತ್ತು ಪ್ರೊವೈಡರ್‌ಗಳನ್ನು ಸೇರಿಸಿದ್ದರೆ ಮಾತ್ರ ಇದು ಕೆಲಸ ಮಾಡುತ್ತದೆ."
     },
-    "acting_ended": "Your onboarding access is no longer available."
+    "acting_ended": "Your onboarding access is no longer available.",
+    "settings": {
+      "read_only": "Read-only",
+      "read_only_note": "These values come from the instance configuration and are set at deployment.",
+      "coming_soon": "Coming soon",
+      "yes": "Yes",
+      "no": "No",
+      "not_set": "—",
+      "nav": {
+        "section": "Settings",
+        "instance": "Instance",
+        "profile-types": "Profile Types",
+        "onboarding": "Onboarding",
+        "organisations": "Organisations & Access",
+        "communication": "Communication",
+        "integrations": "Integrations",
+        "verification": "Verification"
+      },
+      "pages": {
+        "instance": {
+          "title": "Instance",
+          "subtitle": "Identity, brand and environment of this Blue Dots instance."
+        },
+        "profile-types": {
+          "title": "Profile Types",
+          "subtitle": "The profile types this instance serves and how they are read."
+        },
+        "onboarding": {
+          "title": "Onboarding",
+          "subtitle": "Rules and limits for bringing participants in."
+        },
+        "organisations": {
+          "title": "Organisations & Access",
+          "subtitle": "Organisation limits, roles and access control."
+        },
+        "communication": {
+          "title": "Communication",
+          "subtitle": "Support and campaign settings."
+        },
+        "integrations": {
+          "title": "Integrations",
+          "subtitle": "Services this instance is connected to."
+        },
+        "verification": {
+          "title": "Verification",
+          "subtitle": "Credential providers and the attestation and credential set-up for each profile type."
+        }
+      },
+      "cards": {
+        "identity": "Identity",
+        "brand": "Brand",
+        "environment": "Environment",
+        "languages": "Languages",
+        "profile_type": "Profile type: {name}",
+        "dashboard_buckets": "Dashboard buckets",
+        "bulk_upload": "Bulk upload",
+        "registration_mode": "Registration mode: {name}",
+        "public_registration": "Public registration",
+        "invites": "Invites",
+        "phone_numbers": "Phone numbers",
+        "hierarchy": "Hierarchy limits",
+        "roles": "Roles",
+        "access_control": "Access control",
+        "network_admins": "Network admins",
+        "support": "Support",
+        "campaign": "Campaign: {name}",
+        "signals": "Signals",
+        "storage": "Object storage"
+      },
+      "fields": {
+        "instance_name": "Instance name",
+        "legal_name": "Legal name",
+        "contact_email": "Contact email",
+        "network_id": "Network id",
+        "network_name": "Network name",
+        "description": "Description",
+        "short_name": "Short name",
+        "long_name": "Long name",
+        "tagline": "Tagline",
+        "url_slug": "URL slug",
+        "primary_color": "Primary colour",
+        "accent_color": "Accent colour",
+        "attribution": "Attribution",
+        "environment": "Environment",
+        "portal_url": "Portal URL",
+        "public_link_base_url": "Public link base URL",
+        "enabled_languages": "Enabled languages",
+        "domain_id": "Id",
+        "singular_label": "Singular label",
+        "plural_label": "Plural label",
+        "item_type": "Item type",
+        "name_field": "Name field",
+        "phone_field": "Phone field",
+        "email_field": "Email field",
+        "guardian_consent_required": "Guardian consent required",
+        "go_live_required": "Required to go live",
+        "verification_enabled": "Verification enabled",
+        "by_status": "By status",
+        "by_initiated_action_status": "By initiated action",
+        "by_received_action_status": "By received action",
+        "bulk_max_rows": "Maximum rows per file",
+        "bulk_max_mb": "Maximum file size (MB)",
+        "csv_array_delimiter": "List separator",
+        "presume_consent": "Presume consent",
+        "submission_shape": "Form collects",
+        "signals_cta": "Signals hand-off",
+        "submit_max": "Submissions per window",
+        "submit_window_seconds": "Window (seconds)",
+        "signals_ui_urls": "Signals sign-in URLs",
+        "invite_max_recipients": "Maximum recipients per send",
+        "pending_grace_hours": "Pending registration kept (hours)",
+        "phone_countries": "Allowed countries",
+        "max_depth": "Maximum depth",
+        "max_children": "Maximum child organisations",
+        "max_total_orgs": "Maximum organisations",
+        "total_orgs": "Organisations now",
+        "invite_role_label": "Organisation invite role",
+        "custom_roles": "Custom roles",
+        "owner_self_add": "Owner joins own team",
+        "rbac_mode": "Access control mode",
+        "admin_emails": "Admin email addresses",
+        "support_enabled": "Support form enabled",
+        "support_email": "Support address",
+        "attachment_max_files": "Maximum attachments",
+        "attachment_max_mb": "Maximum attachment size (MB)",
+        "max_items": "Maximum participants per campaign",
+        "max_active_per_org": "Active campaigns per organisation",
+        "configured": "Configured",
+        "base_url": "Base URL",
+        "auth_mode": "Sign-in method",
+        "item_network": "Network",
+        "acting_org_id": "Acting organisation id",
+        "storage_provider": "Provider",
+        "storage_bucket": "Bucket",
+        "storage_region": "Region"
+      },
+      "verification": {
+        "tab_label": "Verification settings",
+        "for_profile_type": "{tab}: {profileType}",
+        "tabs": {
+          "providers": {
+            "title": "Credential Providers",
+            "body": "The credential providers this instance works with will be set up here."
+          },
+          "attestation": {
+            "title": "Attestation Config",
+            "body": "The attestation structure for this profile type will be defined here."
+          },
+          "vc": {
+            "title": "VC Config",
+            "body": "The credential structure for this profile type will be defined here."
+          }
+        }
+      }
+    }
   },
   "page_error": {
     "title": "ಈ ಪುಟ ಲೋಡ್ ಆಗಲಿಲ್ಲ",
