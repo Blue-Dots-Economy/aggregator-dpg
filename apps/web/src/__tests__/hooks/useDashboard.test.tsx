@@ -36,4 +36,26 @@ describe('useDashboard', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(dashboardService.dashboard).toHaveBeenCalledWith({ domain: 'seeker' });
   });
+
+  it('fetches again when the joining dates change', async () => {
+    vi.mocked(dashboardService.dashboard).mockResolvedValue({
+      by_domain: {},
+      metadata: { last_computed_at: '2026-01-01', ttl_seconds: 60, refreshed: false },
+    });
+    const { result, rerender } = renderHook(
+      (query: { domain: string; joinedOnFrom?: string; joinedOnTo?: string }) =>
+        useDashboard(query),
+      { wrapper, initialProps: { domain: 'seeker' } },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    rerender({ domain: 'seeker', joinedOnFrom: '2026-11-01' });
+    await waitFor(() =>
+      expect(dashboardService.dashboard).toHaveBeenLastCalledWith({
+        domain: 'seeker',
+        joinedOnFrom: '2026-11-01',
+      }),
+    );
+    rerender({ domain: 'seeker', joinedOnFrom: '2026-11-01', joinedOnTo: '2026-11-30' });
+    await waitFor(() => expect(dashboardService.dashboard).toHaveBeenCalledTimes(3));
+  });
 });

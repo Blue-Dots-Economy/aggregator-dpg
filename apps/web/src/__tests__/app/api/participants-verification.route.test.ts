@@ -54,8 +54,35 @@ describe('GET /api/participants/[itemId]/verification', () => {
 describe('POST /api/participants/[itemId]/verify', () => {
   afterEach(() => vi.clearAllMocks());
 
-  const post = (body: string, itemId = 'item-1') =>
-    POST(new Request('http://localhost/x', { method: 'POST', body }) as never, params(itemId));
+  const post = (body: string, itemId = 'item-1', headers: Record<string, string> = {}) =>
+    POST(
+      new Request('http://localhost/x', { method: 'POST', body, headers }) as never,
+      params(itemId),
+    );
+
+  it('passes the ticks on with the Idempotency-Key and the review_version as If-Match', async () => {
+    mockCallApi.mockResolvedValue(jsonResponse(200, { status: 'pending' }));
+    await post(JSON.stringify({ verify: ['name'], revoke: [], review_version: 'v1' }), 'item-1', {
+      'Idempotency-Key': 'key-1',
+    });
+    expect(mockCallApi).toHaveBeenCalledWith('/v1/participants/item-1/verify', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-1', 'If-Match': '"v1"' },
+      body: { verify: ['name'], revoke: [] },
+    });
+  });
+
+  it('drops an Idempotency-Key the API would refuse', async () => {
+    mockCallApi.mockResolvedValue(jsonResponse(200, { status: 'pending' }));
+    await post(JSON.stringify({ review_version: 'v1' }), 'item-1', {
+      'Idempotency-Key': 'k'.repeat(256),
+    });
+    expect(mockCallApi).toHaveBeenCalledWith('/v1/participants/item-1/verify', {
+      method: 'POST',
+      headers: { 'If-Match': '"v1"' },
+      body: {},
+    });
+  });
 
   it('sends the review_version to the API as If-Match', async () => {
     mockCallApi.mockResolvedValue(jsonResponse(200, { status: 'verified' }));
@@ -74,6 +101,7 @@ describe('POST /api/participants/[itemId]/verify', () => {
     expect(res.status).toBe(428);
     expect(mockCallApi).toHaveBeenCalledWith('/v1/participants/item-1/verify', {
       method: 'POST',
+      headers: {},
       body: {},
     });
   });
