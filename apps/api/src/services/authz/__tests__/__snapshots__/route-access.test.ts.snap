@@ -21,6 +21,8 @@ exports[`declared route table > declares every route of the app 1`] = `
   "GET /v1/campaign/voice/:job_id": "profiles.view",
   "GET /v1/dashboard": "profiles.view",
   "GET /v1/dashboard/export": "profiles.export",
+  "GET /v1/instance/profile-types": "network.administer",
+  "GET /v1/instance/settings": "network.administer",
   "GET /v1/links": "profiles.view",
   "GET /v1/links/:id": "profiles.view",
   "GET /v1/links/voice-bots": "profiles.onboard",
