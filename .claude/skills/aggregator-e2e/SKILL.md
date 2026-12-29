@@ -59,7 +59,9 @@ docker-compose.dev.yml --profile storage up -d --build`. Three things that matte
   at `mailpit:1025`, so OTP codes land in mailpit (`http://localhost:8025`)
   instead of trying real SMTP. The api and worker send every email (invites,
   support, campaigns) through notification-service, which only the
-  `local-setup/` stack runs (`local-setup/LOCAL_SETUP.md` §11).
+  `local-setup/` stack runs (`local-setup/LOCAL_SETUP.md` §11). Without it they
+  start but send no email: every send is refused as `not_configured`, so no
+  invite or support mail reaches mailpit.
 - **Onboarding is by invite only.** There is no public sign-up: an owner invites
   (`/v1/user/invite`, `/v1/org/invite`), the invitee registers from the link and
   becomes active after signing in with the emailed code (`/v1/user/activate`).

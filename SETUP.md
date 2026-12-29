@@ -161,7 +161,8 @@ cp apps/web/.env.example apps/web/.env
 # Approval JWT signing key — must be ≥ 32 chars
 APPROVAL_TOKEN_SECRET=<openssl rand -hex 32>
 
-# notification-service sends every email (local-setup/LOCAL_SETUP.md §11)
+# notification-service sends every email (local-setup/LOCAL_SETUP.md §11).
+# Unset, the API and worker start but send no email.
 # NOTIFICATION_SERVICE_ENDPOINT=http://localhost:3001
 # NOTIFY_CLIENT_SECRET=<secret of the aggregator-notify Keycloak client>
 # ADMIN_EMAILS=admin@yourorg.in
