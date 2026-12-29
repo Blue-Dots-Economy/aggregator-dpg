@@ -27,6 +27,7 @@ exports[`declared route table > declares every route of the app 1`] = `
   "GET /v1/exchange/exchanges/:id": "exchange.operate",
   "GET /v1/exchange/exchanges/:id/mapping": "exchange.operate",
   "GET /v1/exchange/requests": "exchange.operate",
+  "GET /v1/exchange/requests/:requestId/mapping": "exchange.operate",
   "GET /v1/exchange/schemas": "exchange.operate",
   "GET /v1/exchange/self": "exchange.operate",
   "GET /v1/links": "profiles.view",

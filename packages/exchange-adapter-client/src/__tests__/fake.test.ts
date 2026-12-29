@@ -252,6 +252,7 @@ describe('ExchangeAdapterClientFake', () => {
       () => fake.getSelf(CTX),
       () => fake.publishSelf(CTX, {}),
       () => fake.getMapping(CTX, 'x', { schemaPack: 'p' }),
+      () => fake.getRequestMapping(CTX, 'r', { schemaPack: 'p' }),
       () => fake.checkMapping(CTX, { content: '{}' }),
       () => fake.testMapping(CTX, { exchangeId: 'x', schemaPack: 'p', mapTo: 'q', content: '{}' }),
       () => fake.getSchema(CTX, { pack: 'p' }),
@@ -293,6 +294,28 @@ describe('ExchangeAdapterClientFake mappings and schemas', () => {
     expect(r.success && r.value.schemaMappings[1]?.mapping).toBe('https://x.example/m.json');
     const got = await fake.getMapping(CTX, 'b', { schemaPack: PACK });
     expect(got.success && got.value).toMatchObject({ content: '{"request":"$"}', url });
+  });
+
+  it('reads the saved mapping of a pack on a pending request, else 404', async () => {
+    const fake = new ExchangeAdapterClientFake();
+    fake.seedExchanges([buildExchange({ id: 'b' })]);
+    fake.seedRequests([
+      buildHandshakeRequest({
+        requestId: 'r',
+        peer: 'b',
+        direction: 'outgoing',
+        schemaPacks: [PACK],
+      }),
+    ]);
+    expect((await fake.getRequestMapping(CTX, 'r', { schemaPack: PACK })).success).toBe(false);
+    const put = await fake.setRequestMappings(CTX, 'r', {
+      mappings: [{ schemaPack: PACK, mapTo: OWN, content: '{"request":"$"}' }],
+    });
+    expect(put.success).toBe(true);
+    const got = await fake.getRequestMapping(CTX, 'r', { schemaPack: PACK });
+    expect(got.success && got.value).toMatchObject({ content: '{"request":"$"}', format: 'json' });
+    const e = await failure(fake.getRequestMapping(CTX, 'nope', { schemaPack: PACK }));
+    expect(e.details).toMatchObject({ status: 404 });
   });
 
   it('refuses content that does not check with 400 MAPPING_INVALID and its errors', async () => {

@@ -182,6 +182,13 @@
     },
     {
       "method": "GET",
+      "path": "/v1/exchange/requests/:requestId/mapping",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "GET",
       "path": "/v1/exchange/schemas",
       "access": {
         "capability": "exchange.operate"

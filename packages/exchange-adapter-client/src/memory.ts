@@ -529,6 +529,22 @@ export class InMemoryExchangeAdapterClient extends ExchangeAdapterClientBase {
     return m ? ok(m) : err(rejected(404, 'NOT_FOUND', `no mapping for ${query.schemaPack}`));
   }
 
+  override async getRequestMapping(
+    ctx: ExchangeCallContext,
+    requestId: string,
+    query: MappingQuery,
+  ): Promise<ExchangeResult<MappingContent>> {
+    const f = this.enter('getRequestMapping', ctx);
+    if (f) return err(f);
+    const r = this.request(requestId);
+    if (r instanceof UpstreamError) return err(r);
+    const held = r.mappings.find((m) => m.schemaPack === query.schemaPack && m.mapping);
+    const text = this.mappingTexts.get(`${r.peer} ${query.schemaPack}`);
+    return held && text && text.url === held.mapping
+      ? ok(text)
+      : err(rejected(404, 'NOT_FOUND', `no mapping for ${query.schemaPack}`));
+  }
+
   override async checkMapping(
     ctx: ExchangeCallContext,
     input: CheckMappingRequest,

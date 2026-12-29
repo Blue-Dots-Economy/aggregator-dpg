@@ -21,6 +21,7 @@
  *   GET    /v1/exchange/self                          this exchange's publishing state
  *   POST   /v1/exchange/self/publish                  register (first time) and publish this exchange
  *   GET    /v1/exchange/exchanges/:id/mapping         the saved mapping of one pack, as text
+ *   GET    /v1/exchange/requests/:requestId/mapping   the saved mapping of one pack on a request, as text
  *   POST   /v1/exchange/mappings/check                parse a mapping and compile its expressions
  *   POST   /v1/exchange/mappings/test                 run a mapping on one record
  *   GET    /v1/exchange/schemas                       one of this exchange's schema packs, as fields
@@ -557,6 +558,29 @@ export function registerV1ExchangeRoutes(base: FastifyInstance): void {
         .status(200)
         .send(
           await run(req, 'getMapping', (c, ctx) => c.getMapping(ctx, req.params.id, req.query)),
+        ),
+  );
+
+  app.get(
+    '/v1/exchange/requests/:requestId/mapping',
+    {
+      config: access,
+      schema: {
+        tags: ['exchange'],
+        summary:
+          'The saved mapping of one pack on a request, as text (404 EXCHANGE_NOT_FOUND for an unknown request or a pack with no mapping)',
+        params: RequestIdParamsSchema,
+        querystring: MappingQuerySchema,
+        response: { 200: MappingContentSchema, ...errors },
+      },
+    },
+    async (req, reply) =>
+      reply
+        .status(200)
+        .send(
+          await run(req, 'getRequestMapping', (c, ctx) =>
+            c.getRequestMapping(ctx, req.params.requestId, req.query),
+          ),
         ),
   );
 

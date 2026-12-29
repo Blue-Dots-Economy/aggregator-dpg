@@ -375,6 +375,20 @@ export class HttpExchangeAdapterClient extends ExchangeAdapterClientBase {
     });
   }
 
+  override getRequestMapping(
+    ctx: ExchangeCallContext,
+    requestId: string,
+    query: MappingQuery,
+  ): Promise<ExchangeResult<MappingContent>> {
+    return this.send(ctx, {
+      operation: 'getRequestMapping',
+      method: 'GET',
+      path: `/requests/${encodeURIComponent(requestId)}/mapping`,
+      query: { schemaPack: query.schemaPack },
+      schema: MappingContentSchema,
+    });
+  }
+
   override checkMapping(
     ctx: ExchangeCallContext,
     input: CheckMappingRequest,

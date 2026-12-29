@@ -216,6 +216,13 @@ describe('HttpExchangeAdapterClient requests', () => {
       run: (c) => c.getMapping(CTX, 'x', { schemaPack: 'https://b.example.org/p' }),
     },
     {
+      name: 'getRequestMapping',
+      method: 'GET',
+      url: '/requests/r-1/mapping?schemaPack=https%3A%2F%2Fb.example.org%2Fp',
+      reply: buildMappingContent(),
+      run: (c) => c.getRequestMapping(CTX, 'r-1', { schemaPack: 'https://b.example.org/p' }),
+    },
+    {
       name: 'checkMapping',
       method: 'POST',
       url: '/mappings/check',

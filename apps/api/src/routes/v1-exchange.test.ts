@@ -221,6 +221,13 @@ const ROUTES: RouteCase[] = [
     status: 200,
     operation: 'withdrawRequest',
   },
+  {
+    name: 'get request mapping',
+    method: 'GET',
+    url: `/v1/exchange/requests/req-seed-out/mapping?schemaPack=${encodeURIComponent(PEER_PACK)}`,
+    status: 404,
+    operation: 'getRequestMapping',
+  },
 ];
 
 describe('exchange routes /v1/exchange', () => {
@@ -493,6 +500,23 @@ describe('exchange routes /v1/exchange', () => {
         action: 'withdraw',
         actor: 'na@network.example',
       });
+    });
+
+    it('reads the saved mapping of a pack on a request, and answers 404 without one', async () => {
+      const none = await call(ROUTES[21]!, 'na');
+      expect(none.statusCode).toBe(404);
+      expect((none.json() as { error: { code: string } }).error.code).toBe('EXCHANGE_NOT_FOUND');
+      await call(ROUTES[19]!, 'na');
+      const got = await call(ROUTES[21]!, 'na');
+      expect(got.json()).toMatchObject({ schemaPack: PEER_PACK, content: 'a: 1', format: 'yaml' });
+      const unknown = await call(
+        {
+          ...ROUTES[21]!,
+          url: `/v1/exchange/requests/nope/mapping?schemaPack=${encodeURIComponent(PEER_PACK)}`,
+        },
+        'na',
+      );
+      expect(unknown.statusCode).toBe(404);
     });
 
     it('answers the preview with the connection', async () => {

@@ -524,6 +524,21 @@ export abstract class ExchangeAdapterClientBase {
   ): Promise<ExchangeResult<MappingContent>>;
 
   /**
+   * Reads the saved mapping of one pack on a request, as text.
+   *
+   * @param ctx - The acting person and trace id.
+   * @param requestId - The request's id.
+   * @param query - The pack whose mapping to read.
+   * @returns ok(mapping); err with status 404 for an unknown request or a pack with no mapping,
+   *   code PEER_FAILED when its URL cannot be fetched.
+   */
+  abstract getRequestMapping(
+    ctx: ExchangeCallContext,
+    requestId: string,
+    query: MappingQuery,
+  ): Promise<ExchangeResult<MappingContent>>;
+
+  /**
    * Parses a mapping and compiles its expressions, without saving it.
    *
    * @param ctx - The acting person and trace id.
