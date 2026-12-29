@@ -31,6 +31,7 @@ import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-tok
 import { getIdentityStore } from '../services/identity-store/index.js';
 import { _setNetworkConfig } from '../services/network-config.js';
 import { buildBlueDotConfig } from '@aggregator-dpg/network-config/testing';
+import { InstanceProfileTypesResponseSchema } from './v1-instance.js';
 import { _setConsoleWriteRateChecker } from '../services/console-rate.js';
 import {
   RegistrationInvitesStoreFake,
@@ -2180,6 +2181,75 @@ describe('console routes /v1/user, /v1/org', () => {
     it('refuses an org owner and a coordinator with 403', async () => {
       expect((await get('/v1/instance/settings', 'a')).statusCode).toBe(403);
       expect((await get('/v1/instance/settings', 'coord')).statusCode).toBe(403);
+    });
+  });
+
+  describe('GET /v1/instance/profile-types', () => {
+    it('gives the network admin the attributes of each profile type', async () => {
+      const base = buildBlueDotConfig();
+      const firstId = base.domainIds[0] ?? '';
+      const first = base.domains[firstId];
+      if (!first) throw new Error('fixture has no profile type');
+      const schema = {
+        title: 'Seeker Profile',
+        required: ['name'],
+        'x-form-layout': { sections: [{ title: 'Personal', fields: ['name'] }] },
+        properties: {
+          name: { type: 'string', title: 'Full Name', private: true },
+          age: { type: 'integer', minimum: 14 },
+        },
+      };
+      _setNetworkConfig({ ...base, domains: { ...base.domains, [firstId]: { ...first, schema } } });
+
+      const res = await get('/v1/instance/profile-types', 'na');
+      expect(res.statusCode).toBe(200);
+      const body = InstanceProfileTypesResponseSchema.parse(res.json());
+      expect(body.profile_types.map((p) => p.domain)).toEqual(base.domainIds);
+      expect(body.profile_types[0]?.item_types).toEqual([
+        {
+          item_type: first.itemType,
+          default: true,
+          title: 'Seeker Profile',
+          attribute_count: 2,
+          sections: [
+            {
+              title: 'Personal',
+              attributes: [
+                {
+                  key: 'name',
+                  label: 'Full Name',
+                  type: 'text',
+                  list: false,
+                  required: true,
+                  private: true,
+                  conditional: false,
+                  rules: [],
+                },
+              ],
+            },
+            {
+              title: null,
+              attributes: [
+                {
+                  key: 'age',
+                  label: 'age',
+                  type: 'whole_number',
+                  list: false,
+                  required: false,
+                  private: false,
+                  conditional: false,
+                  rules: [{ rule: 'min', value: '14' }],
+                },
+              ],
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('refuses an org owner and a coordinator with 403', async () => {
+      expect((await get('/v1/instance/profile-types', 'a')).statusCode).toBe(403);
+      expect((await get('/v1/instance/profile-types', 'coord')).statusCode).toBe(403);
     });
   });
 

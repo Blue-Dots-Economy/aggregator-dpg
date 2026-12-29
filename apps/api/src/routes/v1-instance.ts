@@ -1,7 +1,8 @@
 /**
  * Instance settings route of the api app.
  *
- *   GET /v1/instance/settings   the instance configuration, read-only (network admin)
+ *   GET /v1/instance/settings        the instance configuration, read-only (network admin)
+ *   GET /v1/instance/profile-types   the attributes of each profile type (network admin)
  *
  * The console's Settings pages read it. The response is built from a fixed
  * list of fields. Secrets, keys and connection strings are never included.
@@ -12,6 +13,10 @@
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import {
+  SchemaAttributesSchema,
+  schemaAttributes,
+} from '@aggregator-dpg/network-config/attributes';
 import { IdentitySelectorsSchema } from '@aggregator-dpg/network-config/interface';
 import { phoneCountryInfo } from '@aggregator-dpg/shared-primitives/phone';
 import { adminEmails, config, supportAttachmentLimits, supportEmail } from '../config.js';
@@ -167,6 +172,54 @@ async function readInstanceSettings(): Promise<InstanceSettingsResponse> {
   };
 }
 
+/** Response of `GET /v1/instance/profile-types`. */
+export const InstanceProfileTypesResponseSchema = z.object({
+  profile_types: z.array(
+    z.object({
+      domain: z.string(),
+      singular_label: z.string(),
+      plural_label: z.string(),
+      item_types: z.array(
+        SchemaAttributesSchema.extend({ item_type: z.string(), default: z.boolean() }),
+      ),
+    }),
+  ),
+});
+type InstanceProfileTypesResponse = z.infer<typeof InstanceProfileTypesResponseSchema>;
+
+/**
+ * Lists the attributes of every item schema of every profile type.
+ *
+ * @returns The profile types in configuration order, the default item type first.
+ */
+async function readInstanceProfileTypes(): Promise<InstanceProfileTypesResponse> {
+  const cfg = await getNetworkConfig();
+  return {
+    profile_types: cfg.domainIds.flatMap((id) => {
+      const d = cfg.domains[id];
+      if (!d) return [];
+      const others = Object.entries(
+        cfg.network.domains.find((domain) => domain.id === id)?.item_schemas ?? {},
+      ).filter(([itemType]) => itemType !== d.itemType);
+      return [
+        {
+          domain: d.id,
+          singular_label: d.singularLabel,
+          plural_label: d.pluralLabel,
+          item_types: [
+            { item_type: d.itemType, default: true, ...schemaAttributes(d.schema) },
+            ...others.map(([itemType, schema]) => ({
+              item_type: itemType,
+              default: false,
+              ...schemaAttributes(schema),
+            })),
+          ],
+        },
+      ];
+    }),
+  };
+}
+
 /**
  * Registers the `/v1/instance/*` console routes.
  *
@@ -192,6 +245,26 @@ export function registerV1InstanceRoutes(base: FastifyInstance): void {
       const { actor } = await requireActor(req);
       if (!isNetworkAdmin(actor)) throw httpError('FORBIDDEN');
       return reply.status(200).send(await readInstanceSettings());
+    },
+  );
+  app.get(
+    '/v1/instance/profile-types',
+    {
+      config: { rbac: { capability: 'network.administer' } },
+      schema: {
+        tags: ['console'],
+        operationId: 'getInstanceProfileTypes',
+        security: [{ bearerAuth: [] }],
+        summary: 'The attributes of each profile type (network admin)',
+        description:
+          'Read-only. Each profile type of this instance with the attributes of its item schemas, grouped by form section: key, label, type, required, private, conditional, allowed values and validation rules. Schema definitions only; no participant data.',
+        response: { 200: InstanceProfileTypesResponseSchema, ...errorResponses(401, 403, 503) },
+      },
+    },
+    async (req, reply) => {
+      const { actor } = await requireActor(req);
+      if (!isNetworkAdmin(actor)) throw httpError('FORBIDDEN');
+      return reply.status(200).send(await readInstanceProfileTypes());
     },
   );
 }
