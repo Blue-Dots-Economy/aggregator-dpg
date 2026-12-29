@@ -180,6 +180,8 @@ export function registerV1InstanceRoutes(base: FastifyInstance): void {
       config: { rbac: { capability: 'network.administer' } },
       schema: {
         tags: ['console'],
+        operationId: 'getInstanceSettings',
+        security: [{ bearerAuth: [] }],
         summary: 'The instance configuration, read-only (network admin)',
         description:
           'Read-only. Settings of this instance that GET /v1/aggregator-config does not carry: environment and URLs, identity fields per profile type, onboarding limits, access mode, support and campaign limits, and the Signals and storage bindings. Built from a fixed list of fields; secrets, keys and connection strings are never included.',
