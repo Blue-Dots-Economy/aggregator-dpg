@@ -41,21 +41,17 @@ caller-visible surface — the poll endpoint reports item ids and statuses only.
 - **Optional placeholders** — if the subject/body contains a supported placeholder
   it is replaced with that participant's value; if there are none, the same
   message is sent to everyone. Placeholders are **not** required.
-- **Markdown body** → rendered to HTML + a plain-text fallback, sanitised.
+- **Markdown body** → turned into plain text and sent through notification-service,
+  which escapes and frames it.
 - **Per-recipient outcomes are reported**: every item id carries a terminal status
   (`sent` / `skipped_no_contact` / `skipped_not_owned` / `failed`) plus, for a
-  successful send, the mailer's message id as `provider_ref`.
+  successful send, notification-service's event id as `provider_ref`.
 
 **Not in scope here:**
 
 - Email-contact **consent** gating.
 - **Profile-field** placeholders beyond the fixed identity set in §5 (see §5.1).
 - Attachments; scheduled/delayed send.
-- **notification-service delivery.** #578's text says "via notification-service";
-  the send goes through the aggregator's own mailer (`@aggregator-dpg/mailer`,
-  the same transport as approval/support mail) instead. Accepted deviation,
-  recorded on the issue — routing campaign mail through notification-service can
-  swap in behind this same job without an API change.
 
 ---
 
@@ -187,7 +183,7 @@ returns `403` (never a `404` that would confirm the id exists).
     {
       "item_id": "e4e163e7-c4ad-42f9-9550-af6f09267e14",
       "status": "sent",
-      "provider_ref": "<smtp-message-id>",
+      "provider_ref": "<notification-event-id>",
       "skip_reason": null,
       "error_reason": null
     },
@@ -206,13 +202,13 @@ returns `403` (never a `404` that would confirm the id exists).
 
 **Per-item statuses**
 
-| Status               | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pending`            | Not yet acted on (job still queued/processing).                                                                                                                                                                                                                                                                                                                                                                          |
-| `sent`               | The mailer accepted the message; `provider_ref` holds its message id.                                                                                                                                                                                                                                                                                                                                                    |
-| `skipped_no_contact` | The participant has no email address on file. Not a failure.                                                                                                                                                                                                                                                                                                                                                             |
-| `skipped_not_owned`  | The caller's org does not own this item. Not a failure.                                                                                                                                                                                                                                                                                                                                                                  |
-| `failed`             | The send was attempted and the mailer rejected it, the template could not be rendered, or Signals did not account for the id. `error_reason` carries a **fixed code** — `INVALID_RECIPIENT`, `TRANSPORT_FAILED`, `AUTH_FAILED`, `render_failed`, `decrypt_missing` or `invalid_email_content`. Never the provider's own message: that routinely quotes the rejected address, and this field is returned by the poll API. |
+| Status               | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pending`            | Not yet acted on (job still queued/processing).                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `sent`               | notification-service accepted the message; `provider_ref` holds its event id.                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `skipped_no_contact` | The participant has no email address on file. Not a failure.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `skipped_not_owned`  | The caller's org does not own this item. Not a failure.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `failed`             | notification-service refused the message or gave no answer on the last attempt, the body could not be turned into text, or Signals did not account for the id. `error_reason` carries a **fixed code** — `ns_<code>` (notification-service's own code or `http_<status>`, e.g. `ns_invalid_recipient`), `ns_outcome_unknown`, `render_failed`, `decrypt_missing` or `invalid_email_content`. Never a provider message: that can quote the rejected address, and this field is returned by the poll API. |
 
 **Job status** is derived from those counts, never stored as a counter:
 `processing` while any item is pending, then `completed` (no failures — skips are
@@ -261,14 +257,13 @@ identity:
 
 **Rendering & safety**
 
-1. The Markdown body is rendered to HTML **once** (the template is shared).
-2. The HTML is **sanitised** (scripts, event handlers, and unsafe URLs stripped).
-3. For each recipient, each `{{token}}` is replaced with the participant's value —
-   **HTML-escaped** in the HTML part (so a value can never inject markup) and used
-   verbatim in the plain-text part.
+1. The Markdown body is turned into plain text **before** substitution, so a
+   participant's value is never read as Markdown.
+2. For each recipient, each `{{token}}` is replaced with the participant's value.
+3. The subject and text body are sent to notification-service, which escapes them
+   and frames them in its campaign template.
 
-The message structure is author-controlled; the substituted personal values are
-always escaped, so decrypted data cannot alter the message structure.
+The message structure is author-controlled; decrypted data cannot alter it.
 
 ### 5.1 Extra (profile) placeholders — needs input
 
@@ -288,22 +283,17 @@ mechanism. Instead:
 
 ## 6. Body format (Markdown)
 
-- The body is submitted as **Markdown** (`content.body_markdown`). The server
-  produces the two parts an email needs:
-  - **HTML part** = sanitised HTML rendered from the Markdown, with placeholders
-    substituted.
-  - **Plain-text part** = the Markdown source with placeholders substituted (it is
-    already human-readable).
-- Basic formatting — **bold**, paragraphs / blank-line spacing, bulleted lists,
-  and links — renders correctly in email clients from the generated HTML.
-- Rendering + sanitising live in `packages/campaign-template` (a Markdown renderer
-  plus an HTML sanitiser), isolated from the route and the worker. The `content`
-  **schema** lives there too (`/content`), so the API's submit-time validation
-  and the worker's re-validation of the persisted row assert exactly the same
-  thing — including the placeholder allow-list, which the worker re-checks
-  before rendering.
-- A template that cannot be rendered is treated as deterministic: the recipient
-  is recorded `failed`/`render_failed` rather than retried three times.
+- The body is submitted as **Markdown** (`content.body_markdown`). The worker
+  turns it into plain text: paragraphs and line breaks stay, list markers become
+  `•` or the item number, and a link becomes `text (url)`.
+  notification-service escapes that text and frames it in its campaign template.
+- The text conversion lives in `packages/campaign-template` (`/plain-text`),
+  isolated from the route and the worker. The `content` **schema** lives there
+  too (`/content`), so the API's submit-time validation and the worker's
+  re-validation of the persisted row assert exactly the same thing — including
+  the placeholder allow-list, which the worker re-checks before sending.
+- A body that cannot be turned into text is treated as deterministic: the
+  recipient is recorded `failed`/`render_failed` rather than retried three times.
 
 ---
 
@@ -340,16 +330,16 @@ config knobs, item `action` and error codes.
    chunk. Each chunk is reconciled against what came back: an id Signals returns
    in neither list is recorded `failed`/`decrypt_missing` rather than left
    `pending`, so every item always reaches a terminal status.
-9. **Render** the Markdown → sanitised HTML once.
-10. **Per recipient:** resolve the email (none → `skipped_no_contact`); substitute
-    placeholders; send via the aggregator's mailer (SES/SMTP) with
-    `EMAIL_SEND_CONCURRENCY` in flight; write the item's terminal status —
-    `sent` (+ the mailer message id as `provider_ref`) or `failed` (+ a fixed
-    code). A per-recipient failure never aborts the rest of the batch. The
-    watchdog heartbeat also fires periodically **during** the loop, so a long
-    batch at bounded concurrency is not false-flagged `stalled` while emails are
-    actively going out.
-11. Roll the job status up from the item counts. Structured logs carry counts and
+9. **Per recipient:** resolve the email (none → `skipped_no_contact`); turn the
+   Markdown into text and substitute placeholders; send it to
+   notification-service as `aggregator.campaign.message` with
+   `EMAIL_SEND_CONCURRENCY` in flight; write the item's terminal status —
+   `sent` (+ notification-service's event id as `provider_ref`) or `failed`
+   (+ a fixed code). A per-recipient failure never aborts the rest of the batch. The
+   watchdog heartbeat also fires periodically **during** the loop, so a long
+   batch at bounded concurrency is not false-flagged `stalled` while emails are
+   actively going out.
+10. Roll the job status up from the item counts. Structured logs carry counts and
     item ids only — **no personal data is logged**.
 
 ### Retries and duplicate sends
@@ -361,22 +351,22 @@ item write is forward-only in the store.
 
 **A per-recipient send failure is classified before anything is written:**
 
-| Mailer outcome                     | What happens                                                                                                                                                                                                               |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `INVALID_RECIPIENT`                | Permanent — the address itself is the problem. Recorded `failed` immediately; no retry could help.                                                                                                                         |
-| `TRANSPORT_FAILED` / `AUTH_FAILED` | Transient. **Not** written to the item row while attempts remain: the job throws after the batch finishes, so BullMQ retries it for exactly the recipients still open. On the final attempt the code is recorded `failed`. |
+| notification-service outcome                                                              | What happens                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Refused for the request (a caller refusal, 400, 409, 413, or a local `invalid_recipient`) | Permanent. Recorded `failed` with `ns_<code>` immediately; no retry could help.                                                                                                                                                                                                   |
+| Refused for its setup (401, 403, 404, 405, `kind: configuration`, a Keycloak 4xx)         | The job throws, so it retries once the setup is fixed. No item is failed.                                                                                                                                                                                                         |
+| No verdict                                                                                | Transient. **Not** written to the item row while attempts remain: no new recipient starts, the job throws after the sends in flight finish, and BullMQ retries it for exactly the recipients still open. On the final attempt the item is recorded `failed`/`ns_outcome_unknown`. |
 
 That ordering matters: `failed` is a terminal status, so writing it on attempt 1
 would lose a recipient to a one-second transport blip. Throwing _after_ the loop
 (rather than from inside it) means every recipient that did succeed is recorded
 `sent` first and is therefore excluded from the retry.
 
-**Delivery is at-least-once, per recipient.** The mailer send and the `sent`
-status write are two steps; a crash — or a failed status write — between them
-leaves the item open and the retry sends again. Neither SMTP nor SES offers an
-idempotency key that would close that window, so it is documented rather than
-claimed away. The window is small and the alternative (never retrying) loses
-recipients outright.
+**Each recipient is sent once.** The send and the `sent` status write are two
+steps; a crash — or a failed status write — between them leaves the item open
+and the retry sends again. Every attempt carries the same idempotency key
+(`aggregator:campaign:<job_id>:<item_id>`), so notification-service replays the
+email it already accepted instead of sending it again.
 
 Two failure modes are deliberately distinguished:
 
@@ -404,8 +394,9 @@ Per channel by design — the email knobs are never shared with export or voice.
 
 Shared with the rest of the engine: `CAMPAIGN_DECRYPT_CHUNK`,
 `CAMPAIGN_STALL_SECONDS`, `CAMPAIGN_CONCURRENCY` (parallel campaign jobs per
-worker process — all channels), plus the mail transport
-(`MAIL_PROVIDER` + `SMTP_*` / `SES_*`) and `REDIS_URL`.
+worker process — all channels), plus the notification-service settings
+(`NOTIFICATION_SERVICE_ENDPOINT`, `NOTIFY_CLIENT_ID`, `NOTIFY_CLIENT_SECRET`,
+`NOTIFY_TIMEOUT_MS`, `NOTIFY_SEND_BUDGET_MS`) and `REDIS_URL`.
 
 ---
 
@@ -416,14 +407,13 @@ worker process — all channels), plus the mail transport
 - A participant with no email address is `skipped_no_contact` without failing the
   batch, and a skip never makes the job `partial`.
 - Per-recipient outcomes are reported to the caller via the poll endpoint,
-  including the mailer's message id for a successful send.
-- A retried job never re-emails a recipient already `sent` — verified live: a
-  4-recipient job that hit a transport error retried twice and the successful
-  recipient's mail was sent exactly once.
-- A transport-level failure is retried while attempts remain, and only recorded
+  including notification-service's event id for a successful send.
+- A retried job never re-emails a recipient already `sent`, and a recipient
+  retried after a send with no verdict reuses its idempotency key.
+- A send with no verdict is retried while attempts remain, and only recorded
   `failed` once they run out (§7).
-- No `error_reason` or log line ever carries a recipient address or the mail
-  provider's own message.
+- No `error_reason` or log line ever carries a recipient address or
+  notification-service's own message.
 - The message is rendered on the server; the campaign-manager never receives any
   email address or other personal data.
 - A campaign-manager token cannot reach any other aggregator endpoint, and no
