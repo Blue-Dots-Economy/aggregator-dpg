@@ -29,7 +29,12 @@ import { MappingProblemsAlert } from './MappingEditor';
 import { CopyButton } from './CopyButton';
 import { PackPill } from './ExchangeUi';
 import { MappingViewDialog, type MappingView } from './MappingViewDialog';
-import { MappingFields, draftsToMappings, type MappingDraft } from './MappingFields';
+import {
+  MappingFields,
+  draftsToMappings,
+  useCheckFailures,
+  type MappingDraft,
+} from './MappingFields';
 
 const SavedSchema = z.object({ schemaMappings: z.array(ExchangeMappingSchema).nullish() });
 
@@ -61,6 +66,7 @@ export function MappingsPanel({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [viewing, setViewing] = useState<{ pack: string; state: MappingView } | null>(null);
+  const { checkFailed, setCheckFailed, resetCheckFailures } = useCheckFailures();
 
   async function open() {
     const start = draftsOf(mappings);
@@ -70,6 +76,7 @@ export function MappingsPanel({
     setError(null);
     setProblems(null);
     setUnread({});
+    resetCheckFailures();
     setDrafts(start);
     setLoading(Object.fromEntries(withFile.map((p) => [p, true])));
     setBusy(true);
@@ -160,6 +167,7 @@ export function MappingsPanel({
             value={drafts}
             loading={loading}
             unreadNotice={unread}
+            onCheckFailed={setCheckFailed}
             onChange={(pack, next) => setDrafts((prev) => ({ ...prev, [pack]: next }))}
           />
         ) : null}
@@ -170,7 +178,7 @@ export function MappingsPanel({
           </p>
         ) : null}
         <div className="flex gap-2">
-          <Button disabled={busy || ownSchemas === null} onClick={() => void save()}>
+          <Button disabled={busy || ownSchemas === null || checkFailed} onClick={() => void save()}>
             {busy ? t('saving') : t('save')}
           </Button>
           <Button kind="ghost" disabled={busy} onClick={() => setEditing(false)}>

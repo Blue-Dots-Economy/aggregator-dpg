@@ -12,10 +12,11 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { sendConsole } from '@/lib/console-client';
+import { getConsole, sendConsole } from '@/lib/console-client';
 import { EXCHANGE_BFF, exchangeErrorText } from '@/lib/exchange-client';
 import { NOT_PENDING_CODE, mappingProblems } from '@/lib/exchange-mapping';
 import {
+  ExchangeMappingContentSchema,
   ExchangePreviewSchema,
   ExchangeRequestSchema,
   type ExchangeRequest,
@@ -26,13 +27,11 @@ import {
   MappingFields,
   draftsToMappings,
   packsMissingTarget,
+  useCheckFailures,
   type MappingDraft,
 } from './MappingFields';
 
-/**
- * The drafts that match the mappings stored on the request. Their text is not
- * read back, so a saved mapping is kept unless new text is typed.
- */
+/** The drafts that match the mappings stored on the request, before their text is read. */
 function draftsOf(request: ExchangeRequest): Record<string, MappingDraft> {
   return Object.fromEntries(
     request.mappings.map((m) => [
@@ -40,7 +39,7 @@ function draftsOf(request: ExchangeRequest): Record<string, MappingDraft> {
       {
         mapTo: m.mapTo,
         content: '',
-        ...(m.mapping ? { url: m.mapping, unread: true } : {}),
+        ...(m.mapping ? { url: m.mapping } : {}),
       },
     ]),
   );
@@ -55,6 +54,9 @@ export function OutgoingRequestActions({ request }: Readonly<{ request: Exchange
   const [drafts, setDrafts] = useState<Record<string, MappingDraft>>({});
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState<Record<string, boolean>>({});
+  const [unread, setUnread] = useState<Record<string, boolean>>({});
+  const { checkFailed, setCheckFailed, resetCheckFailures } = useCheckFailures();
   const [problems, setProblems] = useState<MappingProblem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,21 +66,50 @@ export function OutgoingRequestActions({ request }: Readonly<{ request: Exchange
   }
 
   async function openEditor() {
+    const start = draftsOf(request);
+    const withFile = request.schemaPacks.filter((p) => start[p]?.url);
     setEditing(true);
     setError(null);
     setProblems(null);
     setOwnSchemas(null);
-    setDrafts(draftsOf(request));
+    setUnread({});
+    resetCheckFailures();
+    setDrafts(start);
+    setLoading(Object.fromEntries(withFile.map((p) => [p, true])));
     setBusy(true);
-    const r = await sendConsole(`${EXCHANGE_BFF}/preview`, 'POST', ExchangePreviewSchema, {
-      domain: request.peer,
-    });
+    const [schemas, ...texts] = await Promise.all([
+      sendConsole(`${EXCHANGE_BFF}/preview`, 'POST', ExchangePreviewSchema, {
+        domain: request.peer,
+      }),
+      ...withFile.map((p) =>
+        getConsole(
+          `${EXCHANGE_BFF}/requests/${request.requestId}/mapping?schemaPack=${encodeURIComponent(p)}`,
+          ExchangeMappingContentSchema,
+        ),
+      ),
+    ]);
     setBusy(false);
-    if (!r.ok) {
-      setError(failure(r));
+    setLoading({});
+    const next = { ...start };
+    const failed: Record<string, boolean> = {};
+    withFile.forEach((p, i) => {
+      const r = texts[i];
+      const d = next[p];
+      if (!r || !d) return;
+      if (r.ok) next[p] = { ...d, content: r.data.content, loaded: r.data.content };
+      else if (r.status === 404) next[p] = { mapTo: d.mapTo, content: '' };
+      else {
+        failed[p] = true;
+        next[p] = { ...d, unread: true };
+      }
+    });
+    setDrafts(next);
+    setUnread(failed);
+    if (!schemas.ok) {
+      setError(failure(schemas));
       return;
     }
-    setOwnSchemas(r.data.ownSchemas);
+    setOwnSchemas(schemas.data.ownSchemas);
   }
 
   async function save() {
@@ -137,13 +168,16 @@ export function OutgoingRequestActions({ request }: Readonly<{ request: Exchange
               ownSchemas={ownSchemas}
               exchangeId={request.peer}
               value={drafts}
+              loading={loading}
+              unreadNotice={unread}
+              onCheckFailed={setCheckFailed}
               onChange={(pack, next) => setDrafts((prev) => ({ ...prev, [pack]: next }))}
             />
           ) : null}
           {problems ? <MappingProblemsAlert problems={problems} /> : null}
           <div className="flex gap-2">
             <Button
-              disabled={busy || ownSchemas === null || missing.length > 0}
+              disabled={busy || ownSchemas === null || missing.length > 0 || checkFailed}
               onClick={() => void save()}
             >
               {busy ? t('saving') : t('save_mappings')}

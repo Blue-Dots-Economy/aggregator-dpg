@@ -101,6 +101,36 @@ describe('ConnectForm', () => {
     });
   });
 
+  it('keeps Send disabled after a failed Check until the text is changed and checks clean', async () => {
+    show(<ConnectForm />);
+    await check(preview());
+    await screen.findByText('AB:CD:EF');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'blue_dot/jobs/job_seeker' }));
+    fireEvent.change(screen.getByLabelText('Our schema for blue_dot/jobs/job_seeker'), {
+      target: { value: OWN_B },
+    });
+    const text = screen.getByLabelText('Mapping for blue_dot/jobs/job_seeker');
+    const send = () => screen.getByRole('button', { name: 'Send request' });
+    const runCheck = () =>
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Check the mapping for blue_dot/jobs/job_seeker' }),
+      );
+    fireEvent.change(text, { target: { value: 'request: (' } });
+    expect(send()).toBeEnabled();
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      reply({ valid: false, format: 'yaml', errors: [{ message: 'bad', line: 1 }] }),
+    );
+    runCheck();
+    await waitFor(() => expect(send()).toBeDisabled());
+    fireEvent.change(text, { target: { value: 'request: ($' } });
+    expect(send()).toBeDisabled();
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      reply({ valid: true, format: 'yaml', errors: [] }),
+    );
+    runCheck();
+    await waitFor(() => expect(send()).toBeEnabled());
+  });
+
   it('sends a pack with an empty editor as its schema only', async () => {
     show(<ConnectForm />);
     await check(preview());

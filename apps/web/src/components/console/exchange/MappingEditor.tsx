@@ -7,7 +7,7 @@
  * when the API answers "no sample", a box opens to paste one.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/Button';
 import { sendConsole } from '@/lib/console-client';
@@ -86,6 +86,7 @@ export function MappingEditor({
   mapTo,
   value,
   onChange,
+  onCheckFailed,
 }: Readonly<{
   /** The other exchange's pack this mapping reads. */
   pack: string;
@@ -95,6 +96,12 @@ export function MappingEditor({
   mapTo: string;
   value: string;
   onChange: (next: string) => void;
+  /**
+   * Told whether the last Check reported errors. It stays true while the text
+   * is edited, until a Check comes back clean or the text is emptied, so the
+   * parent can hold back Send or Save.
+   */
+  onCheckFailed?: ((failed: boolean) => void) | undefined;
 }>) {
   const t = useTranslations('console.exchange.mapping');
   const tc = useTranslations('console');
@@ -106,6 +113,13 @@ export function MappingEditor({
   const [needSample, setNeedSample] = useState(false);
   const [sample, setSample] = useState('');
   const [sampleInvalid, setSampleInvalid] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const notify = useRef(onCheckFailed);
+  notify.current = onCheckFailed;
+  useEffect(() => {
+    notify.current?.(checkFailed);
+  }, [checkFailed]);
+  useEffect(() => () => notify.current?.(false), []);
 
   const format = detectMappingFormat(value);
   const blank = value.trim() === '';
@@ -114,6 +128,7 @@ export function MappingEditor({
     setFormatError(null);
     setCheck(null);
     setTest(null);
+    if (next.trim() === '') setCheckFailed(false);
     onChange(next);
   }
 
@@ -135,6 +150,7 @@ export function MappingEditor({
       return;
     }
     setCheck(toCheckState(r.data));
+    setCheckFailed(!r.data.valid);
   }
 
   async function runTest() {
@@ -228,6 +244,11 @@ export function MappingEditor({
         </p>
       ) : null}
       {check?.kind === 'problems' ? <MappingProblemsAlert problems={check.problems} /> : null}
+      {checkFailed && check === null ? (
+        <p role="note" className="text-[13px] text-ink-500">
+          {t('check_again')}
+        </p>
+      ) : null}
       {check?.kind === 'error' ? (
         <p role="alert" className="text-[13px] text-rose-700">
           {check.text}

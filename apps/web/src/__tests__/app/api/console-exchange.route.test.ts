@@ -19,6 +19,7 @@ import { GET as getSchema } from '@/app/api/console/exchange/schemas/route';
 import { POST as approve } from '@/app/api/console/exchange/requests/[requestId]/approve/route';
 import { POST as reject } from '@/app/api/console/exchange/requests/[requestId]/reject/route';
 import { POST as resend } from '@/app/api/console/exchange/requests/[requestId]/resend/route';
+import { GET as getRequestMapping } from '@/app/api/console/exchange/requests/[requestId]/mapping/route';
 import { PUT as requestMappings } from '@/app/api/console/exchange/requests/[requestId]/mappings/route';
 import { POST as withdraw } from '@/app/api/console/exchange/requests/[requestId]/withdraw/route';
 import { callApi } from '@/lib/upstream-client';
@@ -220,6 +221,28 @@ describe('console exchange BFF routes', () => {
         `/v1/exchange/exchanges/b.example.org/mapping?schemaPack=${encodeURIComponent(PACK)}`,
         { method: 'GET' },
       );
+    });
+
+    it('reads a request mapping with its pack as the query, and refuses a bad id', async () => {
+      const r = (requestId: string) => ({ params: Promise.resolve({ requestId }) });
+      const res = await getRequestMapping(
+        get(
+          `/api/console/exchange/requests/${RID}/mapping?schemaPack=${encodeURIComponent(PACK)}&x=1`,
+        ),
+        r(RID),
+      );
+      expect(res.status).toBe(200);
+      expect(callApi).toHaveBeenLastCalledWith(
+        `/v1/exchange/requests/${RID}/mapping?schemaPack=${encodeURIComponent(PACK)}`,
+        { method: 'GET' },
+      );
+      callApi.mockClear();
+      const bad = await getRequestMapping(
+        get(`/api/console/exchange/requests/x/mapping?schemaPack=${encodeURIComponent(PACK)}`),
+        r('x'),
+      );
+      expect(bad.status).toBe(404);
+      expect(callApi).not.toHaveBeenCalled();
     });
 
     it('reads a schema with its pack as the query', async () => {

@@ -32,6 +32,7 @@ import {
   MappingFields,
   draftsToMappings,
   packsMissingTarget,
+  useCheckFailures,
   type MappingDraft,
 } from './MappingFields';
 
@@ -56,6 +57,7 @@ export function ConnectForm() {
   const [problems, setProblems] = useState<MappingProblem[] | null>(null);
   const [busy, setBusy] = useState<'check' | 'send' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { checkFailed, setCheckFailed, resetCheckFailures } = useCheckFailures();
 
   async function check() {
     setBusy('check');
@@ -63,6 +65,7 @@ export function ConnectForm() {
     setPreview(null);
     setPacks([]);
     setDrafts({});
+    resetCheckFailures();
     setProblems(null);
     const r = await sendConsole(`${EXCHANGE_BFF}/preview`, 'POST', ExchangePreviewSchema, {
       domain: domain.trim(),
@@ -253,13 +256,16 @@ export function ConnectForm() {
                 exchangeId={preview.id}
                 value={drafts}
                 onChange={(pack, next) => setDrafts((prev) => ({ ...prev, [pack]: next }))}
+                onCheckFailed={setCheckFailed}
               />
             </ConsoleSection>
           ) : null}
 
           <div className="flex flex-col items-start gap-2">
             <Button
-              disabled={busy !== null || !active || ticked.length === 0 || missing.length > 0}
+              disabled={
+                busy !== null || !active || ticked.length === 0 || missing.length > 0 || checkFailed
+              }
               onClick={() => void send()}
             >
               {busy === 'send' ? t('sending') : t('send')}

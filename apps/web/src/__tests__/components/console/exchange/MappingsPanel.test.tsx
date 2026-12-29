@@ -170,6 +170,39 @@ describe('MappingsPanel', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps Save disabled after a failed Check until the text checks clean', async () => {
+    routeFetch({
+      [`POST ${PREVIEW}`]: () => reply(preview),
+      [`GET ${readUrl(PACK_A)}`]: () => reply(saved(PACK_A, '{"request": "$"}')),
+      'POST /api/console/exchange/mappings/check': (init) =>
+        reply(
+          String(init?.body).includes('fixed')
+            ? { valid: true, format: 'json', errors: [] }
+            : { valid: false, format: 'json', errors: [{ message: 'bad' }] },
+        ),
+    });
+    show(
+      <MappingsPanel
+        id="b.example.org"
+        packs={[PACK_A]}
+        mappings={[{ schemaPack: PACK_A, mapTo: OWN_A, mapping: URL_A }]}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Change mappings' }));
+    await waitFor(() => expect(editorA().value).toBe('{"request": "$"}'));
+    const save = () => screen.getByRole('button', { name: 'Save mappings' });
+    const check = () =>
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Check the mapping for blue_dot/jobs/job_posting' }),
+      );
+    check();
+    await waitFor(() => expect(save()).toBeDisabled());
+    fireEvent.change(editorA(), { target: { value: '{"request": "fixed"}' } });
+    expect(save()).toBeDisabled();
+    check();
+    await waitFor(() => expect(save()).toBeEnabled());
+  });
+
   it('sends changed text as content and unchanged text as its saved address', async () => {
     const fetchMock = routeFetch({
       [`POST ${PREVIEW}`]: () => reply(preview),

@@ -5,6 +5,7 @@
  * an editor for the mapping. Shared by Connect and the mappings editor.
  */
 
+import { useCallback, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { sameSchemaHere, shortPack } from '@/lib/exchange-packs';
 import { MappingEditor } from './MappingEditor';
@@ -63,12 +64,34 @@ export function packsMissingTarget(
   return packs.filter((p) => effectiveDraft(p, value, ownSchemas).mapTo === CHOOSE);
 }
 
+/**
+ * Which packs' mapping text last failed its Check. Wire `setCheckFailed` to
+ * `MappingFields` and disable Send or Save while `checkFailed` is true.
+ *
+ * @returns Whether any pack failed, the setter, and a reset for when an editor opens.
+ */
+export function useCheckFailures() {
+  const [failed, setFailed] = useState<Record<string, boolean>>({});
+  const setCheckFailed = useCallback(
+    (pack: string, value: boolean) =>
+      setFailed((prev) => (!!prev[pack] === value ? prev : { ...prev, [pack]: value })),
+    [],
+  );
+  const resetCheckFailures = useCallback(() => setFailed({}), []);
+  return {
+    checkFailed: Object.values(failed).some(Boolean),
+    setCheckFailed,
+    resetCheckFailures,
+  };
+}
+
 export function MappingFields({
   packs,
   ownSchemas,
   exchangeId,
   value,
   onChange,
+  onCheckFailed,
   loading = {},
   unreadNotice = {},
 }: Readonly<{
@@ -78,6 +101,8 @@ export function MappingFields({
   exchangeId: string;
   value: Readonly<Record<string, MappingDraft>>;
   onChange: (pack: string, next: MappingDraft) => void;
+  /** Told when a pack's last Check reported errors, or no longer does. */
+  onCheckFailed?: (pack: string, failed: boolean) => void;
   /** Packs whose saved mapping is still being read. */
   loading?: Readonly<Record<string, boolean>>;
   /** Packs whose saved mapping could not be read. */
@@ -137,6 +162,9 @@ export function MappingFields({
                   mapTo={draft.mapTo}
                   value={draft.content}
                   onChange={(content) => onChange(pack, { ...draft, content })}
+                  onCheckFailed={
+                    onCheckFailed ? (failed) => onCheckFailed(pack, failed) : undefined
+                  }
                 />
               </>
             )}
