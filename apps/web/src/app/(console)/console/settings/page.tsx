@@ -1,10 +1,10 @@
 /**
- * Settings home: opens the first Settings page.
+ * Settings home: opens the Configuration page.
  */
 
 import { redirect } from 'next/navigation';
-import { settingsHref } from '@/lib/instance-settings.server';
+import { SETTINGS_CONFIGURATION_PATH } from '@/lib/instance-settings.server';
 
 export default function ConsoleSettingsPage() {
-  redirect(settingsHref('instance'));
+  redirect(SETTINGS_CONFIGURATION_PATH);
 }

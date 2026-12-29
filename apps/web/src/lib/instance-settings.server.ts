@@ -1,5 +1,5 @@
 /**
- * Reads for the console's Settings pages (`apps/web`): the instance
+ * Reads for the console's Configuration settings page (`apps/web`): the instance
  * configuration the network admin sees, read-only.
  *
  * Three API reads feed the pages: the public aggregator config, the tree
@@ -14,7 +14,7 @@ import { OrgHierarchyResponseSchema } from '@aggregator-dpg/shared-primitives/us
 import { getConsoleActor } from './console-actor';
 import { consoleRead } from './console-api.server';
 
-/** The Settings pages, in menu order. */
+/** The tabs of the Configuration page, in display order; the value is the `?tab=` query value. */
 export const SETTINGS_SECTIONS = [
   'instance',
   'profile-types',
@@ -25,10 +25,8 @@ export const SETTINGS_SECTIONS = [
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
-/** Path of one Settings page. */
-export function settingsHref(section: SettingsSection | 'verification'): string {
-  return `/console/settings/${section}`;
-}
+/** Path of the Configuration settings page. */
+export const SETTINGS_CONFIGURATION_PATH = '/console/settings/configuration';
 
 /** Limits of one campaign channel. */
 const CampaignLimitsSchema = z.object({

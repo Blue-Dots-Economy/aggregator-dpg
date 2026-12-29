@@ -4,11 +4,13 @@
  * will be defined for.
  */
 
-import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { ConsoleSection } from '../ConsoleUi';
-import { cn } from '@/lib/cn';
+import { SettingsTabs } from './SettingsTabs';
 import { I, type IconName } from '@/icons';
+
+/** Path of the Verification settings page. */
+const VERIFICATION_PATH = '/console/settings/verification';
 
 /** The tabs, in display order; the value is the `?tab=` query value. */
 export const VERIFICATION_TABS = ['providers', 'attestation', 'vc'] as const;
@@ -20,12 +22,6 @@ const TAB_ICON: Readonly<Record<VerificationTab, IconName>> = {
   attestation: 'check',
   vc: 'shield',
 };
-
-/** The icon of one tab. */
-function TabIconOf({ tab }: Readonly<{ tab: VerificationTab }>) {
-  const Icon = I[TAB_ICON[tab]];
-  return <Icon size={15} />;
-}
 
 /** Tabs whose content is defined per profile type. */
 const PER_PROFILE_TYPE: readonly VerificationTab[] = ['attestation', 'vc'];
@@ -45,27 +41,16 @@ export async function VerificationComingSoon({
   const blocks = PER_PROFILE_TYPE.includes(tab) && profileTypes.length > 0 ? profileTypes : [null];
   return (
     <div className="flex flex-col gap-4">
-      <nav
-        aria-label={t('settings.verification.tab_label')}
-        className="flex w-full gap-1 rounded-[12px] border border-(--bd-border) bg-(--bd-bg) p-1 sm:w-fit"
-      >
-        {VERIFICATION_TABS.map((v) => (
-          <Link
-            key={v}
-            href={`/console/settings/verification?tab=${v}`}
-            aria-current={tab === v ? 'page' : undefined}
-            className={cn(
-              'flex min-h-11 flex-1 items-center justify-center gap-2 rounded-[9px] px-4 text-[13.5px] font-semibold sm:flex-none',
-              tab === v
-                ? 'bg-(--bd-card) text-(--bd-primary-600) shadow-sm'
-                : 'text-ink-500 hover:text-ink-900',
-            )}
-          >
-            <TabIconOf tab={v} />
-            {t(`settings.verification.tabs.${v}.title`)}
-          </Link>
-        ))}
-      </nav>
+      <SettingsTabs
+        label={t('settings.verification.tab_label')}
+        path={VERIFICATION_PATH}
+        active={tab}
+        tabs={VERIFICATION_TABS.map((v) => ({
+          key: v,
+          title: t(`settings.verification.tabs.${v}.title`),
+          icon: TAB_ICON[v],
+        }))}
+      />
       {blocks.map((profileType) => (
         <ConsoleSection key={profileType ?? tab}>
           <div className="flex flex-col items-start gap-2 py-6">

@@ -8,7 +8,7 @@
  * is the caller's own organisation. An owner with their own coordinator account also
  * gets "Onboard participants" under My onboarding, which switches the session to acting
  * as that account and opens its onboarding. The network admin also gets the Settings
- * group: one entry per read-only configuration page, and Verification. "My account" opens from the account card
+ * group: Configuration (the instance configuration, read-only) and Verification. "My account" opens from the account card
  * at the foot of the sidebar (`SidebarAccount.details`).
  */
 
@@ -26,12 +26,7 @@ const OWN_ONBOARDING_KEY = '/onboarding';
 
 /** The Settings pages, in menu order, each with its icon. */
 const SETTINGS_NAV = [
-  { key: 'instance', icon: 'globe' },
-  { key: 'profile-types', icon: 'users' },
-  { key: 'onboarding', icon: 'upload' },
-  { key: 'organisations', icon: 'briefcase' },
-  { key: 'communication', icon: 'mail' },
-  { key: 'integrations', icon: 'link' },
+  { key: 'configuration', icon: 'filter' },
   { key: 'verification', icon: 'check' },
 ] as const;
 

@@ -62,12 +62,17 @@ function valueText(value: SettingValue, t: Translate): string {
 /**
  * Renders the cards of one Settings page.
  *
+ * @param props.intro - One line saying what the cards cover.
  * @param props.cards - The cards, in display order.
  */
-export async function SettingsCards({ cards }: Readonly<{ cards: readonly SettingsCard[] }>) {
+export async function SettingsCards({
+  intro,
+  cards,
+}: Readonly<{ intro: string; cards: readonly SettingsCard[] }>) {
   const t = await getTranslations('console');
   return (
     <div className="flex flex-col gap-4">
+      <p className="text-[14px] text-ink-700">{intro}</p>
       <p className="flex flex-wrap items-center gap-2 text-[13px] text-ink-500">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-ink-50 px-2.5 py-1 text-[12px] font-bold text-ink-700">
           <I.lock size={12} />

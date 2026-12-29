@@ -92,12 +92,7 @@ describe('<ConsoleSidebar />', () => {
     render(<ConsoleSidebar teamHref={null} showProfile={false} account={account} showSettings />);
     expect(within(aside()).getByText('settings.nav.section')).toBeInTheDocument();
     expect(links().slice(2)).toEqual([
-      ['settings.nav.instance', '/console/settings/instance'],
-      ['settings.nav.profile-types', '/console/settings/profile-types'],
-      ['settings.nav.onboarding', '/console/settings/onboarding'],
-      ['settings.nav.organisations', '/console/settings/organisations'],
-      ['settings.nav.communication', '/console/settings/communication'],
-      ['settings.nav.integrations', '/console/settings/integrations'],
+      ['settings.nav.configuration', '/console/settings/configuration'],
       ['settings.nav.verification', '/console/settings/verification'],
     ]);
   });

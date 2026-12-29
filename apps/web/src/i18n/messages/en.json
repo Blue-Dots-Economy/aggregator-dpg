@@ -1409,15 +1409,14 @@
       "not_set": "—",
       "nav": {
         "section": "Settings",
-        "instance": "Instance",
-        "profile-types": "Profile Types",
-        "onboarding": "Onboarding",
-        "organisations": "Organisations & Access",
-        "communication": "Communication",
-        "integrations": "Integrations",
+        "configuration": "Configuration",
         "verification": "Verification"
       },
       "pages": {
+        "configuration": {
+          "title": "Configuration",
+          "subtitle": "How this Blue Dots instance is set up."
+        },
         "instance": {
           "title": "Instance",
           "subtitle": "Identity, brand and environment of this Blue Dots instance."
@@ -1552,7 +1551,8 @@
             "body": "The credential structure for this profile type will be defined here."
           }
         }
-      }
+      },
+      "configuration_tab_label": "Configuration settings"
     }
   },
   "page_error": {
