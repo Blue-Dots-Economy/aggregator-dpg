@@ -12,11 +12,15 @@
  *   - any other account: a "you already have an account" mail is sent and an
  *     invite row is still kept, so the counts look the same as for a fresh
  *     address and cannot be used to probe other orgs' members.
+ *
+ * An invite whose email was certainly not sent is still kept and counted
+ * under `not_emailed` instead of `sent` or `resent`, so the inviter can resend it.
  */
 
 import type { FastifyBaseLogger } from 'fastify';
 import type { AggregatorStatus } from '@aggregator-dpg/shared-primitives/aggregator';
 import { isEmailAddress } from '@aggregator-dpg/shared-primitives/phone';
+import type { Result } from '@aggregator-dpg/shared-primitives/result';
 import { config } from '../../config.js';
 import { getUserStore } from '../user-store/index.js';
 import { getOrganisationStore } from '../organisation-store/index.js';
@@ -30,7 +34,12 @@ import {
   renderInviteExistingAccount,
   renderOrgInvite,
 } from '../email-templates/index.js';
-import { BatchEmailTransport, emailTo, type EmailTransportBase } from '../notify/transport.js';
+import {
+  BatchEmailTransport,
+  emailTo,
+  type EmailSendError,
+  type EmailTransportBase,
+} from '../notify/transport.js';
 import { formatExpiryDate, inviteContent, inviteExistingAccountContent } from '../notify/values.js';
 
 /** One invite recipient. */
@@ -41,8 +50,12 @@ export interface InviteRecipient {
 
 /** Result of minting a batch of recipients. */
 export interface MintSummary {
+  /** New invites whose email was sent, or got no answer and may have been sent. */
   sent: number;
+  /** Refreshed invites whose email was sent, or got no answer and may have been sent. */
   resent: number;
+  /** Invites minted or refreshed whose email was refused or skipped, so never sent. */
+  not_emailed: number;
   invalid: Array<{ email: string; reason: string }>;
   /** Addresses already registered as coordinators of this org (nothing mailed). */
   existing: Array<{ email: string; status: AggregatorStatus }>;
@@ -147,7 +160,16 @@ async function accountFor(email: string, orgId: string, role: InviteRole): Promi
 type BatchContext = Omit<MintBatchDeps, 'recipients'>;
 
 /** What happened to one recipient that reached the email step. */
-type SendOutcome = 'sent' | 'resent' | 'store_error';
+type SendOutcome = 'sent' | 'resent' | 'not_emailed' | 'store_error';
+
+/**
+ * The outcome of an invite whose row was kept: `not_emailed` when the email
+ * was certainly not sent, else `sent` or `resent`.
+ */
+function keptOutcome(refreshed: boolean, sent: Result<void, EmailSendError>): SendOutcome {
+  if (!sent.success && !sent.error.noVerdict) return 'not_emailed';
+  return refreshed ? 'resent' : 'sent';
+}
 
 /**
  * Keeps an invite row for an address that already has another account and
@@ -174,7 +196,7 @@ async function inviteExistingAccount(ctx: BatchContext, email: string): Promise<
       code: sent.error.reason,
     });
   }
-  return kept.refreshed ? 'resent' : 'sent';
+  return keptOutcome(kept.refreshed, sent);
 }
 
 /** Mints or refreshes an invite for a new address and mails the registration link. */
@@ -219,7 +241,7 @@ async function inviteNewAddress(
       'invite email delivery failed (invite minted)',
     );
   }
-  return resolved.refreshed ? 'resent' : 'sent';
+  return keptOutcome(resolved.refreshed, sent);
 }
 
 /** Adds one recipient's outcome to the batch summary. */
@@ -231,9 +253,10 @@ function tally(summary: MintSummary, email: string, outcome: SendOutcome): void 
 /**
  * Mints or refreshes and emails an invite per recipient. Invalid and duplicate
  * addresses are bucketed; existing accounts are handled as in the module doc.
- * A failed email is logged and still counted as sent. Recipients are handled
- * one at a time, in order. After the first email that gets no answer, the
- * rest of the batch is minted but not emailed.
+ * A failed email is logged; the invite is kept and counted as `not_emailed`,
+ * except an email that got no answer, which may have been sent and counts as
+ * sent. Recipients are handled one at a time, in order. After the first email
+ * that gets no answer, the rest of the batch is minted but not emailed.
  *
  * @param deps - Store, email transport, org, recipients, and token settings.
  * @returns Per-batch counts, the invalid list and own-org existing members.
@@ -241,7 +264,7 @@ function tally(summary: MintSummary, email: string, outcome: SendOutcome): void 
 export async function mintInviteBatch(deps: MintBatchDeps): Promise<MintSummary> {
   const { recipients, ...rest } = deps;
   const ctx: BatchContext = { ...rest, transport: new BatchEmailTransport(deps.transport) };
-  const summary: MintSummary = { sent: 0, resent: 0, invalid: [], existing: [] };
+  const summary: MintSummary = { sent: 0, resent: 0, not_emailed: 0, invalid: [], existing: [] };
   // De-duplicate within the batch.
   const seen = new Set<string>();
 

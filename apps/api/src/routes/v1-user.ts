@@ -626,12 +626,13 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
       org_id: org.id,
       sent: summary.sent,
       resent: summary.resent,
+      not_emailed: summary.not_emailed,
       invalid: summary.invalid.length,
       existing: summary.existing.length,
     });
     // The invite mail names the org's owner as the inviter, so tell the owner
     // when the network admin sent it.
-    if (summary.sent + summary.resent > 0) {
+    if (summary.sent + summary.resent + summary.not_emailed > 0) {
       await notifyOwnerOfAdminAction(
         actor,
         org,
@@ -651,7 +652,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: 'Invite coordinators into an organisation',
         description:
-          'Mints and mails a 14-day invite per address (the invitee registers and consents themselves). An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent.',
+          'Mints and mails a 14-day invite per address (the invitee registers and consents themselves). An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent. An invite whose email was refused, or skipped after an earlier email in the request got no answer, is still created and counted under `not_emailed` instead of `sent` or `resent`; send it again.',
         body: UserInviteRequestSchema,
         response: {
           200: UserInviteResponseSchema,

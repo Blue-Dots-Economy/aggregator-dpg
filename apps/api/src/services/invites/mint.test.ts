@@ -5,7 +5,7 @@
  * address that already has an account (own-org coordinator, another org's
  * coordinator, an org owner, the root / Default owner), the fresh-invite and
  * refresh paths, store failures, the DUPLICATE_PENDING create→find→refresh
- * race, and a failed delivery still counting as sent — using the in-memory
+ * race, and a failed delivery counting as not emailed — using the in-memory
  * stores and the fake mailer (fakes over mocks, per testing.md).
  *
  * @module @aggregator-dpg/api
@@ -93,11 +93,18 @@ describe('mintInviteBatch', () => {
     expect(s.sent).toBe(0);
   });
 
-  it('still counts a failed delivery as sent', async () => {
+  it('keeps the invite of a failed delivery and counts it as not emailed', async () => {
     mailer.failOnce({ code: 'TRANSPORT_FAILED', message: 'smtp down' });
     const s = await run([{ email: 'drop@x.org' }]);
-    expect(s.sent).toBe(1);
+    expect(s).toMatchObject({ sent: 0, resent: 0, not_emailed: 1, invalid: [] });
     expect(mailer.outbox).toHaveLength(0);
+    const row = await invites.findPendingByOrgAndEmail(ORG_ID, 'coordinator', 'drop@x.org');
+    expect(row.ok && row.value).toBeTruthy();
+  });
+
+  it('reports no invite as not emailed when every email is sent', async () => {
+    const s = await run([{ email: 'a@x.org' }, { email: 'b@x.org' }]);
+    expect(s).toMatchObject({ sent: 2, not_emailed: 0 });
   });
 
   it('reports own-org coordinators under existing, mails nothing', async () => {
@@ -199,9 +206,16 @@ describe('mintInviteBatch', () => {
   it('refreshes (resent) for an existing-account address with a pending invite', async () => {
     orgStore.seed([buildOrganisation({ id: 'o2', slug: 'o2', ownerEmail: 'own@x.org' })]);
     invites.seed([buildRegistrationInvite({ jti: 'j2', parentOrgId: ORG_ID, email: 'own@x.org' })]);
-    mailer.failOnce({ code: 'TRANSPORT_FAILED', message: 'smtp down' });
     const s = await run([{ email: 'own@x.org' }]);
     expect(s.resent).toBe(1);
+  });
+
+  it('counts a refreshed invite whose note failed as not emailed', async () => {
+    orgStore.seed([buildOrganisation({ id: 'o2', slug: 'o2', ownerEmail: 'own@x.org' })]);
+    invites.seed([buildRegistrationInvite({ jti: 'j2', parentOrgId: ORG_ID, email: 'own@x.org' })]);
+    mailer.failOnce({ code: 'TRANSPORT_FAILED', message: 'smtp down' });
+    const s = await run([{ email: 'own@x.org' }]);
+    expect(s).toMatchObject({ sent: 0, resent: 0, not_emailed: 1 });
   });
 
   describe('store failures', () => {
@@ -347,18 +361,38 @@ describe('mintInviteBatch', () => {
       ]);
     });
 
-    it('stops sending the rest of the batch after an email gets no answer, and counts every invite', async () => {
+    it('stops sending the rest of the batch after an email gets no answer, and counts the rest as not emailed', async () => {
       notify.enqueue(transportDown(), transportDown());
       const s = await runNs([{ email: 'a@x.org' }, { email: 'b@x.org' }, { email: 'c@x.org' }]);
-      expect(s.sent).toBe(3);
+      // The first email may have reached notification-service, so it counts as sent.
+      expect(s).toMatchObject({ sent: 1, resent: 0, not_emailed: 2, invalid: [] });
       // The first address was tried twice (one retry); the others not at all.
       expect(notify.sent.map((e) => e.to.email)).toEqual(['a@x.org', 'a@x.org']);
+      // Every invite is still minted, so a resend refreshes it.
+      for (const email of ['a@x.org', 'b@x.org', 'c@x.org']) {
+        const row = await invites.findPendingByOrgAndEmail(ORG_ID, 'coordinator', email);
+        expect(row.ok && row.value).toBeTruthy();
+      }
+    });
+
+    it('counts a refreshed invite skipped after no answer as not emailed', async () => {
+      invites.seed([buildRegistrationInvite({ jti: 'j1', parentOrgId: ORG_ID, email: 'b@x.org' })]);
+      notify.enqueue(transportDown(), transportDown());
+      const s = await runNs([{ email: 'a@x.org' }, { email: 'b@x.org' }]);
+      expect(s).toMatchObject({ sent: 1, resent: 0, not_emailed: 1 });
+    });
+
+    it('counts a refreshed invite whose email got no answer as resent', async () => {
+      invites.seed([buildRegistrationInvite({ jti: 'j1', parentOrgId: ORG_ID, email: 'a@x.org' })]);
+      notify.enqueue(transportDown(), transportDown());
+      const s = await runNs([{ email: 'a@x.org' }]);
+      expect(s).toMatchObject({ sent: 0, resent: 1, not_emailed: 0 });
     });
 
     it('keeps sending the batch after a refusal', async () => {
       notify.enqueue(ok({ ok: false, status: 400, error: 'invalid_request', kind: 'caller' }));
       const s = await runNs([{ email: 'a@x.org' }, { email: 'b@x.org' }]);
-      expect(s.sent).toBe(2);
+      expect(s).toMatchObject({ sent: 1, not_emailed: 1 });
       expect(notify.sent.map((e) => e.to.email)).toEqual(['a@x.org', 'b@x.org']);
     });
   });

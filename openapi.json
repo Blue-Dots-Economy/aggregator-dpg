@@ -6592,7 +6592,7 @@
         "tags": [
           "console"
         ],
-        "description": "Mints and mails a 14-day invite per address (the invitee registers and consents themselves). An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent.",
+        "description": "Mints and mails a 14-day invite per address (the invitee registers and consents themselves). An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent. An invite whose email was refused, or skipped after an earlier email in the request got no answer, is still created and counted under `not_emailed` instead of `sent` or `resent`; send it again.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6652,6 +6652,11 @@
                       "maximum": 9007199254740991
                     },
                     "resent": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "not_emailed": {
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -14937,7 +14942,7 @@
         "tags": [
           "console"
         ],
-        "description": "Mints and mails a 14-day invite per address to register an organisation under `parent_id`: the root for the network admin, else an active organisation the caller owns. The invitee registers, then verifies the invited email with a one-time code; there is no approval step. 409 ORG_DEPTH_LIMIT, ORG_CHILD_LIMIT or ORG_TOTAL_LIMIT when the parent cannot take another organisation. An address that already has an account is mailed a sign-in note and counted as sent.",
+        "description": "Mints and mails a 14-day invite per address to register an organisation under `parent_id`: the root for the network admin, else an active organisation the caller owns. The invitee registers, then verifies the invited email with a one-time code; there is no approval step. 409 ORG_DEPTH_LIMIT, ORG_CHILD_LIMIT or ORG_TOTAL_LIMIT when the parent cannot take another organisation. An address that already has an account is mailed a sign-in note and counted as sent. An invite whose email was refused, or skipped after an earlier email in the request got no answer, is still created and counted under `not_emailed` instead of `sent` or `resent`; send it again.",
         "requestBody": {
           "required": true,
           "content": {
@@ -14997,6 +15002,11 @@
                       "maximum": 9007199254740991
                     },
                     "resent": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "not_emailed": {
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991

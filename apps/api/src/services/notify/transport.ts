@@ -149,6 +149,7 @@ export class NotifyEmailTransport extends EmailTransportBase {
 /**
  * Sends one batch of emails one by one. After the first send that reached no
  * verdict, the rest fail at once instead of each waiting out its own time limit.
+ * Those skipped emails are never sent, so their error has `noVerdict` false.
  */
 export class BatchEmailTransport extends EmailTransportBase {
   private readonly inner: EmailTransportBase;
@@ -165,7 +166,7 @@ export class BatchEmailTransport extends EmailTransportBase {
         new EmailSendError(
           'not sent: an earlier email in the batch got no answer',
           'skipped_after_no_verdict',
-          true,
+          false,
         ),
       );
     }

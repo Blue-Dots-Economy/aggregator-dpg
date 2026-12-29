@@ -770,7 +770,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: 'Invite organisations to register under an organisation',
         description:
-          'Mints and mails a 14-day invite per address to register an organisation under `parent_id`: the root for the network admin, else an active organisation the caller owns. The invitee registers, then verifies the invited email with a one-time code; there is no approval step. 409 ORG_DEPTH_LIMIT, ORG_CHILD_LIMIT or ORG_TOTAL_LIMIT when the parent cannot take another organisation. An address that already has an account is mailed a sign-in note and counted as sent.',
+          'Mints and mails a 14-day invite per address to register an organisation under `parent_id`: the root for the network admin, else an active organisation the caller owns. The invitee registers, then verifies the invited email with a one-time code; there is no approval step. 409 ORG_DEPTH_LIMIT, ORG_CHILD_LIMIT or ORG_TOTAL_LIMIT when the parent cannot take another organisation. An address that already has an account is mailed a sign-in note and counted as sent. An invite whose email was refused, or skipped after an earlier email in the request got no answer, is still created and counted under `not_emailed` instead of `sent` or `resent`; send it again.',
         body: OrgInviteRequestSchema,
         response: {
           200: OrgInviteResponseSchema,
@@ -809,6 +809,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
         parent_id: parent.id,
         sent: summary.sent,
         resent: summary.resent,
+        not_emailed: summary.not_emailed,
         invalid: summary.invalid.length,
       });
       return reply.status(200).send(summary);

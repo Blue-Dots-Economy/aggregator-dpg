@@ -158,7 +158,7 @@ describe('BatchEmailTransport', () => {
     const skipped = await batch.send(adminAction(), ctx);
     expect(skipped.success ? null : skipped.error).toMatchObject({
       reason: 'skipped_after_no_verdict',
-      noVerdict: true,
+      noVerdict: false,
     });
     expect(notify.sent).toHaveLength(2);
   });
