@@ -179,13 +179,13 @@ describe('assertEmailTransportConfig', () => {
 
   it('boots without the notification-service settings and warns once, naming no value', () => {
     vi.stubEnv('KEYCLOAK_URL', undefined);
-    vi.stubEnv('KEYCLOAK_REALM', undefined);
     vi.stubEnv('SUPPORT_CC_EMAIL', 'not-an-address');
     const captured = capturingLog();
     expect(() =>
       assertEmailTransportConfig(captured.log, {
         ...nsConfig,
         NOTIFICATION_SERVICE_ENDPOINT: undefined,
+        NOTIFY_CLIENT_SECRET: '',
       }),
     ).not.toThrow();
     const entries = captured.entries();
@@ -195,17 +195,49 @@ describe('assertEmailTransportConfig', () => {
       operation: 'config.checkEmailTransport',
       status: 'skipped',
       msg: 'email disabled: the notification-service settings are not set',
-      problems: [
-        'NOTIFICATION_SERVICE_ENDPOINT is not set',
-        'KEYCLOAK_URL is not set',
-        'KEYCLOAK_REALM is not set',
-      ],
+      missing: ['NOTIFICATION_SERVICE_ENDPOINT', 'NOTIFY_CLIENT_SECRET', 'KEYCLOAK_URL'],
     });
     const logged = JSON.stringify(entries);
-    expect(logged).not.toContain('not-a-real-secret');
     expect(logged).not.toContain('not-an-address');
     expect(logged).not.toContain('support@org.com');
   });
+
+  it.each([
+    [
+      'the endpoint without the secret',
+      { NOTIFY_CLIENT_SECRET: undefined },
+      {},
+      /NOTIFY_CLIENT_SECRET not set/,
+    ],
+    [
+      'the secret without the endpoint',
+      { NOTIFICATION_SERVICE_ENDPOINT: undefined },
+      {},
+      /NOTIFICATION_SERVICE_ENDPOINT not set/,
+    ],
+    [
+      'an empty endpoint',
+      { NOTIFICATION_SERVICE_ENDPOINT: '' },
+      {},
+      /NOTIFICATION_SERVICE_ENDPOINT not set/,
+    ],
+    [
+      'no Keycloak realm',
+      {},
+      { KEYCLOAK_URL: '', KEYCLOAK_REALM: undefined },
+      /KEYCLOAK_URL, KEYCLOAK_REALM not set/,
+    ],
+  ])(
+    'refuses to boot with %s, naming the missing settings and no value',
+    (_case, over, env, msg) => {
+      for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+      const captured = capturingLog();
+      const check = () => assertEmailTransportConfig(captured.log, { ...nsConfig, ...over });
+      expect(check).toThrow(msg);
+      expect(check).not.toThrow(/not-a-real-secret|notification-service\.local/);
+      expect(captured.entries()).toEqual([]);
+    },
+  );
 
   it('refuses an invalid support address without naming it', () => {
     vi.stubEnv('SUPPORT_CC_EMAIL', 'not-an-address');

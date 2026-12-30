@@ -5,7 +5,6 @@
  */
 
 import { z } from 'zod';
-import { err, ok, type Result } from '@aggregator-dpg/shared-primitives/result';
 import { KeycloakClientCredentialsTokenProvider } from '@aggregator-dpg/signalstack-writer/keycloak-token-provider';
 import { DEFAULT_NOTIFY_TIMEOUT_MS, NotificationClient } from './client.js';
 import { DEFAULT_SEND_BUDGET_MS } from './send-notification.js';
@@ -17,8 +16,9 @@ export const notifyConfigFields = {
    */
   EMAIL_TRANSPORT: z.enum(['mailer', 'ns']).default('mailer'),
   /**
-   * notification-service base URL. Unset, the process sends no email; an empty
-   * value counts as unset.
+   * notification-service base URL. With `NOTIFY_CLIENT_SECRET` also unset, the
+   * process sends no email; see {@link notifySettingsState}. An empty value
+   * counts as unset.
    */
   NOTIFICATION_SERVICE_ENDPOINT: z.preprocess(
     (v) => (v === '' ? undefined : v),
@@ -27,8 +27,9 @@ export const notifyConfigFields = {
   /** Keycloak client whose token is sent to notification-service. */
   NOTIFY_CLIENT_ID: z.string().min(1).default('aggregator-notify'),
   /**
-   * Secret of `NOTIFY_CLIENT_ID`. Unset, the process sends no email; an empty
-   * value counts as unset.
+   * Secret of `NOTIFY_CLIENT_ID`. With `NOTIFICATION_SERVICE_ENDPOINT` also
+   * unset, the process sends no email; see {@link notifySettingsState}. An
+   * empty value counts as unset.
    */
   NOTIFY_CLIENT_SECRET: z
     .string()
@@ -48,32 +49,83 @@ export interface NotifyKeycloakSettings {
   KEYCLOAK_REALM?: string | undefined;
 }
 
+/** The settings a send through notification-service needs, in the order they are reported. */
+const NOTIFY_SETTING_NAMES = [
+  'NOTIFICATION_SERVICE_ENDPOINT',
+  'NOTIFY_CLIENT_SECRET',
+  'KEYCLOAK_URL',
+  'KEYCLOAK_REALM',
+] as const;
+
+/** A setting a send through notification-service needs. */
+export type NotifySettingName = (typeof NOTIFY_SETTING_NAMES)[number];
+
+/** The settings of a process that sends through notification-service. */
+export interface NotifyConnectionSettings {
+  endpoint: string;
+  clientSecret: string;
+  keycloakUrl: string;
+  keycloakRealm: string;
+}
+
 /**
- * Builds the notification-service client from config.
- *
- * @returns The client, or one `<SETTING> is not set` line per missing setting.
+ * Whether a process sends email. `configured`: every setting is set.
+ * `disabled`: neither notification-service setting is set, so the process
+ * sends no email. `incomplete`: some are set and `missing` are not, which is a
+ * configuration mistake. `missing` names settings, never values.
  */
+export type NotifySettingsState =
+  | { state: 'configured'; settings: NotifyConnectionSettings }
+  | { state: 'disabled'; missing: NotifySettingName[] }
+  | { state: 'incomplete'; missing: NotifySettingName[] };
+
+/** A setting counts as set when it is present and not empty. */
+function isSet(value: string | undefined): value is string {
+  return value !== undefined && value !== '';
+}
+
+/**
+ * Decides from config whether the process sends email through
+ * notification-service. The Keycloak settings are needed only once a
+ * notification-service setting is set, because the process reads them for
+ * other purposes too.
+ */
+export function notifySettingsState(c: NotifyConfig & NotifyKeycloakSettings): NotifySettingsState {
+  const values: Record<NotifySettingName, string | undefined> = {
+    NOTIFICATION_SERVICE_ENDPOINT: c.NOTIFICATION_SERVICE_ENDPOINT,
+    NOTIFY_CLIENT_SECRET: c.NOTIFY_CLIENT_SECRET,
+    KEYCLOAK_URL: c.KEYCLOAK_URL,
+    KEYCLOAK_REALM: c.KEYCLOAK_REALM,
+  };
+  const { NOTIFICATION_SERVICE_ENDPOINT: endpoint, NOTIFY_CLIENT_SECRET: clientSecret } = values;
+  const { KEYCLOAK_URL: keycloakUrl, KEYCLOAK_REALM: keycloakRealm } = values;
+  if (isSet(endpoint) && isSet(clientSecret) && isSet(keycloakUrl) && isSet(keycloakRealm)) {
+    return {
+      state: 'configured',
+      settings: { endpoint, clientSecret, keycloakUrl, keycloakRealm },
+    };
+  }
+  const missing = NOTIFY_SETTING_NAMES.filter((name) => !isSet(values[name]));
+  return isSet(endpoint) || isSet(clientSecret)
+    ? { state: 'incomplete', missing }
+    : { state: 'disabled', missing };
+}
+
+/** {@link NotifySettingsState} with the client built when the settings are complete. */
+export type NotifyClientState =
+  | { state: 'configured'; client: NotificationClient }
+  | Exclude<NotifySettingsState, { state: 'configured' }>;
+
+/** Builds the notification-service client from config when its settings are complete. */
 export function notificationClientFromConfig(
   c: NotifyConfig & NotifyKeycloakSettings,
-): Result<NotificationClient, string[]> {
-  const {
-    NOTIFICATION_SERVICE_ENDPOINT: endpoint,
-    NOTIFY_CLIENT_SECRET: clientSecret,
-    KEYCLOAK_URL: keycloakUrl,
-    KEYCLOAK_REALM: keycloakRealm,
-  } = c;
-  if (!endpoint || !clientSecret || !keycloakUrl || !keycloakRealm) {
-    return err(
-      [
-        endpoint ? null : 'NOTIFICATION_SERVICE_ENDPOINT',
-        clientSecret ? null : 'NOTIFY_CLIENT_SECRET',
-        keycloakUrl ? null : 'KEYCLOAK_URL',
-        keycloakRealm ? null : 'KEYCLOAK_REALM',
-      ].flatMap((name) => (name ? [`${name} is not set`] : [])),
-    );
-  }
-  return ok(
-    new NotificationClient({
+): NotifyClientState {
+  const decided = notifySettingsState(c);
+  if (decided.state !== 'configured') return decided;
+  const { endpoint, clientSecret, keycloakUrl, keycloakRealm } = decided.settings;
+  return {
+    state: 'configured',
+    client: new NotificationClient({
       baseUrl: endpoint,
       tokens: new KeycloakClientCredentialsTokenProvider({
         baseUrl: keycloakUrl,
@@ -84,5 +136,5 @@ export function notificationClientFromConfig(
       }),
       timeoutMs: c.NOTIFY_TIMEOUT_MS,
     }),
-  );
+  };
 }
