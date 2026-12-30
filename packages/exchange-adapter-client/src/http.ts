@@ -31,6 +31,7 @@ import {
   SchemaViewSchema,
   SelfViewSchema,
   SuspendExchangeResponseSchema,
+  SyncExchangeResponseSchema,
   TestMappingResponseSchema,
   type ApproveRequestBody,
   type CheckMappingRequest,
@@ -55,6 +56,7 @@ import {
   type SelfView,
   type SetMappingsRequest,
   type SuspendExchangeResponse,
+  type SyncExchangeResponse,
   type TestMappingRequest,
   type TestMappingResponse,
 } from './interface.js';
@@ -285,6 +287,18 @@ export class HttpExchangeAdapterClient extends ExchangeAdapterClientBase {
       method: 'POST',
       path: `/exchanges/${encodeURIComponent(id)}/suspend`,
       schema: SuspendExchangeResponseSchema,
+    });
+  }
+
+  override syncExchange(
+    ctx: ExchangeCallContext,
+    id: string,
+  ): Promise<ExchangeResult<SyncExchangeResponse>> {
+    return this.send(ctx, {
+      operation: 'syncExchange',
+      method: 'POST',
+      path: `/exchanges/${encodeURIComponent(id)}/sync`,
+      schema: SyncExchangeResponseSchema,
     });
   }
 

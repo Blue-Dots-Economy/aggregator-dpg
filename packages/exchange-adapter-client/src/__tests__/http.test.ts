@@ -163,6 +163,13 @@ describe('HttpExchangeAdapterClient requests', () => {
       run: (c) => c.suspendExchange(CTX, 'x'),
     },
     {
+      name: 'syncExchange',
+      method: 'POST',
+      url: '/exchanges/x/sync',
+      reply: { status: 'started' },
+      run: (c) => c.syncExchange(CTX, 'x'),
+    },
+    {
       name: 'resumeExchange',
       method: 'POST',
       url: '/exchanges/x/resume',

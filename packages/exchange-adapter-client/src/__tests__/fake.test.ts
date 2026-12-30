@@ -168,6 +168,26 @@ describe('ExchangeAdapterClientFake', () => {
     }
   });
 
+  it('starts a sync of an active peer we copy from, recording it', async () => {
+    const fake = new ExchangeAdapterClientFake();
+    fake.seedExchanges([buildExchange({ id: 'x', source: ['p1'] })]);
+    const s = await fake.syncExchange(CTX, 'x');
+    expect(s.success && s.value.status).toBe('started');
+    const events = await fake.listEvents(CTX, {});
+    expect(events.success && events.value.map((e) => e.action)).toEqual(['sync']);
+  });
+
+  it('refuses a sync of an unknown, suspended or giver-only peer', async () => {
+    const fake = new ExchangeAdapterClientFake();
+    fake.seedExchanges([
+      buildExchange({ id: 'off', status: 'suspended', source: ['p1'] }),
+      buildExchange({ id: 'giver', source: [] }),
+    ]);
+    expect((await failure(fake.syncExchange(CTX, 'n'))).details).toMatchObject({ status: 404 });
+    expect((await failure(fake.syncExchange(CTX, 'off'))).details).toMatchObject({ status: 409 });
+    expect((await failure(fake.syncExchange(CTX, 'giver'))).details).toMatchObject({ status: 409 });
+  });
+
   it('answers 404 for each peer action on an unknown peer', async () => {
     const fake = new ExchangeAdapterClientFake();
     for (const p of [

@@ -33,6 +33,8 @@ import { _setExchangeAdapterClient } from '../services/exchange-adapter.js';
 
 const AGGREGATOR_ORG = '00000000-0000-4000-8000-0000000000f1';
 const PEER = 'exchange-b.example.org';
+/** A peer we copy records from: the one a sync can start for. */
+const SOURCE_PEER = 'exchange-c.example.org';
 const PEER_PACK = 'https://exchange-b.example.org/schemas/n/d/profile_1.0/attributes.yaml';
 const OWN_PACK = 'https://exchange-a.example.org/schemas/n/d/profile_2.0/attributes.yaml';
 
@@ -228,6 +230,13 @@ const ROUTES: RouteCase[] = [
     status: 404,
     operation: 'getRequestMapping',
   },
+  {
+    name: 'sync',
+    method: 'POST',
+    url: `/v1/exchange/exchanges/${SOURCE_PEER}/sync`,
+    status: 202,
+    operation: 'syncExchange',
+  },
 ];
 
 describe('exchange routes /v1/exchange', () => {
@@ -236,7 +245,10 @@ describe('exchange routes /v1/exchange', () => {
   let resolver: ActorResolverFake;
 
   function seedFake(): void {
-    fake.seedExchanges([buildExchange({ id: PEER })]);
+    fake.seedExchanges([
+      buildExchange({ id: PEER }),
+      buildExchange({ id: SOURCE_PEER, source: [PEER_PACK] }),
+    ]);
     fake.seedPreviews([buildExchangePreview({ id: PEER })]);
     fake.seedRequests([
       buildHandshakeRequest({ requestId: 'req-seed-1', peer: PEER }),
@@ -391,7 +403,7 @@ describe('exchange routes /v1/exchange', () => {
 
     it('returns the Adapter bodies', async () => {
       const list = await call(ROUTES[0]!, 'na');
-      expect((list.json() as { id: string }[]).map((e) => e.id)).toEqual([PEER]);
+      expect((list.json() as { id: string }[]).map((e) => e.id)).toEqual([PEER, SOURCE_PEER]);
       const connect = await call(ROUTES[3]!, 'na');
       expect(connect.json()).toMatchObject({
         direction: 'outgoing',
@@ -704,6 +716,21 @@ describe('exchange routes /v1/exchange', () => {
         detail: 'some packs are taken',
         fields: { packs: [PEER_PACK] },
       });
+    });
+
+    it('answers 409 EXCHANGE_SYNC_RUNNING when a sync is already running', async () => {
+      fake.failNext(
+        new UpstreamError('a sync is already running; try again when it ends', {
+          code: CODES.REJECTED,
+          details: { status: 409, adapterCode: 'SYNC_RUNNING' },
+        }),
+      );
+      const res = await call(
+        { method: 'POST', url: `/v1/exchange/exchanges/${SOURCE_PEER}/sync` },
+        'na',
+      );
+      expect(res.statusCode).toBe(409);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('EXCHANGE_SYNC_RUNNING');
     });
 
     it('answers 409 EXCHANGE_NOT_PENDING for a change to a request that is not ours and pending', async () => {

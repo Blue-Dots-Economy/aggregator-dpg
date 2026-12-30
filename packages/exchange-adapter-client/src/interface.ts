@@ -23,7 +23,7 @@ export const EXCHANGE_ADAPTER_ERROR_CODES = {
   AUTH_FAILED: 'EXCHANGE_ADAPTER_AUTH_FAILED',
   /**
    * The Adapter refused the call (4xx other than 401 and 403). `details.status` is the HTTP status,
-   * `details.adapterCode` its error code (e.g. `PACKS_ALREADY_GRANTED`, `REQUEST_PENDING`, `NOT_PENDING`)
+   * `details.adapterCode` its error code (e.g. `PACKS_ALREADY_GRANTED`, `REQUEST_PENDING`, `NOT_PENDING`, `SYNC_RUNNING`)
    * and `details.packs` the packs a 409 names.
    */
   REJECTED: 'EXCHANGE_ADAPTER_REJECTED',
@@ -138,6 +138,10 @@ export const SuspendExchangeResponseSchema = z.object({
   deleted: z.number().int(),
 });
 export type SuspendExchangeResponse = z.infer<typeof SuspendExchangeResponseSchema>;
+
+/** Result of starting a sync of a peer: `status` is `started`. */
+export const SyncExchangeResponseSchema = z.object({ status: z.string() });
+export type SyncExchangeResponse = z.infer<typeof SyncExchangeResponseSchema>;
 
 /** Result of resuming an exchange. */
 export const ResumeExchangeResponseSchema = z.object({ status: z.string() });
@@ -441,6 +445,19 @@ export abstract class ExchangeAdapterClientBase {
     ctx: ExchangeCallContext,
     id: string,
   ): Promise<ExchangeResult<SuspendExchangeResponse>>;
+
+  /**
+   * Starts a sync of the records we copy from an active peer now, without
+   * waiting for its interval. Returns once the sync has started; a sync already
+   * running is a 409 `SYNC_RUNNING`.
+   *
+   * @param ctx - The acting person and trace id.
+   * @param id - The peer's exchange id.
+   */
+  abstract syncExchange(
+    ctx: ExchangeCallContext,
+    id: string,
+  ): Promise<ExchangeResult<SyncExchangeResponse>>;
 
   /**
    * Restores a suspended peer.

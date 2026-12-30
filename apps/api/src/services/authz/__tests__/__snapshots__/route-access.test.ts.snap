@@ -68,6 +68,7 @@ exports[`declared route table > declares every route of the app 1`] = `
   "POST /v1/exchange/exchanges": "exchange.operate",
   "POST /v1/exchange/exchanges/:id/resume": "exchange.operate",
   "POST /v1/exchange/exchanges/:id/suspend": "exchange.operate",
+  "POST /v1/exchange/exchanges/:id/sync": "exchange.operate",
   "POST /v1/exchange/exchanges/preview": "exchange.operate",
   "POST /v1/exchange/mappings/check": "exchange.operate",
   "POST /v1/exchange/mappings/test": "exchange.operate",

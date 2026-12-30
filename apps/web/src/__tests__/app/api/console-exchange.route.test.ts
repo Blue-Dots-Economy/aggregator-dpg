@@ -10,6 +10,7 @@ import { POST as connect } from '@/app/api/console/exchange/exchanges/route';
 import { DELETE as remove } from '@/app/api/console/exchange/exchanges/[id]/route';
 import { POST as suspend } from '@/app/api/console/exchange/exchanges/[id]/suspend/route';
 import { POST as resume } from '@/app/api/console/exchange/exchanges/[id]/resume/route';
+import { POST as sync } from '@/app/api/console/exchange/exchanges/[id]/sync/route';
 import { PUT as mappings } from '@/app/api/console/exchange/exchanges/[id]/mappings/route';
 import { POST as publishSelf } from '@/app/api/console/exchange/self/publish/route';
 import { POST as checkMapping } from '@/app/api/console/exchange/mappings/check/route';
@@ -63,6 +64,11 @@ describe('console exchange BFF routes', () => {
     });
     await suspend(req('POST'), p('b.example.org'));
     expect(callApi).toHaveBeenLastCalledWith('/v1/exchange/exchanges/b.example.org/suspend', {
+      method: 'POST',
+      body: {},
+    });
+    await sync(req('POST'), p('b.example.org'));
+    expect(callApi).toHaveBeenLastCalledWith('/v1/exchange/exchanges/b.example.org/sync', {
       method: 'POST',
       body: {},
     });
@@ -151,6 +157,7 @@ describe('console exchange BFF routes', () => {
   it('answers 404 for a malformed id without calling the API', async () => {
     const bad = (id: string) => ({ params: Promise.resolve({ id }) });
     expect((await suspend(req('POST'), bad('../x'))).status).toBe(404);
+    expect((await sync(req('POST'), bad('../x'))).status).toBe(404);
     expect((await remove(req('DELETE'), bad('a/b'))).status).toBe(404);
     expect((await mappings(req('PUT'), bad(''))).status).toBe(404);
     expect(

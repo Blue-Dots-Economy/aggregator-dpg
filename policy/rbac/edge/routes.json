@@ -482,6 +482,13 @@
     },
     {
       "method": "POST",
+      "path": "/v1/exchange/exchanges/:id/sync",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "POST",
       "path": "/v1/exchange/exchanges/preview",
       "access": {
         "capability": "exchange.operate"

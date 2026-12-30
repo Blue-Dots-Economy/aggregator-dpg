@@ -41,6 +41,7 @@ import {
   type SelfView,
   type SetMappingsRequest,
   type SuspendExchangeResponse,
+  type SyncExchangeResponse,
   type TestMappingRequest,
   type TestMappingResponse,
 } from './interface.js';
@@ -432,6 +433,22 @@ export class InMemoryExchangeAdapterClient extends ExchangeAdapterClientBase {
     this.exchanges.set(id, { ...p, status: 'suspended' });
     this.record(ctx, 'suspend', id, { statusBefore: p.status, statusAfter: 'suspended' });
     return ok({ status: 'suspended', deleted: 0 });
+  }
+
+  override async syncExchange(
+    ctx: ExchangeCallContext,
+    id: string,
+  ): Promise<ExchangeResult<SyncExchangeResponse>> {
+    const f = this.enter('syncExchange', ctx);
+    if (f) return err(f);
+    const p = this.peer(id);
+    if (p instanceof UpstreamError) return err(p);
+    if (p.status !== 'active')
+      return err(rejected(409, 'CONFLICT', `${id} is ${p.status}, not active`));
+    if (p.source.length === 0)
+      return err(rejected(409, 'CONFLICT', `we copy no records from ${id}`));
+    this.record(ctx, 'sync', id, {});
+    return ok({ status: 'started' });
   }
 
   override async resumeExchange(

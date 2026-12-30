@@ -1,8 +1,9 @@
 'use client';
 
 /**
- * Suspend, resume and remove for one exchange, each answered with what the
- * Adapter did. Suspend and remove ask for confirmation first.
+ * Sync now, suspend, resume and remove for one exchange, each answered with
+ * what the Adapter did. Suspend and remove ask for confirmation first. Sync now
+ * is offered for an active exchange we copy records from.
  */
 
 import { useState } from 'react';
@@ -14,9 +15,13 @@ import { sendConsole } from '@/lib/console-client';
 import { EXCHANGE_BFF, EXCHANGE_HREF, exchangeErrorText } from '@/lib/exchange-client';
 import { ExchangeActionResultSchema } from '@/lib/exchange-schemas';
 
-type Action = 'suspend' | 'resume' | 'remove';
+type Action = 'sync' | 'suspend' | 'resume' | 'remove';
 
-export function ExchangeActions({ id, status }: Readonly<{ id: string; status: string }>) {
+export function ExchangeActions({
+  id,
+  status,
+  canSync = false,
+}: Readonly<{ id: string; status: string; canSync?: boolean }>) {
   const t = useTranslations('console.exchange.detail');
   const tc = useTranslations('console');
   const router = useRouter();
@@ -45,7 +50,11 @@ export function ExchangeActions({ id, status }: Readonly<{ id: string; status: s
       return;
     }
     setNotice(
-      action === 'suspend' ? t('deleted_count', { count: r.data.deleted ?? 0 }) : t('resumed'),
+      action === 'suspend'
+        ? t('deleted_count', { count: r.data.deleted ?? 0 })
+        : action === 'sync'
+          ? t('sync_started')
+          : t('resumed'),
     );
     router.refresh();
   }
@@ -53,6 +62,11 @@ export function ExchangeActions({ id, status }: Readonly<{ id: string; status: s
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
+        {status === 'active' && canSync ? (
+          <Button kind="soft" disabled={busy} onClick={() => void run('sync')}>
+            {t('sync')}
+          </Button>
+        ) : null}
         {status === 'active' ? (
           <Button kind="ghost" disabled={busy} onClick={() => setConfirm('suspend')}>
             {t('suspend')}

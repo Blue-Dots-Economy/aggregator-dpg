@@ -1447,7 +1447,9 @@
         "history_empty": "Nothing has happened yet.",
         "by_peer": "{id} (message)",
         "revision_short": "Revision {revision}",
-        "flow": "Data flow"
+        "flow": "Data flow",
+        "sync": "Sync now",
+        "sync_started": "Sync started. New and changed records are copied within a few minutes."
       },
       "mapping": {
         "schema_label": "Our schema for {pack}",
@@ -1608,7 +1610,8 @@
         "resend": "Sent again",
         "publish": "Published",
         "withdraw": "Request withdrawn",
-        "withdrawn_received": "Withdrawn by {peer}"
+        "withdrawn_received": "Withdrawn by {peer}",
+        "sync": "Sync started"
       }
     }
   },

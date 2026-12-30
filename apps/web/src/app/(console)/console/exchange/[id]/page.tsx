@@ -61,7 +61,13 @@ export default async function ExchangeDetailPage({
             ) : null}
           </span>
         }
-        right={<ExchangeActions id={exchange.id} status={exchange.status} />}
+        right={
+          <ExchangeActions
+            id={exchange.id}
+            status={exchange.status}
+            canSync={exchange.source.length > 0}
+          />
+        }
       />
       <div className="flex flex-col gap-4">
         <ExchangeStats

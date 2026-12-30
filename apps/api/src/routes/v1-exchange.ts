@@ -58,6 +58,7 @@ import {
   SelfViewSchema,
   SetMappingsRequestSchema,
   SuspendExchangeResponseSchema,
+  SyncExchangeResponseSchema,
   TestMappingRequestSchema,
   TestMappingResponseSchema,
   type ExchangeAdapterClientBase,
@@ -96,6 +97,7 @@ const CONFLICTS: Record<string, ErrorCode> = {
   PACKS_ALREADY_GRANTED: 'EXCHANGE_PACKS_ALREADY_GRANTED',
   REQUEST_PENDING: 'EXCHANGE_REQUEST_PENDING',
   NOT_PENDING: 'EXCHANGE_NOT_PENDING',
+  SYNC_RUNNING: 'EXCHANGE_SYNC_RUNNING',
 };
 
 /** Statuses a route documents for its errors. */
@@ -109,7 +111,8 @@ const ERROR_STATUSES = [400, 401, 403, 404, 409, 410, 502] as const;
  *   `EXCHANGE_MAPPING_INVALID` with its errors in `fields.errors`; a test with no record to
  *   run on is 409 `EXCHANGE_NO_SAMPLE`; a connect for packs already granted or pending is 409
  *   `EXCHANGE_PACKS_ALREADY_GRANTED` or `EXCHANGE_REQUEST_PENDING` with the packs in `fields.packs`;
- *   a change to a request that is not our pending one is 409 `EXCHANGE_NOT_PENDING`); 502 when the other
+ *   a change to a request that is not our pending one is 409 `EXCHANGE_NOT_PENDING`; a sync while one
+ *   runs is 409 `EXCHANGE_SYNC_RUNNING`); 502 when the other
  *   exchange failed, this server's token was refused, or the Adapter is unavailable.
  */
 function toHttpError(e: {
@@ -311,6 +314,24 @@ export function registerV1ExchangeRoutes(base: FastifyInstance): void {
       reply
         .status(200)
         .send(await run(req, 'suspendExchange', (c, ctx) => c.suspendExchange(ctx, req.params.id))),
+  );
+
+  app.post(
+    '/v1/exchange/exchanges/:id/sync',
+    {
+      config: access,
+      schema: {
+        tags: ['exchange'],
+        summary:
+          'Start a sync of the records we copy from an active peer now (409 EXCHANGE_SYNC_RUNNING while a sync runs)',
+        params: ExchangeIdParamsSchema,
+        response: { 202: SyncExchangeResponseSchema, ...errors },
+      },
+    },
+    async (req, reply) =>
+      reply
+        .status(202)
+        .send(await run(req, 'syncExchange', (c, ctx) => c.syncExchange(ctx, req.params.id))),
   );
 
   app.post(

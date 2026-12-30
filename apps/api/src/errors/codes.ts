@@ -827,6 +827,13 @@ export const ERR = {
     detail: 'Only our own pending request can be changed or withdrawn.',
     hint: 'The Adapter answered 409 NOT_PENDING.',
   },
+  EXCHANGE_SYNC_RUNNING: {
+    code: 'EXCHANGE_SYNC_RUNNING',
+    status: 409,
+    title: 'Sync already running',
+    detail: 'A sync is already running. Try again when it ends.',
+    hint: 'The Adapter answered 409 SYNC_RUNNING: one sync runs at a time, across all exchanges.',
+  },
 } as const satisfies Record<string, ErrorCatalogueEntry>;
 
 export type ErrorCode = keyof typeof ERR;

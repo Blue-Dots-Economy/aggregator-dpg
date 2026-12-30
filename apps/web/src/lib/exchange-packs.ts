@@ -228,6 +228,7 @@ const EVENT_KINDS: Readonly<Record<string, EventKind>> = {
   withdrawn_received: { key: 'withdrawn_received', icon: 'x', tone: 'amber' },
   resend: { key: 'resend', icon: 'send', tone: 'blue' },
   publish: { key: 'publish', icon: 'trending', tone: 'green' },
+  sync: { key: 'sync', icon: 'refresh', tone: 'blue' },
 };
 
 /**
