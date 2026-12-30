@@ -15,7 +15,6 @@ import { getUserStore, type Coordinator } from '../user-store/index.js';
 import { getOrganisationStore, type Organisation } from '../organisation-store/index.js';
 import { approveCoordinator } from '../decisions/coordinator.js';
 import { approveOrg, grantOwnerAccess, type OwnerAccessResult } from '../decisions/org.js';
-import { renderCoordinatorJoined, renderOrgJoined } from '../email-templates/index.js';
 import { config } from '../../config.js';
 import { approveOwnerTeamAccount } from '../registration/owner-self-add.js';
 import { emailTo, getEmailTransport, type PortalEmail } from '../notify/transport.js';
@@ -139,14 +138,12 @@ async function activateCoordinator(
   await mailInviter(
     emailTo(
       org.ownerEmail,
-      {
+      coordinatorJoinedContent({
         joinerName: row.contact.name ?? row.contact.email,
         joinerEmail: row.contact.email,
         orgName: org.displayName,
         consoleUrl: consoleUrl(),
-      },
-      renderCoordinatorJoined,
-      coordinatorJoinedContent,
+      }),
     ),
     log,
     requestId,
@@ -234,14 +231,12 @@ async function activateOrg(
   await mailInviter(
     emailTo(
       parent.ownerEmail,
-      {
+      orgJoinedContent({
         orgName: org.displayName,
         ownerEmail: org.ownerEmail,
         parentName: parent.displayName,
         consoleUrl: consoleUrl(),
-      },
-      renderOrgJoined,
-      orgJoinedContent,
+      }),
     ),
     log,
     requestId,

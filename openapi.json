@@ -42117,7 +42117,7 @@
         "tags": [
           "support"
         ],
-        "description": "Reports whether SUPPORT_EMAIL is configured on this instance, plus the attachment limits and accepted content types. The web app hides the \"Contact support\" entry point when disabled, and validates files against these limits before uploading them.",
+        "description": "Reports whether the contact-support form is enabled on this instance: SUPPORT_EMAIL is configured and the instance sends email through notification-service. Also reports the attachment limits and accepted content types. The web app hides the \"Contact support\" entry point when disabled, and validates files against these limits before uploading them.",
         "security": [
           {
             "bearerAuth": []
@@ -42384,7 +42384,7 @@
         "tags": [
           "support"
         ],
-        "description": "Emails the submitted complaint/support request to SUPPORT_EMAIL (and SUPPORT_CC_EMAIL when set), with Reply-To set to the submitter email so support can reply directly. Each submission carries a SUP-YYYYMMDD-XXXXXX reference.",
+        "description": "Emails the submitted complaint/support request to SUPPORT_EMAIL (and SUPPORT_CC_EMAIL when set), with Reply-To set to the submitter email so support can reply directly. Each submission carries a SUP-YYYYMMDD-XXXXXX reference. Answers 503 SUPPORT_NOT_CONFIGURED when SUPPORT_EMAIL is unset or the instance sends no email.",
         "requestBody": {
           "required": true,
           "content": {

@@ -433,6 +433,9 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      # This stack runs no notification-service, so the API sends no email.
+      # Without this it refuses to boot; the Helm chart never sets it.
+      EMAIL_DISABLED: "true"
       PORT: "4000"
       HOST: "0.0.0.0"
       LOG_LEVEL: ${LOG_LEVEL:-info}

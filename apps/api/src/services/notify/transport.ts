@@ -1,26 +1,29 @@
 /**
- * How the API sends its emails (`@aggregator-dpg/api`): the one place that picks
- * the aggregator mailer or notification-service, from `EMAIL_TRANSPORT`.
- *
- * A call site describes each email twice, as today's rendered message and as a
- * notification-service event, and the chosen transport builds and sends only
- * its own form. {@link assertEmailTransportConfig} checks the `ns` settings at boot.
+ * How the API sends its emails (`@aggregator-dpg/api`): each email is an event
+ * to notification-service. With `EMAIL_DISABLED` and no notification-service
+ * settings every send is refused as a configuration problem.
+ * {@link assertEmailTransportConfig} checks the settings at boot: it refuses a
+ * missing setup unless email is explicitly disabled, and always refuses a
+ * partial one.
  */
 
 import { randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
-import { getMailer, type MailerAdapter, type SendInput } from '@aggregator-dpg/mailer';
 import {
+  DisabledNotificationClient,
   NotifyAddressSchema,
   notifyLogFields,
   sendNotification,
-  type NotificationClient,
   type NotificationClientBase,
   type SendNotificationEvent,
 } from '@aggregator-dpg/notification-client';
 import {
+  assertNotifyBootSettings,
   notificationClientFromConfig,
+  type NotifyBootLog,
+  type NotifyClientState,
   type NotifyConfig,
+  type NotifyKeycloakSettings,
 } from '@aggregator-dpg/notification-client/config';
 import { ConfigError, UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import { err, ok, type Result } from '@aggregator-dpg/shared-primitives/result';
@@ -31,25 +34,16 @@ import {
   supportEmail,
   type Config,
 } from '../../config.js';
-import type { RenderedEmail } from '../email-templates/render-case.js';
 import { splitSupportRecipients, type NotifyContent } from './values.js';
 
 /** A notification-service event before the transport adds the priority, correlation id and default key. */
-export type PortalEvent = Omit<
+export type PortalEmail = Omit<
   SendNotificationEvent,
   'idempotency_key' | 'priority' | 'correlation_id'
 > & {
   /** Set when retries of the same request must reuse one key; otherwise one is generated. */
   idempotency_key?: string;
 };
-
-/** One email in both forms. Each form is built only when its transport is in use. */
-export interface PortalEmail {
-  /** Today's rendered message, for the mailer. */
-  mail: () => SendInput;
-  /** The event, for notification-service. */
-  event: () => PortalEvent;
-}
 
 /** The request a send belongs to. */
 export interface SendContext {
@@ -60,7 +54,7 @@ export interface SendContext {
 
 /** An email that was not sent, or whose fate is not known. */
 export class EmailSendError extends UpstreamError {
-  /** The mailer's or notification-service's code. Safe to log. */
+  /** notification-service's code. Safe to log. */
   readonly reason: string;
   /** No verdict was reached, so notification-service may still have accepted the email. */
   readonly noVerdict: boolean;
@@ -80,24 +74,9 @@ export abstract class EmailTransportBase {
    * @returns Nothing on success, or why the email was not sent.
    */
   abstract send(email: PortalEmail, ctx: SendContext): Promise<Result<void, EmailSendError>>;
-}
 
-/** Renders the email and sends it through the aggregator mailer. */
-export class MailerEmailTransport extends EmailTransportBase {
-  private readonly mailer: () => MailerAdapter;
-
-  /** @param mailer - Resolved on each send, so `_setMailer` in tests applies. */
-  constructor(mailer: () => MailerAdapter = getMailer) {
-    super();
-    this.mailer = mailer;
-  }
-
-  override async send(email: PortalEmail): Promise<Result<void, EmailSendError>> {
-    const sent = await this.mailer().send(email.mail());
-    return sent.ok
-      ? ok(undefined)
-      : err(new EmailSendError(sent.error.message, sent.error.code, false));
-  }
+  /** Whether email is sent at all; false when the notification-service settings are not set. */
+  abstract isEnabled(): boolean;
 }
 
 /** Sends the email as an event to notification-service and logs its answer. */
@@ -112,9 +91,13 @@ export class NotifyEmailTransport extends EmailTransportBase {
     this.budgetMs = budgetMs;
   }
 
+  override isEnabled(): boolean {
+    return !(this.client instanceof DisabledNotificationClient);
+  }
+
   override async send(email: PortalEmail, ctx: SendContext): Promise<Result<void, EmailSendError>> {
     const start = Date.now();
-    const { idempotency_key: key, ...event } = email.event();
+    const { idempotency_key: key, ...event } = email;
     const outcome = await sendNotification(
       {
         ...event,
@@ -160,6 +143,10 @@ export class BatchEmailTransport extends EmailTransportBase {
     this.inner = inner;
   }
 
+  override isEnabled(): boolean {
+    return this.inner.isEnabled();
+  }
+
   override async send(email: PortalEmail, ctx: SendContext): Promise<Result<void, EmailSendError>> {
     if (this.failedFast) {
       return err(
@@ -176,34 +163,16 @@ export class BatchEmailTransport extends EmailTransportBase {
   }
 }
 
-/**
- * Describes an email to one recipient from the vars both forms are built from.
- *
- * @param render - Today's renderer, for the mailer.
- * @param content - The matching builder in `values.ts`, for notification-service.
- */
-export function emailTo<V>(
-  to: string,
-  vars: V,
-  render: (v: V) => RenderedEmail,
-  content: (v: V) => NotifyContent,
-): PortalEmail {
-  return {
-    mail: () => ({ to, ...render(vars) }),
-    event: () => ({ to: { email: to }, ...content(vars) }),
-  };
+/** Describes an email to one recipient from its event type and variables. */
+export function emailTo(to: string, content: NotifyContent): PortalEmail {
+  return { to: { email: to }, ...content };
 }
 
 let transport: EmailTransportBase | undefined;
 
-/**
- * Returns the transport `EMAIL_TRANSPORT` selects.
- *
- * @throws {ConfigError} With `ns`, when a setting {@link assertEmailTransportConfig} checks is missing.
- */
+/** Returns the API's transport, built from config on first use. */
 export function getEmailTransport(): EmailTransportBase {
-  transport ??=
-    config.EMAIL_TRANSPORT === 'ns' ? buildNotifyTransport() : new MailerEmailTransport();
+  transport ??= buildNotifyTransport();
   return transport;
 }
 
@@ -215,17 +184,22 @@ export function _setEmailTransport(t: EmailTransportBase | null): void {
 /** The most `cc` addresses notification-service takes on one email; fixed in its request schema. */
 const NS_MAX_CC = 10;
 
-/** The settings the `ns` path reads. */
+/** The settings the transport reads. */
 export type EmailTransportConfig = NotifyConfig &
   Pick<Config, 'NOTIFY_ATTACHMENT_MAX_FILES' | 'NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES'>;
 
-/** The notification-service client, or every setting it is missing. */
-function notifyClient(c: EmailTransportConfig): Result<NotificationClient, string[]> {
-  return notificationClientFromConfig({
+/** The settings with the Keycloak realm the API reads from the environment. */
+function withKeycloak(c: EmailTransportConfig): EmailTransportConfig & NotifyKeycloakSettings {
+  return {
     ...c,
     KEYCLOAK_URL: process.env.KEYCLOAK_URL,
     KEYCLOAK_REALM: process.env.KEYCLOAK_REALM,
-  });
+  };
+}
+
+/** The notification-service client, or why there is none. */
+function notifyClient(c: EmailTransportConfig): NotifyClientState {
+  return notificationClientFromConfig(withKeycloak(c));
 }
 
 /** Support settings that notification-service would refuse. Never names an address. */
@@ -255,31 +229,38 @@ function supportProblems(c: EmailTransportConfig): string[] {
   return problems;
 }
 
+/** Where the boot check reports that email is disabled. */
+export type BootLog = NotifyBootLog;
+
 /**
- * Checks at boot that `EMAIL_TRANSPORT=ns` can send: the connection settings
- * are set, and the support addresses and attachment limits are ones
- * notification-service accepts. Does nothing with `mailer`.
+ * Checks the email settings at boot. Without the notification-service
+ * settings it refuses to boot, unless `EMAIL_DISABLED` is set: then it logs
+ * that email is disabled and checks nothing else. `EMAIL_DISABLED` with a
+ * notification-service setting set, or only some of the settings, also
+ * refuses to boot. With all of them, it checks that the support addresses and
+ * attachment limits are ones notification-service accepts.
  *
- * @throws {ConfigError} Naming every problem found.
+ * @param log - Receives the warning that email is disabled. It names settings, never values.
+ * @throws {ConfigError} Naming the missing or conflicting settings, or the support settings NS would refuse.
  */
-export function assertEmailTransportConfig(c: EmailTransportConfig = config): void {
-  if (c.EMAIL_TRANSPORT !== 'ns') return;
-  const client = notifyClient(c);
-  const problems = [...(client.success ? [] : client.error), ...supportProblems(c)];
+export function assertEmailTransportConfig(log: BootLog, c: EmailTransportConfig = config): void {
+  if (assertNotifyBootSettings(withKeycloak(c), log) === 'disabled') return;
+  const problems = supportProblems(c);
   if (problems.length > 0) {
-    throw new ConfigError(`EMAIL_TRANSPORT=ns: ${problems.join('; ')}`, {
-      code: 'EMAIL_TRANSPORT_CONFIG_INVALID',
+    throw new ConfigError(`notification-service email: ${problems.join('; ')}`, {
+      code: 'NOTIFY_CONFIG_INVALID',
     });
   }
 }
 
-/** Builds the notification-service transport from config. */
+/**
+ * Builds the notification-service transport from config. Without the settings
+ * its client refuses every send.
+ */
 function buildNotifyTransport(c: EmailTransportConfig = config): NotifyEmailTransport {
   const client = notifyClient(c);
-  if (!client.success) {
-    throw new ConfigError(`EMAIL_TRANSPORT=ns: ${client.error.join('; ')}`, {
-      code: 'EMAIL_TRANSPORT_CONFIG_INVALID',
-    });
-  }
-  return new NotifyEmailTransport(client.value, c.NOTIFY_SEND_BUDGET_MS);
+  return new NotifyEmailTransport(
+    client.state === 'configured' ? client.client : new DisabledNotificationClient(),
+    c.NOTIFY_SEND_BUDGET_MS,
+  );
 }

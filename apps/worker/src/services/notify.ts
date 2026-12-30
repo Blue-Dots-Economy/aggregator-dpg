@@ -38,7 +38,8 @@ export function assertEmailTransportConfig(
 ): void {
   if (c.EMAIL_TRANSPORT !== 'ns' || !roles.has('campaign')) return;
   const client = notificationClientFromConfig(c);
-  const problems = client.success ? [] : [...client.error];
+  const problems =
+    client.state === 'configured' ? [] : client.missing.map((n) => `${n} is not set`);
   if (
     c.CAMPAIGN_EXPORT_RECIPIENT === 'network_admin' &&
     !NotifyAddressSchema.safeParse(c.EXPORT_NETWORK_ADMIN_EMAIL).success
@@ -62,11 +63,12 @@ let channel: NotifyChannel | undefined;
 export function getNotifyChannel(): NotifyChannel {
   if (channel) return channel;
   const client = notificationClientFromConfig(config);
-  if (!client.success) {
-    throw new ConfigError(`EMAIL_TRANSPORT=ns: ${client.error.join('; ')}`, {
-      code: 'EMAIL_TRANSPORT_CONFIG_INVALID',
-    });
+  if (client.state !== 'configured') {
+    throw new ConfigError(
+      `EMAIL_TRANSPORT=ns: ${client.missing.map((n) => `${n} is not set`).join('; ')}`,
+      { code: 'EMAIL_TRANSPORT_CONFIG_INVALID' },
+    );
   }
-  channel = { client: client.value, budgetMs: config.NOTIFY_SEND_BUDGET_MS };
+  channel = { client: client.client, budgetMs: config.NOTIFY_SEND_BUDGET_MS };
   return channel;
 }

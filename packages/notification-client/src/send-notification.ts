@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import type { Result } from '@aggregator-dpg/shared-primitives/result';
 import {
+  NotifyNotConfiguredError,
   NotifyTokenRefusedError,
   type NotificationClientBase,
   type NotifyErrorKind,
@@ -126,6 +127,9 @@ async function attempt(
   if (sent.success) return classify(sent.value);
   if (sent.error instanceof NotifyTokenRefusedError) {
     return { outcome: { result: 'refused', code: 'token_refused', kind: 'configuration' } };
+  }
+  if (sent.error instanceof NotifyNotConfiguredError) {
+    return { outcome: { result: 'refused', code: 'not_configured', kind: 'configuration' } };
   }
   return { outcome: { result: 'unknown', code: 'transport_error' }, retry: 'after_backoff' };
 }

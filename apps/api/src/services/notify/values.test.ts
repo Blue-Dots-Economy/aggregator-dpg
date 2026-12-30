@@ -17,8 +17,8 @@ import {
   splitSupportRecipients,
   supportRequestContent,
   type NotifyContent,
+  type SupportRequestVars,
 } from './values.js';
-import type { SupportRequestVars } from '../email-templates/index.js';
 
 describe('formatExpiryDate', () => {
   it('writes the day, short month and year', () => {
@@ -56,7 +56,6 @@ describe('supportRequestContent', () => {
     details: 'It broke',
     reference: 'SUP-20261216-ABC123',
     link: 'http://portal',
-    teamName: 'Blue Dots',
     submittedAt: new Date('2026-12-16T12:54:00Z'),
   };
 
@@ -113,7 +112,7 @@ describe('the notification-service contract', () => {
     expiresOn: '15 Oct 2026',
   };
   const consoleUrl = 'http://portal/console';
-  const support: SupportRequestVars & { link: string } = {
+  const support: SupportRequestVars = {
     type: 'support_request',
     name: 'Asha',
     email: 'asha@x.org',
@@ -121,7 +120,6 @@ describe('the notification-service contract', () => {
     details: 'Help',
     reference: 'SUP-20261216-ABC123',
     link: 'http://portal',
-    teamName: 'Blue Dots',
     submittedAt: new Date('2026-12-16T12:54:00Z'),
   };
   const sent: NotifyContent[] = [

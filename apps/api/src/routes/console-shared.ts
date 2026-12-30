@@ -21,7 +21,6 @@ import type { OrgCursor } from '../services/organisation-store/interface.js';
 import { decodeCreatedCursor, encodeCreatedCursor } from './keyset-cursor.js';
 import { isNetworkAdmin, type Actor } from '../services/auth/actor/index.js';
 import { checkConsoleWriteRate } from '../services/console-rate.js';
-import { renderOrgAdminAction, renderOrgKnownAs } from '../services/email-templates/index.js';
 import {
   emailTo,
   getEmailTransport,
@@ -223,9 +222,7 @@ export async function notifyOwnerOfAdminAction(
   if (!isNetworkAdmin(actor) || org.ownerUserId === actor.userId) return;
   const email = emailTo(
     org.ownerEmail,
-    { orgName: org.displayName, action, consoleUrl: consoleUrl() },
-    renderOrgAdminAction,
-    adminActionContent,
+    adminActionContent({ orgName: org.displayName, action, consoleUrl: consoleUrl() }),
   );
   await sendOwnerNotice(email, org, 'email.send.orgAdminAction', ctx, transport);
 }
@@ -251,19 +248,19 @@ export async function notifyOwnerOfParentAction(
     org.depth <= 1 || org.parentName === null
       ? emailTo(
           org.ownerEmail,
-          {
+          adminActionContent({
             orgName: org.displayName,
             action: 'changed what the organisation is known as',
             consoleUrl: consoleUrl(),
-          },
-          renderOrgAdminAction,
-          adminActionContent,
+          }),
         )
       : emailTo(
           org.ownerEmail,
-          { orgName: org.displayName, parentName: org.parentName, consoleUrl: consoleUrl() },
-          renderOrgKnownAs,
-          knownAsContent,
+          knownAsContent({
+            orgName: org.displayName,
+            parentName: org.parentName,
+            consoleUrl: consoleUrl(),
+          }),
         );
   await sendOwnerNotice(email, org, 'email.send.orgKnownAs', ctx);
 }

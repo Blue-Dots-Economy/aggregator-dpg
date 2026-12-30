@@ -98,8 +98,8 @@ const ConfigSchema = z.object({
   SUPPORT_CC_EMAIL: z.string().optional(),
   /**
    * Contact-support attachment limits: total decoded bytes and file count per submission.
-   * Served to the web form by `GET /v1/support/config`. SES caps a message at
-   * 10MB after base64, so about 7MB of files is the real ceiling.
+   * Served to the web form by `GET /v1/support/config`. Must fit inside
+   * `NOTIFY_ATTACHMENT_MAX_FILES` and `NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES`, checked at boot.
    */
   SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES: z.coerce
     .number()
@@ -182,8 +182,8 @@ const ConfigSchema = z.object({
   /**
    * notification-service's attachment limits, set to the values of its own
    * `NOTIFY_ATTACHMENT_MAX_FILES` and `NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES`, whose
-   * defaults these match. With `EMAIL_TRANSPORT=ns` the support form's limits
-   * must fit inside them, checked at boot.
+   * defaults these match. The support form's limits must fit inside them,
+   * checked at boot.
    */
   NOTIFY_ATTACHMENT_MAX_FILES: z.coerce.number().int().positive().default(3),
   NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES: z.coerce

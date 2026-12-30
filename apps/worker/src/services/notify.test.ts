@@ -14,6 +14,7 @@ const nsConfig: EmailTransportConfig = {
   NOTIFY_CLIENT_SECRET: 'not-a-real-secret',
   NOTIFY_TIMEOUT_MS: 5_000,
   NOTIFY_SEND_BUDGET_MS: 15_000,
+  EMAIL_DISABLED: false,
   KEYCLOAK_URL: 'http://kc.local',
   KEYCLOAK_REALM: 'bluedots',
   CAMPAIGN_EXPORT_RECIPIENT: 'requester',

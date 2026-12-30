@@ -1,8 +1,8 @@
 /**
  * Contact-support endpoints of the aggregator API (`@aggregator-dpg/api`).
  *
- *   GET  /v1/support/config → whether SUPPORT_EMAIL is set, plus attachment
- *                             limits and accepted content types.
+ *   GET  /v1/support/config → whether SUPPORT_EMAIL is set and email is sent,
+ *                             plus attachment limits and accepted content types.
  *   POST /v1/support        → emails the submission and any image/video/audio
  *                             attachments to SUPPORT_EMAIL.
  *
@@ -12,11 +12,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import {
-  renderSupportRequest,
-  generateSupportReference,
-  getEmailBrand,
-} from '../services/email-templates/index.js';
+import { generateSupportReference } from '../services/support/reference.js';
 import { httpError } from '../errors/http-error.js';
 import { ContactPhoneField } from '../services/phone.js';
 import { errorResponses } from '../errors/openapi.js';
@@ -82,7 +78,7 @@ export function registerSupportRoutes(base: FastifyInstance): void {
         tags: ['support'],
         summary: 'Whether the contact-support form is enabled',
         description:
-          'Reports whether SUPPORT_EMAIL is configured on this instance, plus the attachment limits and accepted content types. The web app hides the "Contact support" entry point when disabled, and validates files against these limits before uploading them.',
+          'Reports whether the contact-support form is enabled on this instance: SUPPORT_EMAIL is configured and the instance sends email through notification-service. Also reports the attachment limits and accepted content types. The web app hides the "Contact support" entry point when disabled, and validates files against these limits before uploading them.',
         security: [{ bearerAuth: [] }],
         response: {
           200: z.object({
@@ -102,7 +98,7 @@ export function registerSupportRoutes(base: FastifyInstance): void {
       // Served to the web form so its checks match this API's.
       const limits = supportAttachmentLimits();
       return reply.send({
-        enabled: Boolean(supportEmail()),
+        enabled: supportEnabled(),
         maxTotalBytes: limits.maxTotalBytes,
         maxFiles: limits.maxFiles,
         allowedTypes: [...SUPPORT_ALLOWED_CONTENT_TYPES],
@@ -119,7 +115,7 @@ export function registerSupportRoutes(base: FastifyInstance): void {
         tags: ['support'],
         summary: 'Send a contact-support message',
         description:
-          'Emails the submitted complaint/support request to SUPPORT_EMAIL (and SUPPORT_CC_EMAIL when set), with Reply-To set to the submitter email so support can reply directly. Each submission carries a SUP-YYYYMMDD-XXXXXX reference.',
+          'Emails the submitted complaint/support request to SUPPORT_EMAIL (and SUPPORT_CC_EMAIL when set), with Reply-To set to the submitter email so support can reply directly. Each submission carries a SUP-YYYYMMDD-XXXXXX reference. Answers 503 SUPPORT_NOT_CONFIGURED when SUPPORT_EMAIL is unset or the instance sends no email.',
         security: [{ bearerAuth: [] }],
         body: SupportRequestSchema,
         response: {
@@ -137,7 +133,7 @@ export function registerSupportRoutes(base: FastifyInstance): void {
       const start = Date.now();
 
       const recipient = supportEmail();
-      if (!recipient) {
+      if (!recipient || !getEmailTransport().isEnabled()) {
         throw httpError('SUPPORT_NOT_CONFIGURED');
       }
 
@@ -170,38 +166,20 @@ export function registerSupportRoutes(base: FastifyInstance): void {
         details,
         reference,
         link: supportPortalLink(),
-        // Brand short-name set at boot (setEmailBrand).
-        teamName: getEmailBrand().short_name,
         submittedAt: new Date(),
         attachments: checked.attachments.map(({ filename, bytes }) => ({ filename, bytes })),
       };
-      const files = checked.attachments.map(({ filename, contentType, content }) => ({
-        filename,
-        contentType,
-        content,
-      }));
-
-      const cc = supportCc();
+      const recipients = splitSupportRecipients(recipient, supportCc());
       const sent = await getEmailTransport().send(
         {
-          mail: () => ({
-            to: recipient,
-            ...(cc ? { cc } : {}),
-            ...renderSupportRequest(vars),
-            ...(email ? { replyTo: email } : {}),
-            ...(files.length ? { attachments: files } : {}),
-          }),
-          event: () => {
-            const recipients = splitSupportRecipients(recipient, cc);
-            return {
-              to: { email: recipients.to },
-              ...(recipients.cc.length ? { cc: recipients.cc } : {}),
-              ...(email ? { reply_to: email } : {}),
-              ...(files.length ? { attachments: toNotifyAttachments(files) } : {}),
-              idempotency_key: supportIdempotencyKey(reference),
-              ...supportRequestContent(vars),
-            };
-          },
+          to: { email: recipients.to },
+          ...(recipients.cc.length ? { cc: recipients.cc } : {}),
+          ...(email ? { reply_to: email } : {}),
+          ...(checked.attachments.length
+            ? { attachments: toNotifyAttachments(checked.attachments) }
+            : {}),
+          idempotency_key: supportIdempotencyKey(reference),
+          ...supportRequestContent(vars),
         },
         { log, requestId: req.id },
       );
@@ -229,6 +207,11 @@ export function registerSupportRoutes(base: FastifyInstance): void {
       return reply.code(201).send({ ok: true, reference });
     },
   );
+}
+
+/** Whether a submission can be sent: SUPPORT_EMAIL is set and the API sends email. */
+function supportEnabled(): boolean {
+  return Boolean(supportEmail()) && getEmailTransport().isEnabled();
 }
 
 /**

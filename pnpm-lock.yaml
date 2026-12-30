@@ -97,9 +97,6 @@ importers:
       '@aggregator-dpg/db-schema':
         specifier: workspace:*
         version: link:../../packages/db-schema
-      '@aggregator-dpg/mailer':
-        specifier: workspace:*
-        version: link:../../packages/mailer
       '@aggregator-dpg/network-config':
         specifier: workspace:*
         version: link:../../packages/network-config
@@ -135,9 +132,6 @@ importers:
         version: link:../../packages/signalstack-writer
       '@aws-sdk/client-s3':
         specifier: ^3.1158.0
-        version: 3.1158.0
-      '@aws-sdk/client-sesv2':
-        specifier: ^3.1151.0
         version: 3.1158.0
       '@aws-sdk/s3-request-presigner':
         specifier: ^3.1158.0
@@ -190,9 +184,6 @@ importers:
       jose:
         specifier: ^6.2.12
         version: 6.2.12
-      nodemailer:
-        specifier: ^10.1.4
-        version: 10.2.1
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -212,9 +203,6 @@ importers:
       '@types/node':
         specifier: ^26.6.3
         version: 26.6.4
-      '@types/nodemailer':
-        specifier: ^8.0.2
-        version: 8.0.2
       '@types/pg':
         specifier: ^8.21.0
         version: 8.23.1
@@ -3289,9 +3277,6 @@ packages:
 
   '@types/node@26.6.4':
     resolution: {integrity: sha512-ldVPDCzj7fsaGZrLB0NuHuTvJcsNasysBAqMolr/cgxrLd1xbqxIr3XJiPnHHJUCxj5sNF1vnRj9aWnrVh5Jcg==}
-
-  '@types/nodemailer@8.0.2':
-    resolution: {integrity: sha512-c7M5ox8p0nEOfbJ2E9Qcmt8/QCu/VzsiAhzBiZbvky2PhKZDHpKB3sQHBM5MEZNkCfBOaS6S9//AGPRTNB7IaA==}
 
   '@types/papaparse@5.5.2':
     resolution: {integrity: sha512-gFnFp/JMzLHCwRf7tQHrNnfhN4eYBVYYI897CGX4MY1tzY9l2aLkVyx2IlKZ/SAqDbB3I1AOZW5gTMGGsqWliA==}
@@ -8687,10 +8672,6 @@ snapshots:
   '@types/node@26.6.4':
     dependencies:
       undici-types: 8.9.0
-
-  '@types/nodemailer@8.0.2':
-    dependencies:
-      '@types/node': 26.6.4
 
   '@types/papaparse@5.5.2':
     dependencies:

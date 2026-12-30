@@ -6,18 +6,21 @@
  * coordinator, an org owner, the root / Default owner), the fresh-invite and
  * refresh paths, store failures, the DUPLICATE_PENDING create→find→refresh
  * race, and a failed delivery counting as not emailed — using the in-memory
- * stores and the fake mailer (fakes over mocks, per testing.md).
+ * stores and the fake notification-service client (fakes over mocks, per testing.md).
  *
  * @module @aggregator-dpg/api
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyBaseLogger } from 'fastify';
 import pino from 'pino';
-import { FakeMailer } from '@aggregator-dpg/mailer';
-import { NotifyTransportError } from '@aggregator-dpg/notification-client';
+import {
+  DisabledNotificationClient,
+  NotifyTransportError,
+  type NotifyResult,
+} from '@aggregator-dpg/notification-client';
 import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
 import { err, ok } from '@aggregator-dpg/shared-primitives/result';
-import { MailerEmailTransport, NotifyEmailTransport } from '../notify/transport.js';
+import { NotifyEmailTransport } from '../notify/transport.js';
 import { UserStoreFake, buildCoordinator, _setUserStore } from '../user-store/index.js';
 import {
   OrganisationStoreFake,
@@ -33,10 +36,12 @@ import { mintInviteBatch, type MintBatchDeps, type InviteRecipient } from './min
 
 const log = pino({ level: 'silent' }) as unknown as FastifyBaseLogger;
 const ORG_ID = '00000000-0000-0000-0000-0000000000aa';
+const SEND_BUDGET_MS = 15_000;
+const refused = () => ok<NotifyResult>({ ok: false, status: 400, error: 'invalid_request' });
 
 describe('mintInviteBatch', () => {
   let invites: RegistrationInvitesStoreFake;
-  let mailer: FakeMailer;
+  let notify: NotificationClientFake;
   let coordStore: UserStoreFake;
   let orgStore: OrganisationStoreFake;
 
@@ -44,7 +49,7 @@ describe('mintInviteBatch', () => {
     _resetInviteTokenKey();
     process.env.APPROVAL_TOKEN_SECRET = 'k'.repeat(48);
     invites = new RegistrationInvitesStoreFake();
-    mailer = new FakeMailer();
+    notify = new NotificationClientFake();
     coordStore = new UserStoreFake();
     orgStore = new OrganisationStoreFake();
     _setUserStore(coordStore);
@@ -59,7 +64,7 @@ describe('mintInviteBatch', () => {
   const run = (recipients: InviteRecipient[], over: Partial<MintBatchDeps> = {}) =>
     mintInviteBatch({
       invites,
-      transport: new MailerEmailTransport(() => mailer),
+      transport: new NotifyEmailTransport(notify, SEND_BUDGET_MS),
       role: 'coordinator',
       orgId: ORG_ID,
       orgName: 'Enable India',
@@ -77,13 +82,13 @@ describe('mintInviteBatch', () => {
     expect(s.sent).toBe(1);
     expect(s.resent).toBe(0);
     expect(s.invalid).toEqual([{ email: 'new@x.org', reason: 'duplicate_in_batch' }]);
-    expect(mailer.outbox).toHaveLength(1);
+    expect(notify.sent).toHaveLength(1);
   });
 
   it('flags an invalid address', async () => {
     const s = await run([{ email: 'not-an-email' }]);
     expect(s.invalid).toEqual([{ email: 'not-an-email', reason: 'invalid_email' }]);
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('refreshes an existing pending invite (resent)', async () => {
@@ -94,10 +99,10 @@ describe('mintInviteBatch', () => {
   });
 
   it('keeps the invite of a failed delivery and counts it as not emailed', async () => {
-    mailer.failOnce({ code: 'TRANSPORT_FAILED', message: 'smtp down' });
+    notify.enqueue(refused());
     const s = await run([{ email: 'drop@x.org' }]);
     expect(s).toMatchObject({ sent: 0, resent: 0, not_emailed: 1, invalid: [] });
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(1);
     const row = await invites.findPendingByOrgAndEmail(ORG_ID, 'coordinator', 'drop@x.org');
     expect(row.ok && row.value).toBeTruthy();
   });
@@ -105,6 +110,17 @@ describe('mintInviteBatch', () => {
   it('reports no invite as not emailed when every email is sent', async () => {
     const s = await run([{ email: 'a@x.org' }, { email: 'b@x.org' }]);
     expect(s).toMatchObject({ sent: 2, not_emailed: 0 });
+  });
+
+  it('still mints invites, counted as not emailed, when the notification-service settings are not set', async () => {
+    const s = await run([{ email: 'a@x.org' }, { email: 'b@x.org' }], {
+      transport: new NotifyEmailTransport(new DisabledNotificationClient(), 15_000),
+    });
+    expect(s).toMatchObject({ sent: 0, resent: 0, not_emailed: 2, invalid: [] });
+    for (const email of ['a@x.org', 'b@x.org']) {
+      const row = await invites.findPendingByOrgAndEmail(ORG_ID, 'coordinator', email);
+      expect(row.ok && row.value).toBeTruthy();
+    }
   });
 
   it('reports own-org coordinators under existing, mails nothing', async () => {
@@ -119,13 +135,13 @@ describe('mintInviteBatch', () => {
     const s = await run([{ email: 'Member@x.org' }]);
     expect(s.existing).toEqual([{ email: 'Member@x.org', status: 'active' }]);
     expect(s.sent + s.resent).toBe(0);
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('mails an org invite with the org registration link', async () => {
     const s = await run([{ email: 'child@x.org' }], { role: 'org_owner' });
     expect(s.sent).toBe(1);
-    expect(mailer.outbox[0]?.html).toContain('/register/owner?invite=');
+    expect(notify.sent[0]?.variables.inviteUrl).toMatch(/\/register\/owner\?invite=/);
     const row = await invites.findPendingByOrgAndEmail(ORG_ID, 'org_owner', 'child@x.org');
     expect(row.ok && row.value?.role).toBe('org_owner');
   });
@@ -156,14 +172,14 @@ describe('mintInviteBatch', () => {
     const s = await run([{ email: 'other@x.org' }]);
     expect(s.sent).toBe(1);
     expect(s.existing).toHaveLength(0);
-    expect(mailer.outbox).toHaveLength(1);
+    expect(notify.sent).toHaveLength(1);
   });
 
   it('an existing org owner is treated as another account (sent)', async () => {
     orgStore.seed([buildOrganisation({ id: 'o1', slug: 'o1', ownerEmail: 'owner2@x.org' })]);
     const s = await run([{ email: 'owner2@x.org' }]);
     expect(s.sent).toBe(1);
-    expect(mailer.outbox).toHaveLength(1);
+    expect(notify.sent).toHaveLength(1);
   });
 
   it('reports the owner of an org directly under this one under existing on an org invite', async () => {
@@ -179,7 +195,7 @@ describe('mintInviteBatch', () => {
     const s = await run([{ email: 'owner2@x.org' }], { role: 'org_owner' });
     expect(s.sent).toBe(0);
     expect(s.existing).toEqual([{ email: 'owner2@x.org', status: 'inactive' }]);
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('the root owner is treated as another account', async () => {
@@ -213,7 +229,7 @@ describe('mintInviteBatch', () => {
   it('counts a refreshed invite whose note failed as not emailed', async () => {
     orgStore.seed([buildOrganisation({ id: 'o2', slug: 'o2', ownerEmail: 'own@x.org' })]);
     invites.seed([buildRegistrationInvite({ jti: 'j2', parentOrgId: ORG_ID, email: 'own@x.org' })]);
-    mailer.failOnce({ code: 'TRANSPORT_FAILED', message: 'smtp down' });
+    notify.enqueue(refused());
     const s = await run([{ email: 'own@x.org' }]);
     expect(s).toMatchObject({ sent: 0, resent: 0, not_emailed: 1 });
   });
@@ -296,13 +312,9 @@ describe('mintInviteBatch', () => {
     });
   });
   describe('through notification-service', () => {
-    let notify: NotificationClientFake;
-    const runNs = (recipients: InviteRecipient[], over: Partial<MintBatchDeps> = {}) =>
-      run(recipients, { transport: new NotifyEmailTransport(notify, 15_000), ...over });
     const transportDown = () => err(new NotifyTransportError('network down'));
 
     beforeEach(() => {
-      notify = new NotificationClientFake();
       // Only Date is faked, so the send's own timers still run.
       vi.useFakeTimers({ now: new Date('2026-10-01T10:00:00Z'), toFake: ['Date'] });
     });
@@ -312,7 +324,7 @@ describe('mintInviteBatch', () => {
     });
 
     it('sends a named coordinator invite with every variable in its contract format', async () => {
-      const s = await runNs([{ email: 'New@X.org', name: 'Nina' }]);
+      const s = await run([{ email: 'New@X.org', name: 'Nina' }]);
       expect(s.sent).toBe(1);
       expect(notify.sent).toHaveLength(1);
       const event = notify.sent[0]!;
@@ -337,11 +349,10 @@ describe('mintInviteBatch', () => {
       expect(event.idempotency_key).toMatch(
         /^aggregator:aggregator\.invite\.coordinator\.named:[0-9a-f-]{36}$/,
       );
-      expect(mailer.outbox).toHaveLength(0);
     });
 
     it('sends an unnamed org invite, and an empty org name as a dash', async () => {
-      await runNs([{ email: 'child@x.org' }], { role: 'org_owner', orgName: ' ' });
+      await run([{ email: 'child@x.org' }], { role: 'org_owner', orgName: ' ' });
       const event = notify.sent[0]!;
       expect(event.event_type).toBe('aggregator.invite.org');
       expect(event.variables).not.toHaveProperty('recipientName');
@@ -351,7 +362,7 @@ describe('mintInviteBatch', () => {
 
     it('sends the existing-account note to an address that already has an account', async () => {
       orgStore.seed([buildOrganisation({ id: 'o1', slug: 'o1', ownerEmail: 'owner2@x.org' })]);
-      await runNs([{ email: 'owner2@x.org' }]);
+      await run([{ email: 'owner2@x.org' }]);
       expect(notify.sent).toEqual([
         expect.objectContaining({
           event_type: 'aggregator.invite.existing_account',
@@ -363,7 +374,7 @@ describe('mintInviteBatch', () => {
 
     it('stops sending the rest of the batch after an email gets no answer, and counts the rest as not emailed', async () => {
       notify.enqueue(transportDown(), transportDown());
-      const s = await runNs([{ email: 'a@x.org' }, { email: 'b@x.org' }, { email: 'c@x.org' }]);
+      const s = await run([{ email: 'a@x.org' }, { email: 'b@x.org' }, { email: 'c@x.org' }]);
       // The first email may have reached notification-service, so it counts as sent.
       expect(s).toMatchObject({ sent: 1, resent: 0, not_emailed: 2, invalid: [] });
       // The first address was tried twice (one retry); the others not at all.
@@ -378,20 +389,20 @@ describe('mintInviteBatch', () => {
     it('counts a refreshed invite skipped after no answer as not emailed', async () => {
       invites.seed([buildRegistrationInvite({ jti: 'j1', parentOrgId: ORG_ID, email: 'b@x.org' })]);
       notify.enqueue(transportDown(), transportDown());
-      const s = await runNs([{ email: 'a@x.org' }, { email: 'b@x.org' }]);
+      const s = await run([{ email: 'a@x.org' }, { email: 'b@x.org' }]);
       expect(s).toMatchObject({ sent: 1, resent: 0, not_emailed: 1 });
     });
 
     it('counts a refreshed invite whose email got no answer as resent', async () => {
       invites.seed([buildRegistrationInvite({ jti: 'j1', parentOrgId: ORG_ID, email: 'a@x.org' })]);
       notify.enqueue(transportDown(), transportDown());
-      const s = await runNs([{ email: 'a@x.org' }]);
+      const s = await run([{ email: 'a@x.org' }]);
       expect(s).toMatchObject({ sent: 0, resent: 1, not_emailed: 0 });
     });
 
     it('keeps sending the batch after a refusal', async () => {
       notify.enqueue(ok({ ok: false, status: 400, error: 'invalid_request', kind: 'caller' }));
-      const s = await runNs([{ email: 'a@x.org' }, { email: 'b@x.org' }]);
+      const s = await run([{ email: 'a@x.org' }, { email: 'b@x.org' }]);
       expect(s).toMatchObject({ sent: 1, not_emailed: 1 });
       expect(notify.sent.map((e) => e.to.email)).toEqual(['a@x.org', 'b@x.org']);
     });
