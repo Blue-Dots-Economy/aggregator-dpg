@@ -24,6 +24,7 @@ const PROBE_RESPONSE = { data: [] };
 /** A probe input; the probe is one request, so each test sees exactly its own fetches. */
 const PROBE_INPUT = {
   actingOrgId: 'org-1',
+  coordinatorId: 'coordinator-1',
   phoneNumber: '+919876543210',
   network: 'blue_dot',
   domain: 'seeker',

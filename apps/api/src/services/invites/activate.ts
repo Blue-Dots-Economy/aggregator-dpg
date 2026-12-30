@@ -36,7 +36,7 @@ export type ActivateOutcome =
   | { kind: 'org_inactive' }
   /** The invited coordinator serves no profile type of the network. */
   | { kind: 'no_profile_types' }
-  | { kind: 'unavailable'; dependency: 'db' | 'idp' | 'signalstack' };
+  | { kind: 'unavailable'; dependency: 'db' | 'idp' };
 
 /** The `decision_made` value an invite accept writes. */
 const INVITED = 'invited';
@@ -98,7 +98,6 @@ async function activateCoordinator(
   row: Coordinator,
   kc: IdpUser,
   log: FastifyBaseLogger,
-  requestId: string,
 ): Promise<ActivateOutcome> {
   if (row.status === 'active') return { kind: 'already_active', account: 'coordinator' };
   if (row.status !== 'pending' || !row.parentOrgId) return { kind: 'not_invited' };
@@ -117,7 +116,6 @@ async function activateCoordinator(
   const outcome = await approveCoordinator({
     userId: row.id,
     decidedBy: `invite:${org.ownerUserId}`,
-    requestId,
     log,
   });
   switch (outcome.kind) {
@@ -243,13 +241,11 @@ async function activateOrg(
  *
  * @param subject - The Keycloak user id of the signed-in caller (token `sub`).
  * @param log - Request logger.
- * @param requestId - Propagated to Signals.
  * @returns The outcome; never throws.
  */
 export async function activateInvitedAccount(
   subject: string,
   log: FastifyBaseLogger,
-  requestId: string,
 ): Promise<ActivateOutcome> {
   const scoped = log.child({ operation: 'invite.activate' });
   const kc = await getIdpAdmin().findById(subject);
@@ -279,7 +275,7 @@ export async function activateInvitedAccount(
         { reason: 'no_coordinator', aggregator_id: userId },
       );
     }
-    return activateCoordinator(row.value, kc.value, scoped, requestId);
+    return activateCoordinator(row.value, kc.value, scoped);
   }
 
   const owned = await getOrganisationStore().findByOwnerEmail(kc.value.email.toLowerCase());
@@ -295,7 +291,7 @@ export async function activateInvitedAccount(
   }
   const outcome = await activateOrg(owned.value, kc.value, scoped);
   if (outcome.kind === 'activated' || outcome.kind === 'already_active') {
-    await approveTeamAccount(owned.value, scoped, requestId);
+    await approveTeamAccount(owned.value, scoped);
   }
   return outcome;
 }
@@ -306,11 +302,7 @@ export async function activateInvitedAccount(
  * by the service and does not fail the activation; the owner can still add
  * themselves from the console.
  */
-async function approveTeamAccount(
-  org: Organisation,
-  log: FastifyBaseLogger,
-  requestId: string,
-): Promise<void> {
+async function approveTeamAccount(org: Organisation, log: FastifyBaseLogger): Promise<void> {
   if (config.OWNER_SELF_ADD_MODE === 'off') return;
-  await approveOwnerTeamAccount(org, log, requestId);
+  await approveOwnerTeamAccount(org, log);
 }

@@ -66,14 +66,6 @@ export const ProblemBodySchema = z
   })
   .loose();
 
-/**
- * Response from `POST /api/v1/admin/aggregator/upsert`. Signals returns
- * `{ org_id, created }`; only `org_id` is read.
- */
-export const UpsertAggregatorResponseSchema = z.object({
-  org_id: z.string().min(1),
-});
-
 /** A map of bucket name to count. Signals omits no bucket, but callers treat a missing one as 0. */
 const CountMapSchema = z.record(z.string(), z.number());
 

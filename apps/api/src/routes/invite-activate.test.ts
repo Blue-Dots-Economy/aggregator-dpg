@@ -10,10 +10,6 @@ import {
 import { IdpAdminFake, _setIdpAdmin, KC_ATTR } from '../services/idp-admin/index.js';
 import { FakeMailer, _setMailer } from '@aggregator-dpg/mailer';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
-import { _setSignalStackWriter } from '../services/signalstack.js';
-import { SignalStackWriterFake } from '@aggregator-dpg/signalstack-writer/testing';
-import { err } from '@aggregator-dpg/shared-primitives/result';
-import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import { _setRbacRuntime } from '../services/authz/runtime.js';
 import { testRbacRuntime } from '../services/authz/testing.js';
 import { config } from '../config.js';
@@ -73,7 +69,6 @@ describe('POST /v1/user/activate', () => {
     idp = new IdpAdminFake();
     mailer = new FakeMailer();
     subjects = {};
-    _setSignalStackWriter(null);
     _setUserStore(users);
     _setOrganisationStore(orgs);
     _setIdpAdmin(idp);
@@ -123,7 +118,6 @@ describe('POST /v1/user/activate', () => {
 
   afterAll(async () => {
     await app?.close();
-    _setSignalStackWriter(null);
     _setUserStore(null);
     _setOrganisationStore(null);
     _setIdpAdmin(null);
@@ -255,28 +249,6 @@ describe('POST /v1/user/activate', () => {
       const res = await activate('coord');
       expect(res.statusCode).toBe(503);
       expect(errorCode(res)).toBe('DB_UNAVAILABLE');
-    });
-
-    it('stays invited and pending when Signals fails, so the next sign-in activates it', async () => {
-      subjects.coord = await login(COORD_EMAIL, { verified: true, userId: COORD });
-      class FailingWriter extends SignalStackWriterFake {
-        override async upsertAggregator() {
-          return err(new UpstreamError('down', { code: 'SIGNALSTACK_UNAVAILABLE' }));
-        }
-      }
-      _setSignalStackWriter(new FailingWriter());
-      const res = await activate('coord');
-      expect(res.statusCode).toBe(502);
-      const row = await users.findById(COORD);
-      expect(row.ok && row.value?.status).toBe('pending');
-      const kc = await idp.findById(subjects.coord);
-      expect(kc.ok && kc.value?.attributes?.[KC_ATTR.DECISION_MADE]).toEqual(['invited']);
-      expect(kc.ok && kc.value?.enabled).toBe(true);
-      expect(mailer.outbox).toHaveLength(0);
-
-      _setSignalStackWriter(null);
-      const retry = await activate('coord');
-      expect(retry.json()).toMatchObject({ activated: true });
     });
 
     it('goes back to invited, still enabled, when the pending to active step fails', async () => {
@@ -412,9 +384,10 @@ describe('POST /v1/user/activate', () => {
 
       it('still activates the org when the team account cannot be approved', async () => {
         config.OWNER_SELF_ADD_MODE = 'auto';
-        const failing = new SignalStackWriterFake();
-        failing.upsertAggregator = async () => err(new UpstreamError('down', { code: 'SS_DOWN' }));
-        _setSignalStackWriter(failing);
+        users.approveFromPending = async () => ({
+          ok: false,
+          error: { code: 'DB_UNAVAILABLE', message: 'x' },
+        });
         const res = await activate('owner');
         expect(res.json()).toMatchObject({ account: 'org_owner', activated: true });
         const team = await users.findById(TEAM);

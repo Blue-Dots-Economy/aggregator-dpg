@@ -32,6 +32,7 @@ const ATTACHED = {
 
 const attachInput = {
   actingOrgId: 'org-sig-1',
+  coordinatorId: 'coordinator-1',
   itemId: 'item-1',
   source: 'individual' as const,
   uploadId: null,
@@ -62,6 +63,7 @@ describe('HttpSignalStackWriter verification', () => {
     );
     const result = await writerWith(fetchImpl).fetchDecryptedProfiles({
       actingOrgId: 'org-sig-1',
+      coordinatorId: 'coordinator-1',
       itemIds: ['item-1'],
       fields: [],
       verification: true,
@@ -98,6 +100,7 @@ describe('HttpSignalStackWriter verification', () => {
     );
     const result = await writerWith(fetchImpl).fetchDecryptedProfiles({
       actingOrgId: 'org-sig-1',
+      coordinatorId: 'coordinator-1',
       itemIds: ['item-1'],
       verification: true,
     });
@@ -113,6 +116,7 @@ describe('HttpSignalStackWriter verification', () => {
     );
     await writerWith(fetchImpl).fetchDashboard({
       actingOrgId: 'org-sig-1',
+      coordinatorId: 'coordinator-1',
       verification: 'needs_review',
     });
     expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('verification=needs_review');
@@ -127,6 +131,7 @@ describe('HttpSignalStackWriter verification', () => {
     );
     await writerWith(fetchImpl).fetchDashboard({
       actingOrgId: 'org-sig-1',
+      coordinatorId: 'coordinator-1',
       joinedOnFrom: '2026-12-01',
       joinedOnTo: '2026-12-24',
     });
@@ -141,6 +146,7 @@ describe('HttpSignalStackWriter verification', () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(201, pending));
     const result = await writerWith(fetchImpl).attachVerification({
       actingOrgId: 'org-sig-1',
+      coordinatorId: 'coordinator-1',
       itemId: 'item-1',
       source: 'individual',
       uploadId: null,
@@ -238,6 +244,7 @@ describe('HttpSignalStackWriter verification', () => {
     const result = await writerWith(fetchImpl).attachVerification({
       ...attachInput,
       actingOrgId: '',
+      coordinatorId: 'coordinator-1',
     });
     expect(result.success).toBe(false);
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -286,6 +293,7 @@ describe('SignalStackWriterFake verification', () => {
     });
     const attached = await fake.attachVerification({
       actingOrgId: 'org-sig-1',
+      coordinatorId: 'coordinator-1',
       itemId: 'item-1',
       source: 'individual',
       uploadId: null,
@@ -308,6 +316,7 @@ describe('SignalStackWriterFake verification', () => {
     expect(attached.success).toBe(true);
     const read = await fake.fetchDecryptedProfiles({
       actingOrgId: 'org-sig-1',
+      coordinatorId: 'coordinator-1',
       itemIds: ['item-1'],
       verification: true,
     });
@@ -323,7 +332,11 @@ describe('SignalStackWriterFake verification', () => {
   it('refuses an attach for a profile another org onboarded', async () => {
     const fake = new SignalStackWriterFake();
     fake.seed({ profiles: [profile] });
-    const result = await fake.attachVerification({ ...attachInput, actingOrgId: 'org-other' });
+    const result = await fake.attachVerification({
+      ...attachInput,
+      actingOrgId: 'org-other',
+      coordinatorId: 'coordinator-1',
+    });
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(result.error.details).toMatchObject({ upstreamCode: 'ITEM_NOT_FOUND_OR_FORBIDDEN' });

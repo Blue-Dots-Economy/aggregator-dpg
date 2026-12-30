@@ -26,22 +26,11 @@ import { _setNetworkConfig } from '../services/network-config.js';
 import { _setDb } from '../db.js';
 import { logger } from '../logger.js';
 
-/**
- * Minimal fake Drizzle db: the push path runs exactly one read —
- * `select({signalstackOrgId}).from(users).where(...).limit(1)` — so the
- * chain resolves to a single row carrying a non-null org id (else the push
- * short-circuits with SIGNALSTACK_ORG_NOT_REGISTERED before the onboard call).
- */
-function fakeDbWithOrgId(orgId: string | null): unknown {
-  const lookup = {
-    where: () => ({
-      limit: async () => [{ signalstackOrgId: orgId, orgId: 'org-1', orgName: 'Helping Hands' }],
-    }),
-  };
+/** Fake Drizzle db for the push path's one read: the uploading coordinator and their organisation. */
+function fakeDbWithCoordinator(): unknown {
+  const limit = async () => [{ coordinatorId: 'user-1', orgId: 'org-1', orgName: 'Helping Hands' }];
   return {
-    select: () => ({
-      from: () => ({ ...lookup, leftJoin: () => lookup }),
-    }),
+    select: () => ({ from: () => ({ innerJoin: () => ({ where: () => ({ limit }) }) }) }),
   };
 }
 
@@ -201,7 +190,7 @@ describe('pushToSignalStack — Signals push', () => {
   beforeEach(() => {
     process.env.SIGNALSTACK_ITEM_NETWORK = 'blue_dot';
     _setNetworkConfig(buildBlueDotConfig());
-    _setDb(fakeDbWithOrgId('org-signalstack-1') as never);
+    _setDb(fakeDbWithCoordinator() as never);
   });
 
   afterEach(() => {
@@ -350,7 +339,7 @@ describe('pushToSignalStack — consent forwarding', () => {
 
   beforeEach(() => {
     process.env.SIGNALSTACK_ITEM_NETWORK = 'blue_dot';
-    _setDb(fakeDbWithOrgId('org-signalstack-1') as never);
+    _setDb(fakeDbWithCoordinator() as never);
   });
 
   afterEach(() => {
@@ -415,7 +404,7 @@ describe('pushToSignalStack — age forwarding', () => {
 
   beforeEach(() => {
     process.env.SIGNALSTACK_ITEM_NETWORK = 'blue_dot';
-    _setDb(fakeDbWithOrgId('org-signalstack-1') as never);
+    _setDb(fakeDbWithCoordinator() as never);
     _setNetworkConfig(buildBlueDotConfig());
   });
 

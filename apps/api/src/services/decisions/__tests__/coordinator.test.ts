@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyBaseLogger } from 'fastify';
 import pino from 'pino';
 import { buildBlueDotConfig } from '@aggregator-dpg/network-config/testing';
-import { SignalStackWriterFake } from '@aggregator-dpg/signalstack-writer/testing';
 import { UserStoreFake, buildCoordinator, _setUserStore } from '../../user-store/index.js';
 import {
   OrganisationStoreFake,
@@ -11,7 +10,7 @@ import {
 } from '../../organisation-store/index.js';
 import { IdpAdminFake, KC_ATTR, _setIdpAdmin } from '../../idp-admin/index.js';
 import { _setNetworkConfig } from '../../network-config.js';
-import { _setSignalStackWriter } from '../../signalstack.js';
+import { _resetLoginOrgCache } from '../../auth/login-org.js';
 import { approveCoordinator } from '../coordinator.js';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -29,6 +28,7 @@ describe('approveCoordinator', () => {
   let kcId: string;
 
   beforeEach(async () => {
+    _resetLoginOrgCache();
     store = new UserStoreFake();
     store.seed([
       buildCoordinator({
@@ -52,7 +52,6 @@ describe('approveCoordinator', () => {
     _setOrganisationStore(orgs);
     _setIdpAdmin(idp);
     _setNetworkConfig(buildBlueDotConfig());
-    _setSignalStackWriter(new SignalStackWriterFake());
   });
 
   afterEach(() => {
@@ -60,16 +59,16 @@ describe('approveCoordinator', () => {
     _setOrganisationStore(null);
     _setIdpAdmin(null);
     _setNetworkConfig(null);
-    _setSignalStackWriter(null);
   });
 
   const INVITER = 'invite:00000000-0000-4000-8000-0000000000a1';
   const approve = () => approveCoordinator({ userId: ID, decidedBy: INVITER, log });
 
-  it('approves: enables the user and records who approved', async () => {
+  it('approves: enables the user, saves the organisation on the login and records who approved', async () => {
     expect(await approve()).toEqual({ kind: 'approved' });
     const kc = await idp.findById(kcId);
     expect(kc.ok && kc.value?.enabled).toBe(true);
+    expect(kc.ok && kc.value?.attributes?.[KC_ATTR.ORG_ID]).toEqual([TEAM_ORG.id]);
     const row = await store.findById(ID);
     expect(row.ok && row.value?.updatedBy).toBe(INVITER);
   });
@@ -81,23 +80,20 @@ describe('approveCoordinator', () => {
     const row = await store.findById(ID);
     if (!row.ok || !row.value) throw new Error('seed missing');
     store.seed([{ ...row.value, serves }]);
-    const signals = new SignalStackWriterFake();
-    _setSignalStackWriter(signals);
 
     expect(await approve()).toEqual({ kind: 'no_profile_types' });
-    expect(signals.listAggregators()).toHaveLength(0);
     const kc = await idp.findById(kcId);
     expect(kc.ok && kc.value?.enabled).toBe(false);
     const after = await store.findById(ID);
     expect(after.ok && after.value?.status).toBe('pending');
   });
 
-  it('refuses to approve a coordinator with no types when Signals is not set up', async () => {
-    const row = await store.findById(ID);
-    if (!row.ok || !row.value) throw new Error('seed missing');
-    store.seed([{ ...row.value, serves: [] }]);
-    _setSignalStackWriter(null);
-    expect(await approve()).toEqual({ kind: 'no_profile_types' });
+  it('still approves when the organisation cannot be saved on the login', async () => {
+    idp.setAttributes = async () => ({
+      ok: false,
+      error: { code: 'IDP_UNAVAILABLE', message: 'down' },
+    });
+    expect(await approve()).toEqual({ kind: 'approved' });
   });
 
   it('undoes Keycloak when the row leaves pending before the approval compare-and-set', async () => {

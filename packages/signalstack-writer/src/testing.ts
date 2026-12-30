@@ -88,8 +88,10 @@ export interface SignalStackProfileSeed {
   item_longitude?: number | null;
   created_at?: string;
   updated_at?: string;
-  /** Signalstack organisation id the row belongs to; defaults to empty string. */
+  /** Organisation the row belongs to; defaults to empty string. */
   acting_org_id?: string;
+  /** Coordinator the row belongs to; unset, any coordinator of the org reaches it. */
+  coordinator_id?: string;
   /** Channel attribution; defaults to `'bulk'`. */
   channel?: 'bulk' | 'link';
   /** Source workflow id; defaults to empty string. */
@@ -99,20 +101,6 @@ export interface SignalStackProfileSeed {
    * resolve to `{ value: null, source: null }`.
    */
   contact?: Partial<Record<SignalStackContactCanonical, SignalStackContactValue>>;
-}
-
-/**
- * Pre-built signalstack aggregator row for `seed()`.
- *
- * Set `org_id` to fix the returned id; otherwise the fake assigns
- * `seed-org-N`.
- */
-export interface SignalStackAggregatorSeed {
-  org_id?: string;
-  external_id: string;
-  name: string;
-  slug: string;
-  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -174,7 +162,7 @@ export function buildProfileVerification(
 
 export class SignalStackWriterFake extends InMemorySignalStackWriter {
   /**
-   * Inserts users, profiles, aggregators, and dashboard payloads directly
+   * Inserts users, profiles, and dashboard payloads directly
    * into the store, without calling `onboard()`.
    *
    * Seeding the same id again overwrites the previous row.
@@ -182,7 +170,6 @@ export class SignalStackWriterFake extends InMemorySignalStackWriter {
   seed(seeds: {
     users?: SignalStackUserSeed[];
     profiles?: SignalStackProfileSeed[];
-    aggregators?: SignalStackAggregatorSeed[];
     dashboards?: SignalStackDashboardSeed[];
     dashboardExports?: SignalStackDashboardExportSeed[];
     verifications?: Array<{ item_id: string; verification: SignalStackProfileVerification }>;
@@ -218,22 +205,10 @@ export class SignalStackWriterFake extends InMemorySignalStackWriter {
         updated_at: s.updated_at ?? ISO_FIXED,
         created_by: s.created_by,
         acting_org_id: s.acting_org_id ?? '',
+        coordinator_id: s.coordinator_id ?? null,
         channel: s.channel ?? 'bulk',
         source_id: s.source_id ?? '',
         ...(s.contact !== undefined ? { contact: s.contact } : {}),
-      });
-    }
-
-    let aggregatorCounter = 1;
-    for (const s of seeds.aggregators ?? []) {
-      const orgId = s.org_id ?? `seed-org-${aggregatorCounter++}`;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (this as any).aggregators.set(s.external_id, {
-        org_id: orgId,
-        external_id: s.external_id,
-        name: s.name,
-        slug: s.slug,
-        ...(s.metadata !== undefined ? { metadata: s.metadata } : {}),
       });
     }
 
@@ -253,7 +228,7 @@ export class SignalStackWriterFake extends InMemorySignalStackWriter {
  * Builds a complete `SignalStackOnboardParticipantInput` with fixed defaults.
  *
  * Defaults:
- *   - `actingOrgId: 'org-1'`
+ *   - `actingOrgId: 'org-1'`, `coordinatorId: 'coordinator-1'`
  *   - `name: 'Default User'`
  *   - `email: 'user@example.com'`
  *   - `terms_accepted: true`, `privacy_accepted: true`
@@ -269,6 +244,7 @@ export function buildOnboardInput(
 ): SignalStackOnboardParticipantInput {
   return {
     actingOrgId: 'org-1',
+    coordinatorId: 'coordinator-1',
     name: 'Default User',
     email: 'user@example.com',
     terms_accepted: true,

@@ -177,8 +177,7 @@ suite('users (migration 0027) — integration', () => {
     const org = await newOrg();
     const read = await aggStore.findById(org.ownerUserId);
     expect(read).toEqual({ ok: true, value: null });
-    const write = await aggStore.updateSignalstackOrgId(org.ownerUserId, 'x', 'it');
-    expect(write.ok || write.error.code).toBe('NOT_FOUND');
+    expect(await aggStore.namesByIds([org.ownerUserId])).toEqual({ ok: true, value: {} });
     const del = await aggStore.deleteById(org.ownerUserId);
     expect(del.ok || del.error.code).toBe('NOT_FOUND');
     expect(await count('SELECT count(*) AS n FROM users WHERE id = $1', [org.ownerUserId])).toBe(1);

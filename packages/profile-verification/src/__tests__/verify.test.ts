@@ -7,7 +7,7 @@ import {
 import { CredentialServiceFake, FAKE_DID_HOST } from '../testing.js';
 import { reviewVersion, verifyProfile, type VerifyProfileInput } from '../verify.js';
 
-const COORDINATOR = { signalstackOrgId: 'org-sig-1', orgId: 'org-17', orgName: 'Example Org' };
+const COORDINATOR = { coordinatorId: 'coord-1', orgId: 'org-17', orgName: 'Example Org' };
 const INPUT: VerifyProfileInput = {
   itemId: 'item-1',
   coordinator: COORDINATOR,
@@ -26,7 +26,8 @@ function setup(verification = buildProfileVerification()) {
         item_network: 'blue_dot',
         item_domain: 'seeker',
         item_type: 'profile_1.0',
-        acting_org_id: 'org-sig-1',
+        acting_org_id: 'org-17',
+        coordinator_id: 'coord-1',
       },
     ],
     verifications: [{ item_id: 'item-1', verification }],
@@ -101,7 +102,8 @@ describe('verifyProfile', () => {
     expect(outcome).toMatchObject({ signedAt: record?.['issuedAt'] });
 
     expect(signals.attached[0]).toMatchObject({
-      actingOrgId: 'org-sig-1',
+      actingOrgId: 'org-17',
+      coordinatorId: 'coord-1',
       itemId: 'item-1',
       source: 'individual',
       uploadId: null,
@@ -122,7 +124,8 @@ describe('verifyProfile', () => {
           item_network: 'blue_dot',
           item_domain: 'seeker',
           item_type: 'profile_1.0',
-          acting_org_id: 'org-sig-1',
+          acting_org_id: 'org-17',
+          coordinator_id: 'coord-1',
         },
       ],
       verifications: [{ item_id: 'item-1', verification: buildProfileVerification() }],
@@ -313,7 +316,7 @@ describe('verifyProfile', () => {
     const { deps } = setup();
     const outcome = await verifyProfile(deps, {
       ...INPUT,
-      coordinator: { ...COORDINATOR, signalstackOrgId: 'org-other' },
+      coordinator: { ...COORDINATOR, coordinatorId: 'coord-other' },
     });
     expect(outcome).toEqual({ kind: 'not_found' });
   });
@@ -466,7 +469,7 @@ describe('verifyProfile', () => {
     const { deps } = setup();
     const outcome = await verifyProfile(deps, {
       ...INPUT,
-      coordinator: { ...COORDINATOR, signalstackOrgId: '' },
+      coordinator: { ...COORDINATOR, orgId: '' },
     });
     expect(outcome.kind).toBe('lookup_failed');
   });

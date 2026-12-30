@@ -82,7 +82,6 @@ export async function saveOwnerPhone(
  * @param subject - The caller's IdP subject.
  * @param input - Org, profile types and the server-stamped consent.
  * @param log - Request logger.
- * @param requestId - Forwarded to Signals as `x-request-id`.
  * @returns The approved coordinator, or why it was refused; never throws.
  */
 export async function ownerSelfAdd(
@@ -90,14 +89,13 @@ export async function ownerSelfAdd(
   subject: string,
   input: SelfAddRequest,
   log: FastifyBaseLogger,
-  requestId?: string,
 ): Promise<SelfAddResult<Coordinator>> {
   const slog = log.child({
     operation: 'user.self_add',
     actor_id: actor.userId,
     org_id: input.org_id,
   });
-  const out = await selfAdd(actor, subject, input, slog, requestId);
+  const out = await selfAdd(actor, subject, input, slog);
   if (out.success) {
     slog.info({ status: 'success', target_id: out.value.id });
   } else {
@@ -112,7 +110,6 @@ async function selfAdd(
   subject: string,
   input: SelfAddRequest,
   log: FastifyBaseLogger,
-  requestId: string | undefined,
 ): Promise<SelfAddResult<Coordinator>> {
   const owned = await ownedEligibleOrg(actor, input.org_id);
   if (!owned.success) return owned;
@@ -132,7 +129,7 @@ async function selfAdd(
     return refuse('NOT_ORG_OWNER', 'login is not the owner account');
   }
   // The checks above write nothing, so a request they refuse leaves the phone as
-  // it was. A later failure (Signals, the identity link) keeps the saved phone,
+  // it was. A later failure (the approval, the identity link) keeps the saved phone,
   // which is the owner's own number.
   const withPhone = newPhone ? await withSavedPhone(actor.userId, org.id, newPhone.value) : ok(org);
   if (!withPhone.success) return withPhone;
@@ -153,7 +150,7 @@ async function selfAdd(
     : await create(target, ownerPhone, input.consent, log);
   if (!prepared.success) return prepared;
 
-  return approve(prepared.value, actor.userId, log, requestId);
+  return approve(prepared.value, actor.userId, log);
 }
 
 /**
@@ -330,7 +327,7 @@ async function create(
   if (!recordConsent) return refuse('UNAVAILABLE', 'consent config');
 
   const users = getUserStore();
-  // The account carries the organisation's name, which is also its Signals org name and link slug.
+  // The account carries the organisation's name, which also forms its link slug.
   const created = await createAggregatorWithSlug(users, org.displayName, {
     domains: serves,
     contact: { name: org.ownerName ?? org.displayName, email: org.ownerEmail, phone: ownerPhone },
@@ -426,13 +423,11 @@ async function createTeamAccount(
  *
  * @param org - The activated organisation.
  * @param log - Request logger.
- * @param requestId - Forwarded to Signals as `x-request-id`.
  * @returns The approved account id, `null` when there was nothing to approve, or why it failed; never throws.
  */
 export async function approveOwnerTeamAccount(
   org: Organisation,
   log: FastifyBaseLogger,
-  requestId?: string,
 ): Promise<SelfAddResult<string | null>> {
   const slog = log.child({ operation: 'user.owner_team_account.approve', org_id: org.id });
   const found = await getUserStore().findByContactEmail(org.ownerEmail);
@@ -445,7 +440,7 @@ export async function approveOwnerTeamAccount(
     slog.debug({ status: 'skipped' });
     return ok(null);
   }
-  const approved = await approve(row.id, org.ownerUserId, slog, requestId);
+  const approved = await approve(row.id, org.ownerUserId, slog);
   if (!approved.success) {
     slog.warn({ status: 'failure', error: approved.error.code, target_id: row.id });
     return approved;
@@ -459,13 +454,11 @@ async function approve(
   id: string,
   decidedBy: string,
   log: FastifyBaseLogger,
-  requestId: string | undefined,
 ): Promise<SelfAddResult<Coordinator>> {
   const outcome = await approveCoordinator({
     userId: id,
     decidedBy,
     log,
-    ...(requestId ? { requestId } : {}),
   });
   switch (outcome.kind) {
     case 'approved':

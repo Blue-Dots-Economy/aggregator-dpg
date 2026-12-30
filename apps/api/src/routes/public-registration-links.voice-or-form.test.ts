@@ -32,6 +32,7 @@ const { consumeMock } = vi.hoisted(() => ({
 vi.mock('../services/rate-limiter/index.js', () => ({ consume: consumeMock }));
 
 const AGG_ID = '11111111-1111-1111-1111-111111111111';
+const ORG_ID = 'org-1';
 const ORG_SLUG = 'acme';
 
 const PHONE_A = '+919811100001';
@@ -95,6 +96,7 @@ class LinksStore extends RegistrationLinksStoreBase {
 
 const baseLink = {
   userId: AGG_ID,
+  orgId: ORG_ID,
   domain: 'seeker' as const,
   context: {},
   voiceBotKey: null,
@@ -170,7 +172,6 @@ async function bootApp(cfg: ResolvedNetworkConfig): Promise<FastifyInstance> {
       orgSlug: ORG_SLUG,
       name: 'Acme',
       status: 'active',
-      signalstackOrgId: 'org-signalstack-1',
     }),
   ]);
   _setUserStore(aggStore);

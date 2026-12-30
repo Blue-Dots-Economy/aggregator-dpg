@@ -35,21 +35,24 @@ import type {
 } from '@aggregator-dpg/signalstack-writer/interface';
 import { buildBlueDotConfig } from '@aggregator-dpg/network-config/testing';
 
-// ─── DB fake: signalstack-org lookup + heartbeat update ─────────────────────
+// ─── DB fake: uploading coordinator lookup + heartbeat update ───────────────
 
-let orgId: string | null = 'org-signalstack-1';
+let coordinatorExists = true;
 let heartbeatShouldThrow: Error | null = null;
 const heartbeatUpdates: Array<Record<string, unknown>> = [];
 
 function makeDb() {
   const lookup = {
     where: () => ({
-      limit: async () => [{ signalstackOrgId: orgId, orgId: 'org-1', orgName: 'Helping Hands' }],
+      limit: async () =>
+        coordinatorExists
+          ? [{ coordinatorId: 'user-1', orgId: 'org-1', orgName: 'Helping Hands' }]
+          : [],
     }),
   };
   return {
     select: () => ({
-      from: () => ({ ...lookup, leftJoin: () => lookup }),
+      from: () => ({ ...lookup, innerJoin: () => lookup }),
     }),
     update: () => ({
       set: (v: Record<string, unknown>) => {
@@ -213,7 +216,7 @@ beforeEach(() => {
   evalshaCalls.length = 0;
   validatorResult = { success: true, value: makeValidate(true) };
   schemaResultVal = { success: true, value: { required: [], properties: {} } };
-  orgId = 'org-signalstack-1';
+  coordinatorExists = true;
   heartbeatShouldThrow = null;
   heartbeatUpdates.length = 0;
   _setDb(makeDb() as never);
@@ -630,8 +633,8 @@ describe('processBulkRow — signalstack push outcomes', () => {
 describe('pushToSignalStack — direct-call edge cases not reachable through processBulkRow', () => {
   const job = makeJob();
 
-  it('fails with SIGNALSTACK_ORG_NOT_REGISTERED when the aggregator has no signalstack_org_id on file', async () => {
-    orgId = null;
+  it('fails with SIGNALSTACK_ORG_NOT_REGISTERED when the uploading coordinator no longer exists', async () => {
+    coordinatorExists = false;
     _setDb(makeDb() as never);
     const result = await pushToSignalStack(job, 'pid-1', '+919876543210', null, logger);
     expect(result.success).toBe(false);

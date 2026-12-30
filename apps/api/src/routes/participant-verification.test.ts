@@ -27,7 +27,7 @@ import { IdempotencyStoreFake } from '../services/idempotency-store/testing.js';
 
 const AGG_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ORG = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-const SS_ORG = 'org_aaa_signalstack';
+const COLLEAGUE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const ITEM = 'item-555';
 const AUTH = { authorization: 'Bearer agg-a' };
 
@@ -38,7 +38,7 @@ describe('participant verification routes', () => {
   let userStore: UserStoreFake;
   let orgs: OrganisationStoreFake;
 
-  const seedProfile = (verification: SignalStackProfileVerification, actingOrgId = SS_ORG) =>
+  const seedProfile = (verification: SignalStackProfileVerification, coordinatorId = AGG_A) =>
     writer.seed({
       profiles: [
         {
@@ -48,7 +48,8 @@ describe('participant verification routes', () => {
           item_type: 'profile',
           item_state: { name: 'Asha', phone: '+919999999999' },
           created_by: 'user-1',
-          acting_org_id: actingOrgId,
+          acting_org_id: ORG,
+          coordinator_id: coordinatorId,
         },
       ],
       verifications: [{ item_id: ITEM, verification }],
@@ -75,7 +76,6 @@ describe('participant verification routes', () => {
         id: AGG_A,
         orgSlug: 'agg-a',
         status: 'active',
-        signalstackOrgId: SS_ORG,
         parentOrgId: ORG,
         ...over,
       }),
@@ -105,7 +105,6 @@ describe('participant verification routes', () => {
         orgSlug: 'agg-a',
         name: 'Asha Coordinator',
         status: 'active',
-        signalstackOrgId: SS_ORG,
         parentOrgId: ORG,
       }),
     ]);
@@ -131,7 +130,7 @@ describe('participant verification routes', () => {
         user_id: AGG_A,
         decision_made: 'approved',
         aggregator_type: ['seeker', 'provider'],
-        signalstack_org_id: SS_ORG,
+        signals_acting_orgs: [ORG],
       };
     });
     app = await buildApp();
@@ -211,7 +210,8 @@ describe('participant verification routes', () => {
               address: '12 Main Road',
             },
             created_by: 'user-1',
-            acting_org_id: SS_ORG,
+            acting_org_id: ORG,
+            coordinator_id: AGG_A,
           },
         ],
         verifications: [{ item_id: ITEM, verification: buildProfileVerification() }],
@@ -229,7 +229,7 @@ describe('participant verification routes', () => {
       seedProfile(
         buildProfileVerification({
           status: 'verified',
-          verified_by: SS_ORG,
+          verified_by: AGG_A,
           verified_at: '2026-12-04T10:00:00Z',
         }),
       );
@@ -239,7 +239,7 @@ describe('participant verification routes', () => {
         headers: AUTH,
       });
       expect(res.json()).toMatchObject({
-        verified_by: SS_ORG,
+        verified_by: AGG_A,
         verified_by_name: 'Asha Coordinator',
       });
     });
@@ -679,30 +679,23 @@ describe('participant verification routes', () => {
       seedProfile(
         buildProfileVerification({
           status: 'verified',
-          verified_by: SS_ORG,
+          verified_by: AGG_A,
           verified_at: '2026-12-01T00:00:00Z',
         }),
       );
-      vi.spyOn(userStore, 'namesBySignalstackOrgId').mockResolvedValueOnce({
+      vi.spyOn(userStore, 'namesByIds').mockResolvedValueOnce({
         ok: false,
         error: { code: 'DB_UNAVAILABLE', message: 'down' },
       });
       const res = await screen();
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ verified_by: SS_ORG, verified_by_name: null });
+      expect(res.json()).toMatchObject({ verified_by: AGG_A, verified_by_name: null });
     });
 
-    it("404 on verify when the profile is not this coordinator's", async () => {
-      seedProfile(buildProfileVerification(), 'org_someone_else');
-      const res = await verify('any');
-      expect(res.statusCode).toBe(404);
-    });
-
-    it('409 NOT_VERIFIABLE when the coordinator has no organisation', async () => {
-      seedCoordinator({ parentOrgId: null });
-      const res = await verify('any');
-      expect(res.statusCode).toBe(409);
-      expect(errorOf(res).code).toBe('NOT_VERIFIABLE');
+    it("404 on reading and verifying a colleague's profile in the same organisation", async () => {
+      seedProfile(buildProfileVerification(), COLLEAGUE);
+      expect((await screen()).statusCode).toBe(404);
+      expect((await verify('any')).statusCode).toBe(404);
     });
 
     it("409 NOT_VERIFIABLE when the coordinator's organisation is gone", async () => {
@@ -720,32 +713,36 @@ describe('participant verification routes', () => {
       expect(res.statusCode).toBe(503);
     });
 
-    it('503 when the coordinator read fails', async () => {
-      vi.spyOn(userStore, 'findById').mockResolvedValueOnce({
-        ok: false,
-        error: { code: 'DB_UNAVAILABLE', message: 'down' },
+    describe('when the token names no organisation', () => {
+      beforeEach(() => {
+        _setAccessTokenVerifier(async () => ({
+          sub: 'kc-1',
+          email: 'a@x.com',
+          user_id: AGG_A,
+          decision_made: 'approved',
+          aggregator_type: ['seeker', 'provider'],
+        }));
+        seedProfile(buildProfileVerification());
       });
-      const res = await verify('any');
-      expect(res.statusCode).toBe(503);
-    });
 
-    it('reads the Signals org id from the coordinator row when the token has none and the backfill fails', async () => {
-      _setAccessTokenVerifier(async () => ({
-        sub: 'kc-1',
-        email: 'a@x.com',
-        user_id: AGG_A,
-        decision_made: 'approved',
-        aggregator_type: ['seeker', 'provider'],
-      }));
-      vi.spyOn(writer, 'upsertAggregator').mockResolvedValue(
-        err(new UpstreamError('down', { code: 'SIGNALSTACK_SERVER_ERROR' })),
-      );
-      seedProfile(buildProfileVerification());
-      expect((await screen()).statusCode).toBe(200);
+      it('reads it from the coordinator row', async () => {
+        expect((await screen()).statusCode).toBe(200);
+      });
 
-      seedCoordinator({ signalstackOrgId: null });
-      const res = await screen();
-      expect(errorOf(res).code).toBe('SIGNALSTACK_ORG_NOT_REGISTERED');
+      it('403 when the coordinator has no organisation', async () => {
+        seedCoordinator({ parentOrgId: null });
+        const res = await verify('any');
+        expect(res.statusCode).toBe(403);
+        expect(errorOf(res).code).toBe('FORBIDDEN');
+      });
+
+      it('503 when the coordinator read fails', async () => {
+        vi.spyOn(userStore, 'findById').mockResolvedValue({
+          ok: false,
+          error: { code: 'DB_UNAVAILABLE', message: 'down' },
+        });
+        expect((await verify('any')).statusCode).toBe(503);
+      });
     });
   });
 });

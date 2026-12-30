@@ -13,8 +13,8 @@
  *                            claim decides which domains a request may act on
  *   - `phoneNumber`        — read by the OTP login authenticator
  *   - `decision_made`      — gates login at the auth middleware
- *   - `signalstack_org_id` — signalstack organisation id, written after the
- *                            admin-approval upsert and exposed as a token claim
+ *   - `org_id`             — the coordinator's `organisations.id`, mapped to the
+ *                            `signals_acting_orgs` token claim
  *
  * Everything else lives in Postgres. Do not write the deprecated constants
  * below; they remain for existing realm exports.
@@ -37,10 +37,10 @@ export const KC_ATTR = {
   /** `pending` / `approved` / `rejected` — the login gate. */
   DECISION_MADE: 'decision_made',
   /**
-   * Signalstack organisation id from `POST /admin/aggregator/upsert`. Written on
-   * approval and backfilled at login when missing.
+   * The coordinator's `organisations.id`. Written on approval, and on a request
+   * whose token does not carry it.
    */
-  SIGNALSTACK_ORG_ID: 'signalstack_org_id',
+  ORG_ID: 'org_id',
   /**
    * `aggregator-owner` on Keycloak users this app created for an org owner.
    * Only these users are disabled when an owner is replaced: the realm is

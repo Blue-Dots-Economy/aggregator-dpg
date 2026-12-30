@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { errorResponses } from '../errors/openapi.js';
 import { requireApproved, type AuthContext } from '../services/auth/access-token.js';
 import { throwIfActingError } from '../services/auth/acting.js';
+import { signalsCaller } from '../services/auth/signals-caller.js';
 import { getUserStore } from '../services/user-store/index.js';
 import { getRequestSignalStackWriter, getSignalStackWriter } from '../services/signalstack.js';
 import type { SignalStackDecryptedProfileRow } from '@aggregator-dpg/signalstack-writer/interface';
@@ -146,10 +147,10 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
         });
       }
 
-      const actingOrgId = await resolveActingOrgId(auth, log);
+      const caller = await signalsCaller(auth, log);
 
       const result = await ss.fetchDashboard({
-        actingOrgId,
+        ...caller,
         requestId: req.id,
         page,
         limit,
@@ -232,10 +233,10 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
         });
       }
 
-      const actingOrgId = await resolveActingOrgId(auth, log);
+      const caller = await signalsCaller(auth, log);
 
       const result = await ss.exportDashboardCsv({
-        actingOrgId,
+        ...caller,
         requestId: req.id,
         ...(status ? { status } : {}),
         domain,
@@ -309,14 +310,14 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
         });
       }
 
-      const actingOrgId = await resolveActingOrgId(auth, log);
+      const caller = await signalsCaller(auth, log);
 
       // Deduplicate so repeated ids do not count against EXPORT_MAX_ITEM_IDS.
       // Order is preserved, so CSV rows follow the request.
       const requestedIds = [...new Set(item_ids)];
 
       const result = await ss.fetchDecryptedProfiles({
-        actingOrgId,
+        ...caller,
         itemIds: requestedIds,
         requestId: req.id,
       });
@@ -337,7 +338,7 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
       const csv = buildDecryptedProfilesCsv(rows);
       const filename = `profiles-${domain}-${new Date().toISOString().slice(0, 10)}.csv`;
 
-      // Signals decrypts only ids this org onboarded in its domains; the rest
+      // Signals decrypts only the profiles this coordinator holds; the rest
       // come back in `skipped`. The UI only sends ids it listed, so a non-zero
       // count means a client bug or probing. Log counts only, never ids or item_state.
       const skippedCount = result.value.skipped.length;
@@ -392,13 +393,13 @@ async function addVerifierNames(
     if (parsed.success) verified.push({ item, block: parsed.data });
   }
   if (verified.length === 0) return;
-  const names = await getUserStore().namesBySignalstackOrgId([
+  const names = await getUserStore().namesByIds([
     ...new Set(verified.map(({ block }) => block.verified_by)),
   ]);
   if (!names.ok) {
     log.warn({
       status: 'failure',
-      sub: 'userStore.namesBySignalstackOrgId',
+      sub: 'userStore.namesByIds',
       code: names.error.code,
     });
     return;
@@ -406,43 +407,6 @@ async function addVerifierNames(
   for (const { item, block } of verified) {
     item.verification = { ...block, verified_by_name: names.value[block.verified_by] ?? null };
   }
-}
-
-/**
- * Resolves the caller's signalstack organisation id.
- *
- * Uses the access-token claim, else the stored user row (covers a token issued
- * before approval).
- *
- * @param auth - The approved caller.
- * @param log - Request logger.
- * @returns The signalstack org id.
- * @throws DB_UNAVAILABLE if the store read fails.
- * @throws SIGNALSTACK_ORG_NOT_REGISTERED if neither source has a value.
- */
-async function resolveActingOrgId(auth: AuthContext, log: FastifyRequest['log']): Promise<string> {
-  let actingOrgId: string | null = auth.signalstackOrgId ?? null;
-  if (!actingOrgId) {
-    const row = await getUserStore().findById(auth.userId);
-    if (!row.ok) {
-      log.error({
-        status: 'failure',
-        sub: 'userStore.findById',
-        code: row.error.code,
-      });
-      throw httpError('DB_UNAVAILABLE', {
-        fields: { sub_operation: 'userStore.findById' },
-      });
-    }
-    actingOrgId = row.value?.signalstackOrgId ?? null;
-  }
-  if (!actingOrgId) {
-    log.warn({ status: 'failure', sub: 'signalstack.org_not_registered' });
-    throw httpError('SIGNALSTACK_ORG_NOT_REGISTERED', {
-      fields: { aggregator_id: auth.userId },
-    });
-  }
-  return actingOrgId;
 }
 
 /**

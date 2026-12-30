@@ -1,8 +1,8 @@
 /**
  * SignalStack writer contract for the signalstack-writer package.
  *
- * Every aggregator path that writes a participant, profile, or aggregator org
- * to signalstack goes through this contract.
+ * Every aggregator path that writes a participant or profile to signalstack
+ * goes through this contract.
  *
  * Every method returns Result<T, BaseError> and never throws.
  */
@@ -66,19 +66,31 @@ export interface SignalStackConsentVersions {
 }
 
 /**
+ * Who a call to Signals is made for, sent as `x-acting-org-id` and
+ * `x-acting-coordinator-id`. Signals limits a coordinator to their own profiles.
+ */
+export interface SignalStackCaller {
+  /** The organisation (`organisations.id`), or the network's own Signals org for a network-admin call. */
+  actingOrgId: string;
+  /** The coordinator (`users.id`); `null` only for a network-admin call, which names no coordinator. */
+  coordinatorId: string | null;
+}
+
+/** A {@link SignalStackCaller} for the calls Signals refuses without a coordinator. */
+export interface SignalStackCoordinatorCaller extends SignalStackCaller {
+  coordinatorId: string;
+}
+
+/**
  * Input for one participant onboard: `POST /api/v1/accounts`, then the profile
  * through `POST /api/v1/items` (or `PATCH /api/v1/items/{id}` for a bulk row
  * whose account already holds the profile).
  *
- * `actingOrgId` is sent as the `x-acting-org-id` header. It is the
- * aggregator's own signalstack org id (`users.signalstack_org_id`),
- * not the platform-wide acting org id used by aggregator upsert.
+ * The profile is stored under `actingOrgId` and `coordinatorId`.
  */
-export interface SignalStackOnboardParticipantInput {
+export interface SignalStackOnboardParticipantInput extends SignalStackCoordinatorCaller {
   /** Correlation id (the x-request-id header) forwarded to Signals for tracing. */
   requestId?: string;
-  /** Signalstack organisation id the participant is being linked under. */
-  actingOrgId: string;
   /** Display name of the participant; falls back to participant UUID upstream. */
   name: string;
   /** Phone number (E.164). At least one of phoneNumber / email is required. */
@@ -177,53 +189,14 @@ export interface SignalStackOnboardParticipantResult {
 }
 
 /**
- * Input for the admin aggregator upsert call.
- *
- * `external_id` is the coordinator's `users.id` and is the dedupe key. Repeating the
- * call with the same `external_id` returns the existing row, so it is safe
- * to retry.
- */
-export interface SignalStackUpsertAggregatorInput {
-  /** Correlation id (the x-request-id header) forwarded to Signals for tracing. */
-  requestId?: string;
-  external_id: string;
-  name: string;
-  slug: string;
-  /**
-   * Signalstack domain ids this aggregator org serves (`seeker`, `provider`, …).
-   * The dashboard returns `NO_DOMAINS_CONFIGURED` when this is empty. Pass
-   * the network domains the coordinator serves.
-   */
-  domains?: string[];
-  metadata?: Record<string, unknown>;
-}
-
-/**
- * The signalstack `aggregators` row returned by the upsert call.
- *
- * `org_id` is the signalstack organisation id. The API stores it on the
- * Keycloak user as `signalstack_org_id`, and it appears as a token claim of
- * the same name.
- */
-export interface SignalStackAggregator {
-  org_id: string;
-  external_id: string;
-  name: string;
-  slug: string;
-  metadata?: Record<string, unknown>;
-}
-
-/**
  * Query parameters for the aggregator dashboard read.
  *
- * `actingOrgId` is sent as the `x-acting-org-id` header. `status` is
- * forwarded as-is; signalstack defines the allowed values. `domain` is not
- * sent; signalstack scopes by aggregator only.
+ * `status` is forwarded as-is; signalstack defines the allowed values. `domain` is not
+ * sent; signalstack scopes by coordinator only.
  */
-export interface SignalStackDashboardQuery {
+export interface SignalStackDashboardQuery extends SignalStackCoordinatorCaller {
   /** Correlation id (the x-request-id header) forwarded to Signals for tracing. */
   requestId?: string;
-  actingOrgId: string;
   page?: number;
   limit?: number;
   /** One profile status, or a comma list matching any of them. */
@@ -311,13 +284,12 @@ export interface SignalStackDashboardPage {
 /**
  * Query parameters for the dashboard CSV export.
  *
- * `actingOrgId` works as in the dashboard read. `status` is the only filter
+ * `status` is the only filter
  * signalstack accepts; `domain` is not sent.
  */
-export interface SignalStackDashboardExportQuery {
+export interface SignalStackDashboardExportQuery extends SignalStackCoordinatorCaller {
   /** Correlation id (the x-request-id header) forwarded to Signals for tracing. */
   requestId?: string;
-  actingOrgId: string;
   status?: string;
   domain?: string;
   /** When true, signalstack skips its cache and recomputes. */
@@ -339,14 +311,11 @@ export interface SignalStackDashboardExport {
 /**
  * Input for a decrypted profile read, `GET /api/v1/items?item_id=…&reveal=…`.
  *
- * `actingOrgId` is the aggregator's signalstack org id, sent as the
- * `x-acting-org-id` header. Signals returns only profiles in this
- * aggregator's custody.
+ * Signals returns only profiles the caller may reach.
  */
-export interface SignalStackFetchDecryptedProfilesQuery {
+export interface SignalStackFetchDecryptedProfilesQuery extends SignalStackCaller {
   /** Correlation id (the x-request-id header) forwarded to Signals for tracing. */
   requestId?: string;
-  actingOrgId: string;
   itemIds: string[];
   /**
    * `item_state` keys to keep. `[]` returns an empty `item_state`; omit for
@@ -455,11 +424,9 @@ export interface SignalStackDecryptedProfiles {
 export type SignalStackVerificationSource = 'individual' | 'bulk_upload';
 
 /** Input for `PUT /api/v1/items/{item_id}/verification`. */
-export interface SignalStackAttachVerificationInput {
+export interface SignalStackAttachVerificationInput extends SignalStackCoordinatorCaller {
   /** Correlation id (the x-request-id header) forwarded to Signals for tracing. */
   requestId?: string;
-  /** The coordinator's signalstack org id, sent as `x-acting-org-id`; Signals records it as `verified_by`. */
-  actingOrgId: string;
   itemId: string;
   source: SignalStackVerificationSource;
   /** The bulk upload id when `source` is `bulk_upload`, else `null`. */
@@ -496,15 +463,12 @@ export interface SignalStackAttachVerificationResult {
  * Input for the read-only identity probe, `POST /api/v1/accounts/search`.
  *
  * The probe never writes. Signals matches by phoneNumber, else by email (at
- * least one required). `actingOrgId` is sent as the `x-acting-org-id` header
- * so only profiles in this aggregator's custody are returned. `network` and
+ * least one required). Only profiles the coordinator holds are returned. `network` and
  * `domain` select the profile for the probed domain.
  */
-export interface SignalStackProbeUserInput {
+export interface SignalStackProbeUserInput extends SignalStackCoordinatorCaller {
   /** Correlation id (the x-request-id header) forwarded to Signals for tracing. */
   requestId?: string;
-  /** Signalstack organisation id the probe is performed under. */
-  actingOrgId: string;
   /** Email address. At least one of email / phoneNumber is required. */
   email?: string;
   /** Phone number (E.164). At least one of email / phoneNumber is required. */
@@ -573,7 +537,6 @@ export abstract class SignalStackTokenProviderBase {
  *   - Http: fetch-based adapter for
  *     `POST /api/v1/accounts`, `POST /api/v1/accounts/search`,
  *     `POST /api/v1/items`, `GET /api/v1/items`, `PATCH /api/v1/items/{id}`,
- *     `POST /api/v1/admin/aggregator/upsert`,
  *     `GET /api/v1/aggregator/dashboard[/export]`, and
  *     `PUT /api/v1/items/{item_id}/verification`.
  *   - InMemory: Map-backed implementation for unit tests.
@@ -583,12 +546,12 @@ export abstract class SignalStackWriterBase {
   /**
    * Onboards one participant under the aggregator's signalstack organisation.
    *
-   * Sends `x-acting-org-id: {input.actingOrgId}`. Creates or finds the account
+   * Creates or finds the account
    * by phone/email, then writes the profile. A link submission whose account
    * already holds the profile returns `already_registered`; a bulk row updates
    * the held profile instead.
    *
-   * @param input - Participant payload, actingOrgId, and channel/source.
+   * @param input - Participant payload, caller, and channel/source.
    * @returns ok(SignalStackOnboardParticipantResult) on 2xx; err(BaseError) otherwise.
    */
   abstract onboard(
@@ -596,25 +559,12 @@ export abstract class SignalStackWriterBase {
   ): Promise<Result<SignalStackOnboardParticipantResult, BaseError>>;
 
   /**
-   * Creates or finds the aggregator's organisation in signalstack.
-   *
-   * Idempotent on `external_id`: repeat calls return the same `org_id`. Called
-   * at admin approval and again at login if the Keycloak attribute is missing.
-   *
-   * @param input - external_id (our aggregator UUID), display name, and slug.
-   * @returns ok(SignalStackAggregator) on 2xx; err(BaseError) otherwise.
-   */
-  abstract upsertAggregator(
-    input: SignalStackUpsertAggregatorInput,
-  ): Promise<Result<SignalStackAggregator, BaseError>>;
-
-  /**
    * Fetches the dashboard rollup and paginated participant list.
    *
-   * Sends `x-acting-org-id: {query.actingOrgId}`. Signalstack caches the
+   * Signalstack caches the
    * rollup for `metadata.ttl_seconds`; the response is returned unchanged.
    *
-   * @param query - actingOrgId plus optional page/limit/status/domain.
+   * @param query - The caller plus optional page/limit/status/domain.
    * @returns ok(SignalStackDashboardPage) on 2xx; err(BaseError) otherwise.
    */
   abstract fetchDashboard(
@@ -624,10 +574,10 @@ export abstract class SignalStackWriterBase {
   /**
    * Exports the aggregator dashboard as CSV.
    *
-   * Sends `x-acting-org-id: {query.actingOrgId}` and `accept: text/csv`. The
+   * Requests `accept: text/csv`. The
    * CSV body is returned unchanged.
    *
-   * @param query - actingOrgId plus optional status/domain filter.
+   * @param query - The caller plus optional status/domain filter.
    * @returns ok(SignalStackDashboardExport) on 2xx; err(BaseError) otherwise.
    */
   abstract exportDashboardCsv(
@@ -638,7 +588,7 @@ export abstract class SignalStackWriterBase {
    * Fetches decrypted profile data for the given item_ids, 100 per request.
    * Server-side only. The result must never reach a browser unfiltered.
    *
-   * @param query - actingOrgId (the aggregator's signalstack org) and itemIds.
+   * @param query - The caller and itemIds.
    * @returns ok(SignalStackDecryptedProfiles) on 2xx; err(BaseError) otherwise.
    */
   abstract fetchDecryptedProfiles(
@@ -664,7 +614,7 @@ export abstract class SignalStackWriterBase {
    * `lifecycle_summary` holds the profile in the probed domain that this
    * aggregator holds, or null when there is none. See {@link SignalStackProbeUserResult}.
    *
-   * @param input - actingOrgId, email and/or phoneNumber, network, and domain.
+   * @param input - The caller, email and/or phoneNumber, network, and domain.
    * @returns ok(SignalStackProbeUserResult) on 2xx; err(BaseError) on missing identifiers or failure.
    */
   abstract probeUser(
