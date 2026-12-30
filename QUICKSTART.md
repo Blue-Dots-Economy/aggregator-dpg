@@ -22,7 +22,7 @@ URLs after setup:
 | Portal (web)   | <http://localhost:3100>                            |
 | API            | <http://localhost:4000>                            |
 | Keycloak admin | <http://localhost:8080/admin> (`admin` / from env) |
-| MailHog inbox  | <http://localhost:8025>                            |
+| Mailpit inbox  | <http://localhost:8025>                            |
 | MinIO console  | <http://localhost:9001>                            |
 
 ---
@@ -58,15 +58,15 @@ make setup
 
 `make setup` populated `.env` from `infra/env.local` (pre-filled DEV-ONLY values: Postgres pw, MinIO pw, KC admin pw, OIDC client secrets, `SESSION_KEY`, `APPROVAL_TOKEN_SECRET`).
 
-**Required edit — admin email.** Approval emails for new aggregator registrations are sent to `ADMIN_EMAILS`. Open `.env` and set it to your real address:
+**Required edit — admin email.** The first `ADMIN_EMAILS` address owns the network's root organisation (the network admin), who signs in to invite organisations and users. Open `.env` and set it to your address:
 
 ```dotenv
 ADMIN_EMAILS=you@yourorg.com           # comma-separated for multiple admins
 ```
 
-Without this, you won't receive the Approve/Reject email and can't complete registration flow.
+This stack sends **no aggregator email**: invites and support messages go through notification-service, which only the `local-setup/` stack runs (`local-setup/LOCAL_SETUP.md` §11). Only Keycloak's sign-in codes are sent here.
 
-Optional — SMTP creds for Keycloak's sign-in codes. Default ships with Gmail SMTP (Sahamati). To send from your own Gmail, replace `SMTP_USER` / `SMTP_PASSWORD` (use a Gmail App Password, not the account password). Aggregator emails go through notification-service, which runs in the `local-setup/` stack (`local-setup/LOCAL_SETUP.md` §11). Without it this stack starts but sends no aggregator email.
+Optional — SMTP creds for Keycloak's sign-in codes. Default ships with Gmail SMTP (Sahamati). To send from your own Gmail, replace `SMTP_USER` / `SMTP_PASSWORD` (use a Gmail App Password, not the account password). The aggregator itself sends no email on this stack (see above).
 
 > Production / staging: use `infra/env.template` instead. Replace every `change-me-*` and generate real secrets with `openssl rand -hex 32`. Never use `infra/env.local` values outside localhost.
 
@@ -114,10 +114,10 @@ Keycloak OTP-plugin rebuilds (`make kc-plugin` / `make rebuild-keycloak`) and th
 ## 4. Smoke test
 
 ```text
-1. http://localhost:3100/register → fill form → submit
-2. http://localhost:8025 → find admin email → click Approve → confirm
-3. http://localhost:3100/login → sign in (email or phone OTP)
-4. Land on portal, profile page renders
+1. http://localhost:3100/login → sign in as the `ADMIN_EMAILS` address (email or phone OTP)
+2. http://localhost:8025 → the email sign-in code arrives here (Mailpit)
+3. Land on the console as the network admin
+4. Invite emails need notification-service: to try the invite flow, use the local-setup/ stack (local-setup/LOCAL_SETUP.md §11)
 ```
 
 ---
