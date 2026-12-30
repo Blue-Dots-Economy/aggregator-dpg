@@ -2272,6 +2272,28 @@ describe('console routes /v1/user, /v1/org', () => {
       ]);
     });
 
+    it('gives the same answer on a repeat call, and a new one for a replaced config', async () => {
+      const base = buildBlueDotConfig();
+      const firstId = base.domainIds[0] ?? '';
+      const first = base.domains[firstId];
+      if (!first) throw new Error('fixture has no profile type');
+      const withTitle = (title: string) => ({
+        ...base,
+        domains: { ...base.domains, [firstId]: { ...first, schema: { title, properties: {} } } },
+      });
+      const titleOf = async () =>
+        InstanceProfileTypesResponseSchema.parse(
+          (await get('/v1/instance/profile-types', 'na')).json(),
+        ).profile_types[0]?.item_types[0]?.title;
+
+      _setNetworkConfig(withTitle('First'));
+      expect(await titleOf()).toBe('First');
+      expect(await titleOf()).toBe('First');
+
+      _setNetworkConfig(withTitle('Second'));
+      expect(await titleOf()).toBe('Second');
+    });
+
     it('refuses an org owner and a coordinator with 403', async () => {
       expect((await get('/v1/instance/profile-types', 'a')).statusCode).toBe(403);
       expect((await get('/v1/instance/profile-types', 'coord')).statusCode).toBe(403);

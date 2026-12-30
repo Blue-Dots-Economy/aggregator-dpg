@@ -25,6 +25,7 @@ import { adminEmails, config, supportAttachmentLimits, supportEmail } from '../c
 import { httpError } from '../errors/http-error.js';
 import { errorResponses } from '../errors/openapi.js';
 import { isNetworkAdmin, requireActor } from '../services/auth/actor/index.js';
+import type { ResolvedNetworkConfig } from '@aggregator-dpg/network-config/interface';
 import { getNetworkConfig } from '../services/network-config.js';
 
 /** Limits of one campaign channel. */
@@ -192,13 +193,20 @@ export const InstanceProfileTypesResponseSchema = z.object({
 type InstanceProfileTypesResponse = z.infer<typeof InstanceProfileTypesResponseSchema>;
 
 /**
+ * The profile types response of each loaded network config.
+ *
+ * The network config is loaded once per process, so the response is built once
+ * and reused. A replaced config gets its own entry.
+ */
+const profileTypesByConfig = new WeakMap<ResolvedNetworkConfig, InstanceProfileTypesResponse>();
+
+/**
  * Lists the attributes of every item schema of every profile type, with the
  * profile type's verification and credential settings from `config.json`.
  *
  * @returns The profile types in configuration order, the default item type first.
  */
-async function readInstanceProfileTypes(): Promise<InstanceProfileTypesResponse> {
-  const cfg = await getNetworkConfig();
+function buildInstanceProfileTypes(cfg: ResolvedNetworkConfig): InstanceProfileTypesResponse {
   return {
     profile_types: cfg.domainIds.flatMap((id) => {
       const d = cfg.domains[id];
@@ -227,6 +235,16 @@ async function readInstanceProfileTypes(): Promise<InstanceProfileTypesResponse>
       ];
     }),
   };
+}
+
+/** Returns the profile types of the loaded network config, built on first use. */
+async function readInstanceProfileTypes(): Promise<InstanceProfileTypesResponse> {
+  const cfg = await getNetworkConfig();
+  const known = profileTypesByConfig.get(cfg);
+  if (known) return known;
+  const built = buildInstanceProfileTypes(cfg);
+  profileTypesByConfig.set(cfg, built);
+  return built;
 }
 
 /**
