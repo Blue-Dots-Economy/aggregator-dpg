@@ -36,6 +36,11 @@ describe('fillTerms', () => {
     expect(fillTerms('[[org]]', 'hi')).toBe('संगठन');
   });
 
+  it('treats an ICU argument as code, not English text', () => {
+    expect(fillTerms('{count} [[users]]', 'mr')).toBe('{count} टीम सदस्य');
+    expect(fillTerms('{count} [[users]]', 'en')).toBe('{count} team members');
+  });
+
   it('falls back to English for a term the locale does not define', () => {
     expect(fillTerms('[[Users]] सूची', 'xx')).toBe('Team Members सूची');
   });

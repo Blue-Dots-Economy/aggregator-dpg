@@ -319,8 +319,8 @@ services:
       # No literal default here. `${ENABLED_LANGUAGES:-en,kn,hi}` would put that
       # default in the container whenever the operator's `.env` omits the var,
       # which looks the same as the operator choosing it. The default lives in
-      # one place, `parseEnabledLocales`' SUPPORTED_LOCALES, which an empty
-      # value falls through to.
+      # one place, DEFAULT_ENABLED_LOCALES in apps/web/src/i18n/config.ts
+      # (en,kn,hi), which an empty value falls through to; mr/te/or are opt-in.
       ENABLED_LANGUAGES: ${ENABLED_LANGUAGES:-}
       # Max invites an org owner can send per submission. Keep in step with the
       # api's INVITE_MINT_MAX_RECIPIENTS. Empty → the app's default.
