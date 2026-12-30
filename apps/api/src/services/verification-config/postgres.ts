@@ -158,18 +158,6 @@ export class PostgresVerificationConfigStore extends VerificationConfigStoreBase
   }
 
   async read(id: string): Promise<VerificationConfigStoreResult<VerificationConfig | null>> {
-    return this.readRow('verificationConfigStore.read', id);
-  }
-
-  async readFresh(id: string): Promise<VerificationConfigStoreResult<VerificationConfig | null>> {
-    return this.readRow('verificationConfigStore.readFresh', id);
-  }
-
-  /** Selects one config row by id; `op` names the calling method in the log. */
-  private async readRow(
-    op: string,
-    id: string,
-  ): Promise<VerificationConfigStoreResult<VerificationConfig | null>> {
     if (!isUuid(id)) return { ok: true, value: null };
     try {
       const [row] = await getDb()
@@ -179,7 +167,7 @@ export class PostgresVerificationConfigStore extends VerificationConfigStoreBase
         .limit(1);
       return { ok: true, value: row ? toDomain(row) : null };
     } catch (e) {
-      return mapDbError(op, e, { config_id: id });
+      return mapDbError('verificationConfigStore.read', e, { config_id: id });
     }
   }
 

@@ -23,9 +23,12 @@ import {
 } from '../services/organisation-store/index.js';
 import { UserStoreFake, _setUserStore, buildCoordinator } from '../services/user-store/index.js';
 import {
+  CachedVerificationConfigStore,
   VerificationConfigStoreFake,
   _setVerificationConfigStore,
   buildVerificationConfig,
+  findActiveVerificationConfig,
+  type VerificationConfigCacheClient,
   type VerificationConfigStoreResult,
 } from '../services/verification-config/index.js';
 import {
@@ -731,31 +734,6 @@ describe('verification config routes', () => {
       expect((await update(record.config_id, { name: 'Second' }, '"1"')).statusCode).toBe(412);
     });
 
-    it('checks If-Match and merges against the stored row, not a cached read', async () => {
-      const record = await created();
-      await update(record.config_id, { attributes: [{ key: 'name', required: true }] }, '"1"');
-      // A cached read that missed the change: the old version, with a key the schema lacks.
-      const cachedRead = vi.spyOn(store, 'read').mockResolvedValue({
-        ok: true,
-        value: buildVerificationConfig({
-          id: record.config_id,
-          version: 1,
-          attributes: [{ key: 'shoe_size', required: true }],
-        }),
-      });
-
-      const res = await update(record.config_id, { name: 'Renamed' }, '"2"');
-
-      expect(res.statusCode).toBe(200);
-      expect(recordOf(res)).toMatchObject({
-        name: 'Renamed',
-        version: 3,
-        attributes: [{ key: 'name', required: true }],
-      });
-      expect(cachedRead).not.toHaveBeenCalled();
-      expect((await update(record.config_id, { name: 'Again' }, '"1"')).statusCode).toBe(412);
-    });
-
     it('answers 404 for an id no config has', async () => {
       const res = await update(MISSING_ID, { name: 'Renamed' }, '"1"');
       expect(res.statusCode).toBe(404);
@@ -921,22 +899,6 @@ describe('verification config routes', () => {
       expect(stale.statusCode).toBe(200);
     });
 
-    it('checks If-Match against the stored row, not a cached read', async () => {
-      const record = await created();
-      await update(record.config_id, { name: 'Renamed' }, '"1"');
-      const cachedRead = vi.spyOn(store, 'read').mockResolvedValue({
-        ok: true,
-        value: buildVerificationConfig({ id: record.config_id, version: 1 }),
-      });
-
-      expect((await retire(record.config_id, '"1"')).statusCode).toBe(412);
-      const res = await retire(record.config_id, '"2"');
-
-      expect(res.statusCode).toBe(200);
-      expect(recordOf(res)).toMatchObject({ status: 'retired', version: 3 });
-      expect(cachedRead).not.toHaveBeenCalled();
-    });
-
     it('answers 428 without If-Match', async () => {
       const record = await created();
       const res = await retire(record.config_id);
@@ -973,6 +935,73 @@ describe('verification config routes', () => {
       const record = await created();
       vi.spyOn(store, 'retire').mockResolvedValue(storeDown);
       expect((await retire(record.config_id, '"1"')).statusCode).toBe(503);
+    });
+  });
+
+  describe('when the cache clear fails after a write', () => {
+    /** Redis calls kept in a map. Adding to the generation always fails. */
+    const failingClear = (): VerificationConfigCacheClient => {
+      const values = new Map<string, string>();
+      return {
+        get: async (key) => values.get(key) ?? null,
+        set: async (key, value) => {
+          values.set(key, value);
+        },
+        setIfAbsent: async (key, value) => {
+          if (!values.has(key)) values.set(key, value);
+        },
+        incr: async () => {
+          throw new Error('redis down');
+        },
+      };
+    };
+
+    /** Puts the caching store in front of the fake, with a quiet logger. */
+    function useCache(): void {
+      const cached = new CachedVerificationConfigStore(store, failingClear(), {
+        ttlSeconds: 300,
+        timeoutMs: 250,
+        log: { warn: () => undefined, error: () => undefined },
+      });
+      _setVerificationConfigStore(cached);
+    }
+
+    it('read and list return the current version, and a save with that ETag succeeds', async () => {
+      useCache();
+      const record = await created();
+      const readUrl = `${BASE}/read/${record.config_id}`;
+      const listUrl = `${BASE}/list?config_type=vc&profile_type=seeker&schema_version=profile_1.0`;
+      // The console loads the config, then saves it; the clear after the save fails.
+      expect((await get(readUrl)).headers.etag).toBe('"1"');
+      expect((await get(listUrl)).statusCode).toBe(200);
+      expect((await update(record.config_id, { name: 'First' }, '"1"')).statusCode).toBe(200);
+
+      const read = await get(readUrl);
+      const listed = VerificationConfigListResponseSchema.parse((await get(listUrl)).json());
+
+      expect(read.headers.etag).toBe('"2"');
+      expect(recordOf(read)).toMatchObject({ name: 'First', version: 2 });
+      expect(listed.data[0]).toMatchObject({ name: 'First', version: 2 });
+      const saved = await update(record.config_id, { name: 'Second' }, read.headers.etag);
+      expect(saved.statusCode).toBe(200);
+      expect(saved.headers.etag).toBe('"3"');
+      const reread = await get(readUrl);
+      expect(reread.headers.etag).toBe('"3"');
+      const retired = await retire(record.config_id, reread.headers.etag);
+      expect(retired.statusCode).toBe(200);
+      expect(recordOf(retired)).toMatchObject({ status: 'retired', version: 4 });
+    });
+
+    it('the lookup of the active config is still served from the cache', async () => {
+      useCache();
+      const record = await created();
+      const lookups = vi.spyOn(store, 'findActive');
+
+      await findActiveVerificationConfig('vc', 'seeker', 'profile_1.0');
+      const second = await findActiveVerificationConfig('vc', 'seeker', 'profile_1.0');
+
+      expect(second.ok && second.value?.id).toBe(record.config_id);
+      expect(lookups).toHaveBeenCalledTimes(1);
     });
   });
 

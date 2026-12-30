@@ -106,15 +106,6 @@ export class InMemoryVerificationConfigStore extends VerificationConfigStoreBase
   }
 
   async read(id: string): Promise<VerificationConfigStoreResult<VerificationConfig | null>> {
-    return this.readStored(id);
-  }
-
-  async readFresh(id: string): Promise<VerificationConfigStoreResult<VerificationConfig | null>> {
-    return this.readStored(id);
-  }
-
-  /** Returns a copy of the stored config, or `null` when no config has this id. */
-  private readStored(id: string): VerificationConfigStoreResult<VerificationConfig | null> {
     const row = this.byId.get(id);
     return ok(row ? copyOf(row) : null);
   }
