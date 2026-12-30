@@ -17,7 +17,10 @@ export type RegistrationLinkRegistrationMode = string;
 
 export interface RegistrationLink {
   id: string;
+  /** The coordinator the link belongs to. */
   userId: string;
+  /** That coordinator's organisation (`organisations.id`). */
+  orgId: string;
   slug: string;
   domain: string;
   context: Record<string, unknown>;

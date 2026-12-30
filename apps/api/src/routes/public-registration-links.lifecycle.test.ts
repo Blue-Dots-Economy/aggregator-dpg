@@ -145,8 +145,6 @@ describe('POST /public/v1/aggregators/:orgSlug/registrations/:slug — lifecycle
     process.env.SIGNALSTACK_ACTING_ORG_ID = 'org_platform';
     process.env.SIGNALSTACK_ITEM_NETWORK = 'blue_dot';
 
-    // Coordinator seeded with a signalstackOrgId so the route doesn't bail
-    // with SIGNALSTACK_ORG_NOT_REGISTERED before it gets to onboard().
     userStore = new UserStoreFake();
     userStore.seed([
       buildCoordinator({
@@ -154,7 +152,6 @@ describe('POST /public/v1/aggregators/:orgSlug/registrations/:slug — lifecycle
         orgSlug: ORG_SLUG,
         name: 'Acme Aggregator',
         status: 'active',
-        signalstackOrgId: ORG_ID,
       }),
     ]);
     _setUserStore(userStore);
@@ -167,6 +164,7 @@ describe('POST /public/v1/aggregators/:orgSlug/registrations/:slug — lifecycle
     const liveLink: RegistrationLink = {
       id: LINK_ID,
       userId: AGG_ID,
+      orgId: ORG_ID,
       slug: LINK_SLUG,
       domain: 'seeker',
       context: {},
@@ -383,52 +381,6 @@ describe('POST /public/v1/aggregators/:orgSlug/registrations/:slug — lifecycle
     expect((r.json() as { error?: { code?: string } }).error?.code).toBe('CONSENT_REQUIRED');
   });
 
-  it('404s when the live link points at an aggregator that no longer exists', async () => {
-    _setUserStore(new UserStoreFake());
-    const r = await app.inject({
-      method: 'POST',
-      url: `/public/v1/aggregators/${ORG_SLUG}/registrations/${LINK_SLUG}`,
-      payload: { ...basePayload, phone: '+919876500099', email: 'noagg@example.com' },
-    });
-    expect(r.statusCode).toBe(404);
-    expect((r.json() as { error: { code: string } }).error.code).toBe('NOT_FOUND');
-  });
-
-  it('503s (DB_UNAVAILABLE) when the aggregator lookup fails', async () => {
-    userStore.findById = async () => ({
-      ok: false,
-      error: { code: 'DB_UNAVAILABLE', message: 'db down' },
-    });
-    const r = await app.inject({
-      method: 'POST',
-      url: `/public/v1/aggregators/${ORG_SLUG}/registrations/${LINK_SLUG}`,
-      payload: { ...basePayload, phone: '+919876500098', email: 'lookupfail@example.com' },
-    });
-    expect(r.statusCode).toBe(503);
-    expect((r.json() as { error: { code: string } }).error.code).toBe('DB_UNAVAILABLE');
-  });
-
-  it('503s (SIGNALSTACK_ORG_NOT_REGISTERED) when the aggregator has no signalstack org id on file', async () => {
-    userStore.seed([
-      buildCoordinator({
-        id: AGG_ID,
-        orgSlug: ORG_SLUG,
-        name: 'Acme Aggregator',
-        status: 'active',
-        signalstackOrgId: null,
-      }),
-    ]);
-    const r = await app.inject({
-      method: 'POST',
-      url: `/public/v1/aggregators/${ORG_SLUG}/registrations/${LINK_SLUG}`,
-      payload: { ...basePayload, phone: '+919876500097', email: 'noorg@example.com' },
-    });
-    expect(r.statusCode).toBe(503);
-    expect((r.json() as { error: { code: string } }).error.code).toBe(
-      'SIGNALSTACK_ORG_NOT_REGISTERED',
-    );
-  });
-
   it('502s (SIGNALSTACK_PUSH_FAILED) when the signalstack push fails for a non-U18 reason', async () => {
     signalstack.onboard = async () =>
       err(
@@ -563,6 +515,7 @@ describe('POST /public/v1/aggregators/:orgSlug/registrations/:slug — lifecycle
       new StubRegistrationLinksStore({
         id: LINK_ID,
         userId: AGG_ID,
+        orgId: ORG_ID,
         slug: LINK_SLUG,
         domain: 'seeker',
         context: {},

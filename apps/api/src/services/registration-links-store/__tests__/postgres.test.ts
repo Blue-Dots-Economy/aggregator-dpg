@@ -71,6 +71,7 @@ function makeRow(overrides: Partial<RegistrationLink> = {}): RegistrationLink {
   return {
     id: 'link-1',
     userId: 'agg-1',
+    orgId: 'org-1',
     slug: 'my-link',
     domain: 'seeker',
     context: {},

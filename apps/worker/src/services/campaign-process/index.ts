@@ -362,6 +362,7 @@ async function decryptAndMarkItems(
   for (const chunk of chunkArray(itemIds, deps.config.decryptChunk)) {
     const query: SignalStackFetchDecryptedProfilesQuery = {
       actingOrgId: job.signalstackOrgId,
+      coordinatorId: null,
       itemIds: chunk,
       // Contact mode asks for contact fields only, no item_state.
       ...(contactOnly ? { fields: [], contact: ['name', 'email', 'phone'] } : {}),

@@ -110,19 +110,21 @@ export function registerPublicLookupRoute(base: FastifyInstance): void {
       // Validated by the route's `querystring` schema, including email-or-phone.
       const q = req.query;
 
-      // Unknown slug and missing signalstack org both answer 404, so slugs
-      // cannot be enumerated.
+      // An unknown slug and a coordinator without an organisation both answer 404.
       const aggLookup = await getUserStore().findBySlug(orgSlug);
       if (!aggLookup.ok) {
         throw httpError('DB_UNAVAILABLE', {
           fields: { sub_operation: 'userStore.findBySlug' },
         });
       }
-      if (!aggLookup.value || !aggLookup.value.signalstackOrgId) {
+      if (!aggLookup.value?.parentOrgId) {
         log.warn({ status: 'failure', sub: 'aggregator.not_found' });
         throw httpError('NOT_FOUND', { detail: 'Unknown aggregator.' });
       }
-      const actingOrgId = aggLookup.value.signalstackOrgId;
+      const caller = {
+        actingOrgId: aggLookup.value.parentOrgId,
+        coordinatorId: aggLookup.value.id,
+      };
 
       // Normalise to E.164, the form onboarding writes. Any valid number finds a stored person.
       let phoneNumber: string | undefined;
@@ -144,7 +146,7 @@ export function registerPublicLookupRoute(base: FastifyInstance): void {
       }
 
       const probe = await ss.probeUser({
-        actingOrgId,
+        ...caller,
         requestId: req.id,
         ...(q.email ? { email: q.email } : {}),
         ...(phoneNumber ? { phoneNumber } : {}),
