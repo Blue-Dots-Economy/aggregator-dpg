@@ -163,24 +163,6 @@ export function verificationConfigStoreContract(
       });
     });
 
-    describe('readFresh', () => {
-      it('returns the config as stored, active or retired', async () => {
-        const created = await create();
-        expect(valueOf(await store.readFresh(created.id))).toEqual(created);
-        valueOf(await store.retire(created.id, 1, ADMIN));
-        expect(valueOf(await store.readFresh(created.id))).toMatchObject({
-          status: 'retired',
-          version: 2,
-        });
-      });
-
-      it('returns null for an id no config has, and for text that is not an id', async () => {
-        expect(await store.readFresh(MISSING_ID)).toEqual({ ok: true, value: null });
-        expect(await store.readFresh('not-a-uuid')).toEqual({ ok: true, value: null });
-        expect(await store.readFresh('')).toEqual({ ok: true, value: null });
-      });
-    });
-
     describe('read', () => {
       it('returns null for an id no config has', async () => {
         expect(await store.read(MISSING_ID)).toEqual({ ok: true, value: null });

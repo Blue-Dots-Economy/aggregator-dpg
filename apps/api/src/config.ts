@@ -378,14 +378,16 @@ const ConfigSchema = z.object({
    */
   SIGNALS_BUNDLE_CACHE_MS: z.coerce.number().int().min(0).default(60_000),
   /**
-   * How long a verification config read stays in the Redis cache, in seconds.
-   * A change made on any replica clears the cache at once; this limit only
-   * bounds a stale entry when that clear fails. `0` turns the cache off.
+   * How long the lookup of the active verification config of a profile type
+   * and schema version stays in the Redis cache, in seconds. The console's
+   * list and read are not cached. A change made on any replica clears the
+   * cache at once; this limit only bounds a stale entry when that clear
+   * fails. `0` turns the cache off.
    */
   VERIFICATION_CONFIG_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).default(300),
   /**
    * Longest wait for one Redis call of the verification config cache, in
-   * milliseconds. After it a read goes to the database and a warning is logged.
+   * milliseconds. After it the lookup goes to the database and a warning is logged.
    */
   VERIFICATION_CONFIG_CACHE_TIMEOUT_MS: VerificationConfigCacheTimeoutSchema,
   /**

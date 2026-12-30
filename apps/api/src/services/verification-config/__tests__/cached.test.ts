@@ -19,7 +19,6 @@ import { verificationConfigStoreContract } from './contract.js';
 const ADMIN = '00000000-0000-4000-8000-00000000ad01';
 const ID = '00000000-0000-4000-8000-0000000000c1';
 const OTHER_ID = '00000000-0000-4000-8000-0000000000c2';
-const MISSING_ID = '00000000-0000-4000-8000-0000000000ff';
 const TTL_SECONDS = 300;
 const TIMEOUT_MS = 250;
 const GENERATION_KEY = 'verification-configs:generation';
@@ -97,127 +96,55 @@ verificationConfigStoreContract(
 );
 
 describe('CachedVerificationConfigStore', () => {
-  describe('read', () => {
-    it('serves the second read from the cache, with dates restored', async () => {
-      const { inner, store } = setup();
+  describe('read and list', () => {
+    it('read goes to the inner store every time and never to Redis', async () => {
+      const { inner, redis, store } = setup();
       const read = vi.spyOn(inner, 'read');
 
       const first = await store.read(ID);
       const second = await store.read(ID);
 
-      expect(read).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledTimes(2);
       expect(second).toEqual(first);
-      expect(second).toEqual({ ok: true, value: buildVerificationConfig({ id: ID }) });
-      expect(second.ok && second.value?.createdAt).toBeInstanceOf(Date);
-    });
-
-    it('stores the record under the generation and id, with the time limit', async () => {
-      const { redis, store } = setup();
-      await store.read(ID);
-      expect(redis.entryKeys()).toEqual([`verification-configs:${NOW_MS}:read:${ID}`]);
-      expect(redis.ttls.get(`verification-configs:${NOW_MS}:read:${ID}`)).toBe(TTL_SECONDS);
-    });
-
-    it('does not cache a config that is not found', async () => {
-      const { inner, redis, store } = setup();
-      const read = vi.spyOn(inner, 'read');
-
-      expect(await store.read(MISSING_ID)).toEqual({ ok: true, value: null });
-      expect(await store.read(MISSING_ID)).toEqual({ ok: true, value: null });
-
-      expect(read).toHaveBeenCalledTimes(2);
-      expect(redis.entryKeys()).toEqual([]);
-    });
-
-    it('does not cache an error result', async () => {
-      const { inner, redis, store } = setup();
-      const failure = {
-        ok: false,
-        error: { code: 'DB_UNAVAILABLE', message: 'forced' },
-      } as const;
-      const read = vi.spyOn(inner, 'read').mockResolvedValue(failure);
-
-      expect(await store.read(ID)).toEqual(failure);
-      expect(await store.read(ID)).toEqual(failure);
-
-      expect(read).toHaveBeenCalledTimes(2);
-      expect(redis.entryKeys()).toEqual([]);
-    });
-
-    it('does not use the cache for an id that is not a uuid', async () => {
-      const { redis, store } = setup();
-      expect(await store.read('x:list:y')).toEqual({ ok: true, value: null });
       expect(redis.calls).toBe(0);
     });
 
-    it('treats a value that does not parse as a miss and logs a warning', async () => {
-      const { inner, redis, log, store } = setup();
-      const read = vi.spyOn(inner, 'read');
-      redis.values.set(`verification-configs:${NOW_MS}:read:${ID}`, '{"id":42}');
-
-      const result = await store.read(ID);
-
-      expect(result).toEqual({ ok: true, value: buildVerificationConfig({ id: ID }) });
-      expect(read).toHaveBeenCalledTimes(1);
-      expect(log.warn).toHaveBeenCalledTimes(1);
-      expect(log.warn).toHaveBeenCalledWith(
-        expect.objectContaining({
-          operation: 'verificationConfigCache.read',
-          status: 'failure',
-          error: 'cache_value_invalid',
-        }),
-      );
-      // The good value replaces the bad one.
-      await store.read(ID);
-      expect(read).toHaveBeenCalledTimes(1);
-    });
-
-    it('treats a value that is not JSON as a miss', async () => {
-      const { inner, redis, log, store } = setup();
-      const read = vi.spyOn(inner, 'read');
-      redis.values.set(`verification-configs:${NOW_MS}:read:${ID}`, 'not json');
-
-      expect((await store.read(ID)).ok).toBe(true);
-      expect(read).toHaveBeenCalledTimes(1);
-      expect(log.warn).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('list', () => {
-    it('serves the same filter from the cache', async () => {
-      const { inner, store } = setup();
-      const list = vi.spyOn(inner, 'list');
-
-      const first = await store.list(ACTIVE_FILTER);
-      const second = await store.list({ limit: 20, status: 'active', cursor: undefined });
-
-      expect(list).toHaveBeenCalledTimes(1);
-      expect(second).toEqual(first);
-      expect(second.ok && second.value.items[0]?.updatedAt).toBeInstanceOf(Date);
-    });
-
-    it('misses for a different filter', async () => {
+    it('list goes to the inner store every time and never to Redis', async () => {
       const { inner, redis, store } = setup();
       const list = vi.spyOn(inner, 'list');
 
       await store.list(ACTIVE_FILTER);
-      await store.list({ ...ACTIVE_FILTER, status: 'all' });
-      await store.list({ ...ACTIVE_FILTER, profileType: 'seeker' });
-      await store.list({ ...ACTIVE_FILTER, limit: 5 });
+      const second = await store.list(ACTIVE_FILTER);
 
-      expect(list).toHaveBeenCalledTimes(4);
-      expect(redis.entryKeys()).toHaveLength(4);
-      for (const key of redis.entryKeys()) {
-        expect(key).toMatch(new RegExp(`^verification-configs:${NOW_MS}:list:[0-9a-f]{64}$`));
-        expect(redis.ttls.get(key)).toBe(TTL_SECONDS);
-      }
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(second.ok && second.value.items).toHaveLength(1);
+      expect(redis.calls).toBe(0);
     });
 
-    it('does not cache a bad cursor', async () => {
+    it('return the stored version after a write whose cache clear failed', async () => {
       const { redis, store } = setup();
-      const result = await store.list({ ...ACTIVE_FILTER, cursor: 'nope' });
-      expect(result.ok === false && result.error.code).toBe('INVALID_CURSOR');
-      expect(redis.entryKeys()).toEqual([]);
+      await store.findActive('vc', 'seeker', 'profile_1.0');
+      redis.failIncr = new Error('redis down');
+      await store.update(ID, { name: 'Renamed' }, 1, ADMIN);
+
+      const read = await store.read(ID);
+      const listed = await store.list(ACTIVE_FILTER);
+      const active = await store.findActive('vc', 'seeker', 'profile_1.0');
+
+      expect(read.ok && read.value).toMatchObject({ name: 'Renamed', version: 2 });
+      expect(listed.ok && listed.value.items[0]).toMatchObject({ name: 'Renamed', version: 2 });
+      // The lookup for issuing is the only cached read; it is stale until its time limit.
+      expect(active.ok && active.value?.version).toBe(1);
+      const saved = await store.update(ID, { name: 'Again' }, 2, ADMIN);
+      expect(saved.ok && saved.value.version).toBe(3);
+    });
+
+    it('work while Redis does not answer', async () => {
+      const { redis, log, store } = setup();
+      redis.hang = true;
+      expect((await store.read(ID)).ok).toBe(true);
+      expect((await store.list(ACTIVE_FILTER)).ok).toBe(true);
+      expect(log.warn).not.toHaveBeenCalled();
     });
   });
 
@@ -262,37 +189,58 @@ describe('CachedVerificationConfigStore', () => {
       expect(second.ok && second.value?.id).toBe(OTHER_ID);
       expect(redis.entryKeys()).toHaveLength(2);
     });
+
+    it('restores dates and does not cache an error result', async () => {
+      const { inner, redis, store } = setup();
+      await store.findActive('vc', 'seeker', 'profile_1.0');
+      const cached = await store.findActive('vc', 'seeker', 'profile_1.0');
+      expect(cached).toEqual({ ok: true, value: buildVerificationConfig({ id: ID }) });
+      expect(cached.ok && cached.value?.createdAt).toBeInstanceOf(Date);
+
+      const failure = { ok: false, error: { code: 'DB_UNAVAILABLE', message: 'forced' } } as const;
+      vi.spyOn(inner, 'findActive').mockResolvedValue(failure);
+      expect(await store.findActive('vc', 'provider', 'job_posting_1.0')).toEqual(failure);
+      expect(redis.entryKeys()).toHaveLength(1);
+    });
+
+    it.each(['{"id":42}', 'not json'])(
+      'treats the cached value %s as a miss and logs one warning',
+      async (value) => {
+        const { inner, redis, log, store } = setup();
+        await store.findActive('vc', 'seeker', 'profile_1.0');
+        const [key] = redis.entryKeys();
+        redis.values.set(key ?? '', value);
+        const findActive = vi.spyOn(inner, 'findActive');
+
+        const result = await store.findActive('vc', 'seeker', 'profile_1.0');
+
+        expect(result.ok && result.value?.id).toBe(ID);
+        expect(findActive).toHaveBeenCalledTimes(1);
+        expect(log.warn).toHaveBeenCalledTimes(1);
+        expect(log.warn).toHaveBeenCalledWith(
+          expect.objectContaining({
+            operation: 'verificationConfigCache.read',
+            status: 'failure',
+            error: 'cache_value_invalid',
+          }),
+        );
+        // The good value replaces the bad one.
+        await store.findActive('vc', 'seeker', 'profile_1.0');
+        expect(findActive).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 
   describe('after a write', () => {
-    /** Fills the read, list and active entries and returns spies on the inner reads. */
+    /** Fills the active entry and returns a spy on the inner lookup. */
     async function warm(ctx: ReturnType<typeof setup>) {
-      await ctx.store.read(ID);
-      await ctx.store.list(ACTIVE_FILTER);
       await ctx.store.findActive('vc', 'seeker', 'profile_1.0');
-      return {
-        read: vi.spyOn(ctx.inner, 'read'),
-        list: vi.spyOn(ctx.inner, 'list'),
-        findActive: vi.spyOn(ctx.inner, 'findActive'),
-      };
+      return vi.spyOn(ctx.inner, 'findActive');
     }
 
-    /** Reads all three again and checks each one reached the inner store. */
-    async function expectAllMiss(
-      ctx: ReturnType<typeof setup>,
-      spies: Awaited<ReturnType<typeof warm>>,
-    ) {
-      await ctx.store.read(ID);
-      await ctx.store.list(ACTIVE_FILTER);
-      await ctx.store.findActive('vc', 'seeker', 'profile_1.0');
-      expect(spies.read).toHaveBeenCalledTimes(1);
-      expect(spies.list).toHaveBeenCalledTimes(1);
-      expect(spies.findActive).toHaveBeenCalledTimes(1);
-    }
-
-    it('create clears read, list and active entries', async () => {
+    it('create clears the active entries', async () => {
       const ctx = setup();
-      const spies = await warm(ctx);
+      const findActive = await warm(ctx);
 
       const created = await ctx.store.create(
         {
@@ -310,32 +258,31 @@ describe('CachedVerificationConfigStore', () => {
 
       expect(created.ok).toBe(true);
       expect(ctx.redis.values.get(GENERATION_KEY)).toBe(String(NOW_MS + 1));
-      await expectAllMiss(ctx, spies);
-      const listed = await ctx.store.list(ACTIVE_FILTER);
-      expect(listed.ok && listed.value.items).toHaveLength(2);
+      await ctx.store.findActive('vc', 'seeker', 'profile_1.0');
+      expect(findActive).toHaveBeenCalledTimes(1);
     });
 
-    it('update clears read, list and active entries', async () => {
+    it('update clears the active entries', async () => {
       const ctx = setup();
-      const spies = await warm(ctx);
+      const findActive = await warm(ctx);
 
       const updated = await ctx.store.update(ID, { name: 'Renamed' }, 1, ADMIN);
 
       expect(updated.ok && updated.value.version).toBe(2);
-      await expectAllMiss(ctx, spies);
-      const read = await ctx.store.read(ID);
-      expect(read.ok && read.value?.name).toBe('Renamed');
+      const active = await ctx.store.findActive('vc', 'seeker', 'profile_1.0');
+      expect(findActive).toHaveBeenCalledTimes(1);
+      expect(active.ok && active.value?.name).toBe('Renamed');
     });
 
-    it('retire clears read, list and active entries', async () => {
+    it('retire clears the active entries', async () => {
       const ctx = setup();
-      const spies = await warm(ctx);
+      const findActive = await warm(ctx);
 
       const retired = await ctx.store.retire(ID, 1, ADMIN);
 
       expect(retired.ok && retired.value.status).toBe('retired');
-      await expectAllMiss(ctx, spies);
       const active = await ctx.store.findActive('vc', 'seeker', 'profile_1.0');
+      expect(findActive).toHaveBeenCalledTimes(1);
       expect(active).toEqual({ ok: true, value: null });
     });
 
@@ -347,20 +294,6 @@ describe('CachedVerificationConfigStore', () => {
 
       expect(stale.ok === false && stale.error.code).toBe('VERSION_MISMATCH');
       expect(ctx.redis.values.get(GENERATION_KEY)).toBe(String(NOW_MS));
-    });
-
-    it('checks the expected version against the inner store, not a cached record', async () => {
-      const ctx = setup();
-      await ctx.store.read(ID);
-      // Another replica changed the config and its clear did not reach this cache.
-      await ctx.inner.update(ID, { name: 'Changed elsewhere' }, 1, ADMIN);
-
-      const cached = await ctx.store.read(ID);
-      expect(cached.ok && cached.value?.version).toBe(1);
-      const stale = await ctx.store.update(ID, { name: 'Mine' }, 1, ADMIN);
-      expect(stale.ok === false && stale.error.code).toBe('VERSION_MISMATCH');
-      const retire = await ctx.store.retire(ID, 1, ADMIN);
-      expect(retire.ok === false && retire.error.code).toBe('VERSION_MISMATCH');
     });
 
     it('still succeeds and logs an error when the clear fails', async () => {
@@ -382,40 +315,13 @@ describe('CachedVerificationConfigStore', () => {
     });
   });
 
-  describe('readFresh', () => {
-    it('reads the inner store and leaves the cache alone', async () => {
-      const { inner, redis, store } = setup();
-      await store.read(ID);
-      await inner.update(ID, { name: 'Changed elsewhere' }, 1, ADMIN);
-      const calls = redis.calls;
-
-      const cached = await store.read(ID);
-      const fresh = await store.readFresh(ID);
-
-      expect(cached.ok && cached.value?.version).toBe(1);
-      expect(fresh.ok && fresh.value).toMatchObject({ name: 'Changed elsewhere', version: 2 });
-      // Only the cached read reached Redis.
-      expect(redis.calls).toBe(calls + 2);
-    });
-
-    it('works while Redis does not answer', async () => {
-      const { redis, log, store } = setup();
-      redis.hang = true;
-      const fresh = await store.readFresh(ID);
-      expect(fresh.ok && fresh.value?.id).toBe(ID);
-      expect(redis.calls).toBe(0);
-      expect(log.warn).not.toHaveBeenCalled();
-    });
-  });
-
   describe('the generation key', () => {
     it('is seeded once from the clock when it is missing', async () => {
       const { redis, store } = setup();
       expect(redis.values.has(GENERATION_KEY)).toBe(false);
 
-      await store.read(ID);
-      await store.read(ID);
-      await store.list(ACTIVE_FILTER);
+      await store.findActive('vc', 'seeker', 'profile_1.0');
+      await store.findActive('vc', 'seeker', 'profile_1.0');
 
       expect(redis.values.get(GENERATION_KEY)).toBe(String(NOW_MS));
     });
@@ -430,47 +336,54 @@ describe('CachedVerificationConfigStore', () => {
           timeoutMs: TIMEOUT_MS,
           now: () => nowMs,
         });
-      const read = vi.spyOn(inner, 'read');
+      const findActive = vi.spyOn(inner, 'findActive');
 
-      await Promise.all([storeAt(NOW_MS).read(ID), storeAt(NOW_MS + 5).read(ID)]);
+      await Promise.all([
+        storeAt(NOW_MS).findActive('vc', 'seeker', 'profile_1.0'),
+        storeAt(NOW_MS + 5).findActive('vc', 'seeker', 'profile_1.0'),
+      ]);
 
       const generation = redis.values.get(GENERATION_KEY);
       expect([String(NOW_MS), String(NOW_MS + 5)]).toContain(generation);
-      expect(redis.entryKeys()).toEqual([`verification-configs:${generation}:read:${ID}`]);
+      expect(redis.entryKeys()).toHaveLength(1);
+      expect(redis.entryKeys()[0]).toContain(`verification-configs:${generation}:active:`);
       // Both readers now share the entry.
-      await storeAt(NOW_MS + 9).read(ID);
-      expect(read).toHaveBeenCalledTimes(2);
+      await storeAt(NOW_MS + 9).findActive('vc', 'seeker', 'profile_1.0');
+      expect(findActive).toHaveBeenCalledTimes(2);
     });
 
     it('does not read entries of a low generation after the key is lost', async () => {
       const { inner, redis, store } = setup();
+      await store.findActive('vc', 'seeker', 'profile_1.0');
+      const [key] = redis.entryKeys();
       const stale = JSON.stringify(buildVerificationConfig({ id: ID, name: 'Stale', version: 9 }));
-      redis.values.set(`verification-configs:0:read:${ID}`, stale);
-      redis.values.set(`verification-configs:1:read:${ID}`, stale);
-      const read = vi.spyOn(inner, 'read');
+      redis.values.clear();
+      redis.values.set((key ?? '').replace(String(NOW_MS), '0'), stale);
+      redis.values.set((key ?? '').replace(String(NOW_MS), '1'), stale);
+      const findActive = vi.spyOn(inner, 'findActive');
 
-      const result = await store.read(ID);
+      const result = await store.findActive('vc', 'seeker', 'profile_1.0');
 
       expect(result.ok && result.value?.name).toBe('Seeker credential');
-      expect(read).toHaveBeenCalledTimes(1);
+      expect(findActive).toHaveBeenCalledTimes(1);
     });
 
     it('continues from the seeded value when a write follows a key loss', async () => {
       const { redis, store } = setup();
-      await store.read(ID);
+      await store.findActive('vc', 'seeker', 'profile_1.0');
       redis.values.delete(GENERATION_KEY);
 
       await store.update(ID, { name: 'Renamed' }, 1, ADMIN);
 
       expect(redis.values.get(GENERATION_KEY)).toBe(String(NOW_MS + 1));
-      const read = await store.read(ID);
-      expect(read.ok && read.value?.name).toBe('Renamed');
+      const active = await store.findActive('vc', 'seeker', 'profile_1.0');
+      expect(active.ok && active.value?.name).toBe('Renamed');
     });
 
     it('reads from the inner store when the stored generation is not a number', async () => {
       const { redis, log, store } = setup();
       redis.values.set(GENERATION_KEY, 'abc');
-      const result = await store.read(ID);
+      const result = await store.findActive('vc', 'seeker', 'profile_1.0');
       expect(result.ok && result.value?.id).toBe(ID);
       expect(log.warn).toHaveBeenCalledTimes(1);
       expect(redis.entryKeys()).toEqual([]);
@@ -478,15 +391,15 @@ describe('CachedVerificationConfigStore', () => {
   });
 
   describe('when Redis fails', () => {
-    it('reads from the inner store and logs one warning per call', async () => {
+    it('looks up in the inner store and logs one warning per call', async () => {
       const { inner, redis, log, store } = setup();
       redis.failGet = new Error('redis down');
-      const read = vi.spyOn(inner, 'read');
+      const findActive = vi.spyOn(inner, 'findActive');
 
-      const result = await store.read(ID);
+      const result = await store.findActive('vc', 'seeker', 'profile_1.0');
 
       expect(result.ok && result.value?.id).toBe(ID);
-      expect(read).toHaveBeenCalledTimes(1);
+      expect(findActive).toHaveBeenCalledTimes(1);
       expect(log.warn).toHaveBeenCalledTimes(1);
       expect(log.warn).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -497,23 +410,11 @@ describe('CachedVerificationConfigStore', () => {
       );
     });
 
-    it('falls back for list and findActive too', async () => {
-      const { redis, log, store } = setup();
-      redis.failGet = new Error('redis down');
-
-      const listed = await store.list(ACTIVE_FILTER);
-      const active = await store.findActive('vc', 'seeker', 'profile_1.0');
-
-      expect(listed.ok && listed.value.items).toHaveLength(1);
-      expect(active.ok && active.value?.id).toBe(ID);
-      expect(log.warn).toHaveBeenCalledTimes(2);
-    });
-
     it('returns the record and logs one warning when only the cache write fails', async () => {
       const { redis, log, store } = setup();
       redis.failSet = new Error('redis read-only');
 
-      const result = await store.read(ID);
+      const result = await store.findActive('vc', 'seeker', 'profile_1.0');
 
       expect(result.ok && result.value?.id).toBe(ID);
       expect(log.warn).toHaveBeenCalledTimes(1);
@@ -523,10 +424,10 @@ describe('CachedVerificationConfigStore', () => {
       const { redis, log, store } = setup({ timeoutMs: 10 });
       redis.hang = true;
 
-      const read = await store.read(ID);
+      const active = await store.findActive('vc', 'seeker', 'profile_1.0');
       const updated = await store.update(ID, { name: 'Renamed' }, 1, ADMIN);
 
-      expect(read.ok && read.value?.id).toBe(ID);
+      expect(active.ok && active.value?.id).toBe(ID);
       expect(updated.ok && updated.value.name).toBe('Renamed');
       expect(log.warn).toHaveBeenCalledTimes(1);
       expect(log.error).toHaveBeenCalledTimes(1);
@@ -536,16 +437,14 @@ describe('CachedVerificationConfigStore', () => {
   describe('with a time limit of 0', () => {
     it('never calls Redis', async () => {
       const { inner, redis, store } = setup({ ttlSeconds: 0 });
-      const read = vi.spyOn(inner, 'read');
+      const findActive = vi.spyOn(inner, 'findActive');
 
-      await store.read(ID);
-      await store.read(ID);
-      await store.list(ACTIVE_FILTER);
+      await store.findActive('vc', 'seeker', 'profile_1.0');
       await store.findActive('vc', 'seeker', 'profile_1.0');
       await store.update(ID, { name: 'Renamed' }, 1, ADMIN);
       await store.retire(ID, 2, ADMIN);
 
-      expect(read).toHaveBeenCalledTimes(2);
+      expect(findActive).toHaveBeenCalledTimes(2);
       expect(redis.calls).toBe(0);
     });
   });

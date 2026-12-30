@@ -161,23 +161,15 @@ export abstract class VerificationConfigStoreBase {
   ): Promise<VerificationConfigStoreResult<VerificationConfig>>;
 
   /**
-   * Reads one config, active or retired.
+   * Reads one config, active or retired, as stored now.
+   *
+   * No implementation answers from a cache. A caller compares the version
+   * with the one its own caller sent, or builds a change on this content.
    *
    * @param id - The config id.
    * @returns The config, or `null` when no config has this id.
    */
   abstract read(id: string): Promise<VerificationConfigStoreResult<VerificationConfig | null>>;
-
-  /**
-   * Reads one config from the system of record, never from a cache.
-   *
-   * A caller that compares the version with the one its own caller sent, or
-   * that builds a change on the stored content, uses this instead of `read`.
-   *
-   * @param id - The config id.
-   * @returns The config as stored now, or `null` when no config has this id.
-   */
-  abstract readFresh(id: string): Promise<VerificationConfigStoreResult<VerificationConfig | null>>;
 
   /**
    * Changes an active config when its version is the expected one.

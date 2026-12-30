@@ -1,27 +1,26 @@
 /**
  * Caching verification config store, in `@aggregator-dpg/api`.
  *
- * Wraps another store and keeps the results of `read`, `list` and
- * `findActive` in Redis, so every API replica shares them. Each key carries a
- * generation number that is also held in Redis. A successful `create`,
- * `update` or `retire` increases the generation, so entries written before it
- * are not read again and expire by their time limit. When Redis has no
- * generation, it is set to the current time in milliseconds, so it is above
- * every generation used before the key was lost.
+ * Wraps another store and keeps the results of `findActive` in Redis, so
+ * every API replica shares them. `findActive` is the lookup the code that
+ * issues credentials makes. `list` and `read` serve the admin console and go
+ * straight to the wrapped store, so the console always gets the stored
+ * version to send back as `If-Match`.
+ *
+ * Each key carries a generation number that is also held in Redis. A
+ * successful `create`, `update` or `retire` increases the generation, so
+ * entries written before it are not read again and expire by their time
+ * limit. When Redis has no generation, it is set to the current time in
+ * milliseconds, so it is above every generation used before the key was lost.
  *
  * Keys:
  *   verification-configs:generation
- *   verification-configs:{generation}:read:{config id}
- *   verification-configs:{generation}:list:{sha256 of the filter}
  *   verification-configs:{generation}:active:{type}:{profile type}:{schema version}
  *
- * The cache never fails a call. When Redis fails or is slow, reads go to the
- * wrapped store and writes still succeed. `readFresh` and the version check
- * of `update` and `retire` are the wrapped store's and never use a cached
- * record.
+ * The cache never fails a call. When Redis fails or is slow, the lookup goes
+ * to the wrapped store and writes still succeed.
  */
 
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { errorMessage } from '@aggregator-dpg/shared-primitives/errors';
 import {
@@ -39,8 +38,6 @@ import {
   type VerificationConfigStoreResult,
   type VerificationConfigType,
 } from './interface.js';
-import { isUuid } from './ids.js';
-import { pageSizeOf } from './paging.js';
 
 /** First segment of every key this cache writes. */
 const KEY_PREFIX = 'verification-configs';
@@ -68,9 +65,9 @@ export interface VerificationConfigCacheLogger {
 
 /** Settings of {@link CachedVerificationConfigStore}. */
 export interface VerificationConfigCacheOptions {
-  /** How long an entry is kept, in seconds. `0` turns the cache off. */
+  /** How long a cached lookup is kept, in seconds. `0` turns the cache off. */
   ttlSeconds: number;
-  /** Longest wait for one Redis call, in milliseconds. After it a read goes to the wrapped store. */
+  /** Longest wait for one Redis call, in milliseconds. After it the lookup goes to the wrapped store. */
   timeoutMs: number;
   /** Where warnings and errors go; default the API logger. */
   log?: VerificationConfigCacheLogger;
@@ -101,12 +98,6 @@ const CachedConfigSchema: z.ZodType<VerificationConfig> = z.strictObject({
   retiredBy: z.string().nullable(),
 });
 
-/** A cached list page. */
-const CachedPageSchema: z.ZodType<VerificationConfigPage> = z.strictObject({
-  items: z.array(CachedConfigSchema),
-  nextCursor: z.string().nullable(),
-});
-
 /** Thrown inside this module when a Redis call takes longer than the timeout. */
 class CacheTimeoutError extends Error {
   constructor(timeoutMs: number) {
@@ -120,20 +111,7 @@ function segment(value: string): string {
   return Buffer.from(value, 'utf8').toString('base64url');
 }
 
-/** Hashes the filter fields that decide a list page, with the page size the store will use. */
-function filterHash(filter: VerificationConfigFilter): string {
-  const normalised = [
-    filter.configType ?? null,
-    filter.profileType ?? null,
-    filter.schemaVersion ?? null,
-    filter.status,
-    pageSizeOf(filter.limit),
-    filter.cursor ?? null,
-  ];
-  return createHash('sha256').update(JSON.stringify(normalised), 'utf8').digest('hex');
-}
-
-/** A {@link VerificationConfigStoreBase} that caches the reads of another store in Redis. */
+/** A {@link VerificationConfigStoreBase} that caches the active-config lookup of another store in Redis. */
 export class CachedVerificationConfigStore extends VerificationConfigStoreBase {
   private readonly ttlSeconds: number;
   private readonly timeoutMs: number;
@@ -160,12 +138,7 @@ export class CachedVerificationConfigStore extends VerificationConfigStoreBase {
   override async list(
     filter: VerificationConfigFilter,
   ): Promise<VerificationConfigStoreResult<VerificationConfigPage>> {
-    return this.readThrough<VerificationConfigPage>(
-      'list',
-      `list:${filterHash(filter)}`,
-      CachedPageSchema,
-      () => this.inner.list(filter),
-    );
+    return this.inner.list(filter);
   }
 
   override async create(
@@ -180,20 +153,7 @@ export class CachedVerificationConfigStore extends VerificationConfigStoreBase {
   override async read(
     id: string,
   ): Promise<VerificationConfigStoreResult<VerificationConfig | null>> {
-    // No config has an id of another form, and "not found" is not cached.
-    if (!isUuid(id)) return this.inner.read(id);
-    return this.readThrough<VerificationConfig | null>(
-      'read',
-      `read:${id}`,
-      CachedConfigSchema,
-      () => this.inner.read(id),
-    );
-  }
-
-  override async readFresh(
-    id: string,
-  ): Promise<VerificationConfigStoreResult<VerificationConfig | null>> {
-    return this.inner.readFresh(id);
+    return this.inner.read(id);
   }
 
   override async update(
@@ -217,57 +177,33 @@ export class CachedVerificationConfigStore extends VerificationConfigStoreBase {
     return result;
   }
 
+  /**
+   * Returns the cached active config of a scope, or reads it from the wrapped store and caches it.
+   *
+   * "No active config" and an error result are not cached. At most one warning is logged per call.
+   */
   override async findActive(
     configType: VerificationConfigType,
     profileType: string,
     schemaVersion: string,
   ): Promise<VerificationConfigStoreResult<VerificationConfig | null>> {
-    const suffix = `active:${configType}:${segment(profileType)}:${segment(schemaVersion)}`;
-    return this.readThrough<VerificationConfig | null>(
-      'findActive',
-      suffix,
-      CachedConfigSchema,
-      () => this.inner.findActive(configType, profileType, schemaVersion),
-    );
-  }
-
-  /**
-   * Returns the cached value of a key, or loads it from the wrapped store and caches it.
-   *
-   * A `null` value and an error result are returned without being cached.
-   * At most one warning is logged per call.
-   *
-   * @param method - The store method, for the log.
-   * @param suffix - The key after the generation.
-   * @param schema - Parses a cached value back into its type.
-   * @param load - Reads from the wrapped store.
-   */
-  private async readThrough<V>(
-    method: string,
-    suffix: string,
-    schema: z.ZodType<NonNullable<V>>,
-    load: () => Promise<VerificationConfigStoreResult<V>>,
-  ): Promise<VerificationConfigStoreResult<V>> {
+    const load = () => this.inner.findActive(configType, profileType, schemaVersion);
     if (this.ttlSeconds === 0) return load();
 
     let warned = false;
     const warn = (error: string): void => {
       if (warned) return;
       warned = true;
-      this.log.warn({
-        operation: 'verificationConfigCache.read',
-        status: 'failure',
-        error,
-        method,
-      });
+      this.log.warn({ operation: 'verificationConfigCache.read', status: 'failure', error });
     };
 
     let key: string | null = null;
     try {
-      key = `${KEY_PREFIX}:${await this.generation()}:${suffix}`;
+      const scope = `${configType}:${segment(profileType)}:${segment(schemaVersion)}`;
+      key = `${KEY_PREFIX}:${await this.generation()}:active:${scope}`;
       const raw = await this.withTimeout(this.redis.get(key));
       if (raw !== null) {
-        const parsed = schema.safeParse(parseJson(raw));
+        const parsed = CachedConfigSchema.safeParse(parseJson(raw));
         if (parsed.success) return { ok: true, value: parsed.data };
         warn('cache_value_invalid');
       }
