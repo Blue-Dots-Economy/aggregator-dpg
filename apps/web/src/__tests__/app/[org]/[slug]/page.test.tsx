@@ -25,6 +25,8 @@ vi.mock('next/navigation', () => ({ notFound }));
 vi.mock('node:fs/promises', () => ({ readFile, default: { readFile } }));
 vi.mock('@/lib/config-paths', () => ({ resolveSchemaRoot }));
 vi.mock('@/lib/participant-consent.server', () => ({ loadParticipantConsent }));
+const { getLocale } = vi.hoisted(() => ({ getLocale: vi.fn(async () => 'en') }));
+vi.mock('next-intl/server', () => ({ getLocale }));
 const { logError } = vi.hoisted(() => ({ logError: vi.fn() }));
 vi.mock('@/lib/logger', () => ({ logger: { error: logError, warn: vi.fn(), info: vi.fn() } }));
 
@@ -76,6 +78,64 @@ describe('PublicRegistrationPage (server component)', () => {
     expect(el.props.domain).toBe('seeker');
     expect(el.props.submissionShape).toBe('account_and_profile');
     expect(el.props.schema).toEqual(baseResolved.schema);
+  });
+
+  it('asks the API for the UI language and shows the network text in it (signals-dpg#809)', async () => {
+    getLocale.mockResolvedValueOnce('hi');
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            ...baseResolved,
+            schema: {
+              type: 'object',
+              properties: {
+                name: { type: 'string', title: 'Full Name' },
+                gender: { type: 'string', title: 'Gender', enum: ['Male', 'Female'] },
+              },
+            },
+            labels: {
+              properties: {
+                name: { title: 'पूरा नाम' },
+                gender: { title: 'लिंग', enum: { Male: 'पुरुष', Female: 'महिला' } },
+              },
+            },
+            locale: 'hi',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const el = await PublicRegistrationPage({
+      params: Promise.resolve({ org: 'acme', slug: 'winter25' }),
+    });
+
+    const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect(init.headers).toEqual({ 'Accept-Language': 'hi' });
+    expect(el.props.schema.properties.name.title).toBe('पूरा नाम');
+    expect(el.props.schema.properties.gender).toEqual({
+      type: 'string',
+      title: 'लिंग',
+      enum: ['Male', 'Female'],
+    });
+    expect(el.props.enumLabels).toEqual({ gender: { Male: 'पुरुष', Female: 'महिला' } });
+  });
+
+  it('keeps the schema English when the API sends no labels', async () => {
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ...baseResolved, labels: 'garbage' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    ) as unknown as typeof fetch;
+
+    const el = await PublicRegistrationPage({
+      params: Promise.resolve({ org: 'acme', slug: 'winter25' }),
+    });
+    expect(el.props.schema).toEqual(baseResolved.schema);
+    expect(el.props.enumLabels).toEqual({});
   });
 
   it('calls notFound() on a 404 resolve response', async () => {

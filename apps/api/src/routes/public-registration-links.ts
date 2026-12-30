@@ -26,6 +26,7 @@ import { getRegistrationLinksStore } from '../services/registration-links-store/
 import type { RegistrationLink } from '../services/registration-links-store/index.js';
 import { getNetworkConfig } from '../services/network-config.js';
 import { domainRequiresConsent, type VoiceBot } from '@aggregator-dpg/network-config/interface';
+import { pickLabelLocale, schemaLabelsFor } from '@aggregator-dpg/network-config/labels';
 import {
   describeSchemaIssue,
   formatFieldErrors,
@@ -82,6 +83,17 @@ const ResolveLinkResponseSchema = z
       .object({})
       .loose()
       .describe('Identity field selectors (name / phone / email) for this domain.'),
+    labels: z
+      .record(z.string(), z.unknown())
+      .nullable()
+      .describe(
+        "The schema's text (titles, sections, hints, option labels) in `locale`, keyed like the schema (signals-dpg#809). Null for account_only links.",
+      ),
+    locale: z
+      .string()
+      .describe(
+        'Language of `labels`: the first Accept-Language tag the network has labels for, else `en`.',
+      ),
     expires_at: z.string().nullable(),
     offers: z
       .array(z.enum(['voice', 'form']))
@@ -241,6 +253,19 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
       }
       const offers = bot ? modeChannels : modeChannels.filter((o) => o !== 'voice');
 
+      // The form's text in the visitor's language. The schema itself, and so
+      // every stored value and server-side check, stays as network.json has it.
+      const locale = pickLabelLocale(
+        req.headers['accept-language'],
+        Object.keys(networkCfg.labels ?? {}),
+      );
+      const schemaLabels = schemaLabelsFor(
+        networkCfg.labels,
+        locale,
+        `${link.domain}/${linkDomainCfg.itemType}`,
+      );
+
+      void reply.header('Vary', 'Accept-Language');
       return reply.send({
         slug: link.slug,
         // Active network id; the BFF passes it to /lookup.
@@ -256,6 +281,8 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
         // Identity field selectors for this domain. On an account-only submit only
         // these stay required (a name + at least one contact).
         identity: linkDomainCfg.identity,
+        labels: accountOnly ? null : (schemaLabels ?? null),
+        locale,
         expires_at: link.expiresAt ? link.expiresAt.toISOString() : null,
         offers,
         voice_bot: bot

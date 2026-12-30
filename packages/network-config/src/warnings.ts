@@ -8,7 +8,10 @@
 import type { NetworkConfigWarning } from './interface.js';
 
 export type WarningFinding =
-  'network_json_parts_dropped' | 'voice_bots_dropped' | 'voice_bot_default_missing';
+  | 'network_json_parts_dropped'
+  | 'voice_bots_dropped'
+  | 'voice_bot_default_missing'
+  | 'network_labels_dropped';
 
 /** Warnings that share a finding, with the log message for them. */
 export interface WarningGroup {
@@ -24,6 +27,8 @@ const MESSAGES: Record<WarningFinding, string> = {
     'aggregator.config.yaml: invalid voice bot settings were ignored; fix them and redeploy',
   voice_bot_default_missing:
     'aggregator.config.yaml: a domain has two or more voice bots and no default; links created there without a bot choice get none',
+  network_labels_dropped:
+    'locales/<lang>.json beside network.json is invalid; that language shows English until the file is fixed',
 };
 
 function findingFor(code: NetworkConfigWarning['code']): WarningFinding {
@@ -33,6 +38,8 @@ function findingFor(code: NetworkConfigWarning['code']): WarningFinding {
       return 'voice_bots_dropped';
     case 'VOICE_BOT_DEFAULT_MISSING':
       return 'voice_bot_default_missing';
+    case 'LOCALE_FILE_DROPPED':
+      return 'network_labels_dropped';
     default:
       return 'network_json_parts_dropped';
   }

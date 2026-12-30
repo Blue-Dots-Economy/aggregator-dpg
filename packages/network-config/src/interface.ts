@@ -725,6 +725,9 @@ export interface ResolvedDomain {
   goLiveRequired: string[];
 }
 
+/** Nested network label text, keyed like `network.json` (signals-dpg#809); see `./labels`. */
+export type LabelTree = { [key: string]: string | LabelTree };
+
 /**
  * Resolved configuration the aggregator runs against.
  *
@@ -749,6 +752,12 @@ export interface ResolvedNetworkConfig {
   /** The `config.json` beside `network.json`. Undefined when there is none: every feature is off. */
   features?: NetworkFeatureConfig;
   /**
+   * Network labels per language (signals-dpg#809), see `./labels`. `en` is
+   * built from `network.json`; other languages come from `locales/<lang>.json`
+   * laid over English. Undefined only in configs built without the loader.
+   */
+  labels?: Record<string, LabelTree>;
+  /**
    * Parts of `network.json` the loader dropped as malformed.
    *
    * Undefined when nothing was dropped. The package does not log; callers log these.
@@ -766,13 +775,15 @@ export interface NetworkConfigWarning {
    * `VOICE_BOT_DROPPED`: a voice bot was ignored.
    * `VOICE_BOT_DEFAULT_DROPPED`: a `default_voice_bots` entry was ignored.
    * `VOICE_BOT_DEFAULT_MISSING`: two or more bots serve a domain that has no default.
+   * `LOCALE_FILE_DROPPED`: a `locales/<lang>.json` was invalid; that language shows English.
    */
   code:
     | 'MALFORMED_BLOCK_DROPPED'
     | 'NON_STRING_ENTRIES_DROPPED'
     | 'VOICE_BOT_DROPPED'
     | 'VOICE_BOT_DEFAULT_DROPPED'
-    | 'VOICE_BOT_DEFAULT_MISSING';
+    | 'VOICE_BOT_DEFAULT_MISSING'
+    | 'LOCALE_FILE_DROPPED';
   /** Why the entry was dropped. Never holds a phone number or other contact data. */
   reason?: string;
 }

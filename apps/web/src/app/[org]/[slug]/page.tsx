@@ -6,6 +6,8 @@ import path from 'node:path';
 import type { RJSFSchema } from '@rjsf/utils';
 import type { JSX } from 'react';
 import type { z } from 'zod';
+import { getLocale } from 'next-intl/server';
+import { localiseSchema } from '@aggregator-dpg/network-config/labels';
 import { resolveSchemaRoot } from '@/lib/config-paths';
 import { parseJsonObject, readJsonSchema } from '@/lib/json-object';
 import { logger } from '@/lib/logger';
@@ -43,7 +45,7 @@ type ResolvedLink = z.infer<typeof ResolveResponseSchema>;
  * @param slug - The link slug.
  * @returns The checked link, or an error page for an unreachable API or a bad response.
  */
-async function resolveLink(org: string, slug: string): Promise<ResolveOutcome> {
+async function resolveLink(org: string, slug: string, locale: string): Promise<ResolveOutcome> {
   const apiBase = process.env.API_BASE_URL ?? 'http://localhost:4000';
   // Only the fetch is inside the try. `notFound()` throws, so it must be
   // called outside the try or the catch would swallow it.
@@ -51,7 +53,8 @@ async function resolveLink(org: string, slug: string): Promise<ResolveOutcome> {
   try {
     res = await fetch(
       `${apiBase}/public/v1/aggregators/${encodeURIComponent(org)}/links/${encodeURIComponent(slug)}`,
-      { cache: 'no-store' },
+      // The UI language, so the form's network text comes back in it.
+      { cache: 'no-store', headers: { 'Accept-Language': locale } },
     );
   } catch (err) {
     return {
@@ -135,7 +138,7 @@ export default async function PublicRegistrationPage({ params }: Readonly<PagePr
   const { org, slug } = await params;
 
   // 1. Resolve link metadata via the public API.
-  const outcome = await resolveLink(org, slug);
+  const outcome = await resolveLink(org, slug, await getLocale());
   if (!outcome.ok) return outcome.page;
   const resolved = outcome.link;
 
@@ -156,7 +159,10 @@ export default async function PublicRegistrationPage({ params }: Readonly<PagePr
     notFound();
   }
   // The view ignores `schema` and the UI schema for account_only links.
-  const schema = linkSchema ?? EMPTY_SCHEMA;
+  // Field names, sections and options in the visitor's language; stored
+  // values stay as network.json has them.
+  const localised = localiseSchema(linkSchema ?? EMPTY_SCHEMA, resolved.labels);
+  const schema = localised.schema;
   const uiSchema = accountOnly ? {} : await loadUiSchema(resolved.domain);
 
   // Participant Terms/Privacy content for the consent modal, read from config.
@@ -169,6 +175,7 @@ export default async function PublicRegistrationPage({ params }: Readonly<PagePr
     context: resolved.context,
     schema,
     uiSchema,
+    enumLabels: localised.enumLabels,
     identity: resolved.identity,
     submissionShape,
     publicHintI18nKey: resolved.public_hint_i18n_key ?? null,

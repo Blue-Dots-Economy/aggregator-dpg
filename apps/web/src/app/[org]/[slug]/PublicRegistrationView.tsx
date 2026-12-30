@@ -32,6 +32,7 @@ import { ConsentGate } from '../../../components/consent/ConsentGate';
 import { toConsentDocs } from '../../../components/consent/consent-docs';
 import type { ParticipantConsent } from '../../../components/consent/consent-types';
 import type { LinkIdentity } from '@/lib/registration-link';
+import { readJsonObject } from '@/lib/json-object';
 import { readErrorEnvelope, type ErrorEnvelope } from '@/lib/api-error';
 import { summariseIssues } from '@/lib/response-shape-error';
 import { SelectField } from '@/components/ui/SelectField';
@@ -47,6 +48,11 @@ export interface PublicRegistrationViewProps {
   context: Record<string, unknown>;
   schema: RJSFSchema;
   uiSchema: Record<string, unknown>;
+  /**
+   * Option label per stored value, per field, in the visitor's language
+   * (signals-dpg#809). For a list field the labels belong to its items.
+   */
+  enumLabels?: Record<string, Record<string, string>> | undefined;
   /**
    * Identity field names for the domain (name / phone / email). The
    * account_only form collects only these fields.
@@ -303,6 +309,7 @@ export function PublicRegistrationView({
   context,
   schema,
   uiSchema,
+  enumLabels,
   identity,
   submissionShape,
   publicHintI18nKey,
@@ -563,6 +570,19 @@ export function PublicRegistrationView({
         // Schema markers override the type-based widget above.
         const marker = resolveMarkerUiSchema(def, type);
         if (marker) defaults[field] = marker;
+
+        // Translated option labels; the stored values stay the same.
+        const names = enumLabels?.[field];
+        if (names) {
+          const fieldUi = readJsonObject(defaults[field]) ?? {};
+          defaults[field] =
+            type === 'array'
+              ? {
+                  ...fieldUi,
+                  items: { ...readJsonObject(fieldUi['items']), 'ui:enumNames': names },
+                }
+              : { ...fieldUi, 'ui:enumNames': names };
+        }
       }
     }
     // When the schema declares `x-form-layout` sections, use their field order.
@@ -578,7 +598,7 @@ export function PublicRegistrationView({
       ...uiSchema,
       participant_id: { 'ui:widget': 'hidden' },
     };
-  }, [schema, uiSchema]);
+  }, [schema, uiSchema, enumLabels]);
 
   /**
    * Identity-only submit for `account_only` links.

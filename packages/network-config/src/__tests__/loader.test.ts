@@ -1722,3 +1722,166 @@ describe('FileNetworkConfigLoader config.json', () => {
     expect(result.success).toBe(false);
   });
 });
+
+describe('FileNetworkConfigLoader network labels (signals-dpg#809)', () => {
+  let tmpDir: string;
+  let configPath: string;
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agg-labels-'));
+    configPath = path.join(tmpDir, 'aggregator.config.yaml');
+    await fs.writeFile(configPath, BLUE_DOT_YAML, 'utf8');
+  });
+
+  afterEach(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  const NETWORK_WITH_LANGUAGES = {
+    ...BLUE_DOT_NETWORK,
+    languages: { default: 'en', supported: ['en', 'hi', 'kn'] },
+  };
+  const HINDI = {
+    _review: { pending: ['/schemas'] },
+    schemas: { 'seeker/profile_1.0': { properties: { name: { title: 'पूरा नाम' } } } },
+  };
+  const seekerName = (labels: Record<string, unknown> | undefined): unknown =>
+    (labels?.['schemas'] as Record<string, Record<string, Record<string, { title?: string }>>>)?.[
+      'seeker/profile_1.0'
+    ]?.['properties']?.['name']?.title;
+
+  /** network.json with a languages block; locale files answered by `locales`. */
+  const serve =
+    (
+      locales: (lang: string) => Response,
+      network: unknown = NETWORK_WITH_LANGUAGES,
+    ): typeof fetch =>
+    async (url) => {
+      const u = String(url);
+      const locale = /\/blue_dot\/locales\/([a-z]+)\.json$/.exec(u);
+      if (locale) return locales(locale[1]!);
+      if (u.endsWith('/config.json')) return new Response('not found', { status: 404 });
+      return new Response(JSON.stringify(network), { status: 200 });
+    };
+
+  const withTitles = (network: typeof BLUE_DOT_NETWORK) => ({
+    ...network,
+    domains: network.domains.map((d) =>
+      d.id === 'seeker'
+        ? {
+            ...d,
+            item_schemas: {
+              'profile_1.0': {
+                properties: {
+                  name: { type: 'string', title: 'Full Name' },
+                  phone: { type: 'string', format: 'tel' },
+                  email: { type: 'string', format: 'email' },
+                },
+              },
+            },
+          }
+        : d,
+    ),
+  });
+
+  it('builds English from network.json and lays each locale file over it', async () => {
+    const loader = new RealFileNetworkConfigLoader({
+      configPath,
+      fetchImpl: serve(
+        (lang) =>
+          lang === 'hi'
+            ? new Response(JSON.stringify(HINDI), { status: 200 })
+            : new Response('not found', { status: 404 }),
+        withTitles(NETWORK_WITH_LANGUAGES as typeof BLUE_DOT_NETWORK),
+      ),
+    });
+    const result = await loader.load();
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(Object.keys(result.value.labels ?? {})).toEqual(['en', 'hi']);
+    expect(seekerName(result.value.labels?.['en'])).toBe('Full Name');
+    expect(seekerName(result.value.labels?.['hi'])).toBe('पूरा नाम');
+    expect(JSON.stringify(result.value.labels)).not.toContain('_review');
+    expect(result.value.warnings).toBeUndefined();
+  });
+
+  it('fetches no locale file when network.json has no languages block', async () => {
+    const fetched: string[] = [];
+    const inner = serve(() => new Response('{}', { status: 200 }), BLUE_DOT_NETWORK);
+    const loader = new RealFileNetworkConfigLoader({
+      configPath,
+      fetchImpl: async (url, init) => {
+        fetched.push(String(url));
+        return inner(url, init);
+      },
+    });
+    const result = await loader.load();
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(Object.keys(result.value.labels ?? {})).toEqual(['en']);
+    expect(fetched.some((u) => u.includes('/locales/'))).toBe(false);
+  });
+
+  it('skips an invalid locale file with a warning and still boots', async () => {
+    const loader = new RealFileNetworkConfigLoader({
+      configPath,
+      fetchImpl: serve((lang) =>
+        lang === 'hi'
+          ? new Response(JSON.stringify({ schemas: { x: 5 } }), { status: 200 })
+          : new Response('not found', { status: 404 }),
+      ),
+    });
+    const result = await loader.load();
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(Object.keys(result.value.labels ?? {})).toEqual(['en']);
+    expect(result.value.warnings).toEqual([
+      expect.objectContaining({ path: 'locales/hi.json', code: 'LOCALE_FILE_DROPPED' }),
+    ]);
+  });
+
+  it('ignores a malformed languages block with a warning', async () => {
+    const loader = new RealFileNetworkConfigLoader({
+      configPath,
+      fetchImpl: serve(() => new Response('{}', { status: 200 }), {
+        ...BLUE_DOT_NETWORK,
+        languages: { default: 'fr', supported: ['hi'] },
+      }),
+    });
+    const result = await loader.load();
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(Object.keys(result.value.labels ?? {})).toEqual(['en']);
+    expect(result.value.warnings).toEqual([
+      expect.objectContaining({ path: 'languages', code: 'MALFORMED_BLOCK_DROPPED' }),
+    ]);
+  });
+
+  it('uses the cached locale file when the fetch fails', async () => {
+    const cacheDir = path.join(tmpDir, '.cache');
+    const network = withTitles(NETWORK_WITH_LANGUAGES as typeof BLUE_DOT_NETWORK);
+    const first = new RealFileNetworkConfigLoader({
+      configPath,
+      cacheDir,
+      fetchImpl: serve(
+        (lang) =>
+          lang === 'hi'
+            ? new Response(JSON.stringify(HINDI), { status: 200 })
+            : new Response('not found', { status: 404 }),
+        network,
+      ),
+    });
+    expect((await first.load()).success).toBe(true);
+
+    const second = new RealFileNetworkConfigLoader({
+      configPath,
+      cacheDir,
+      fetchImpl: serve(() => new Response('unavailable', { status: 503 }), network),
+    });
+    const result = await second.load();
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(seekerName(result.value.labels?.['hi'])).toBe('पूरा नाम');
+    expect(result.value.labels?.['kn']).toBeUndefined();
+  });
+});

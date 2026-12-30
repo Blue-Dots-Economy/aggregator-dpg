@@ -33705,6 +33705,16 @@
                       "additionalProperties": {},
                       "description": "Identity field selectors (name / phone / email) for this domain."
                     },
+                    "labels": {
+                      "nullable": true,
+                      "description": "The schema's text (titles, sections, hints, option labels) in `locale`, keyed like the schema (signals-dpg#809). Null for account_only links.",
+                      "type": "object",
+                      "additionalProperties": {}
+                    },
+                    "locale": {
+                      "type": "string",
+                      "description": "Language of `labels`: the first Accept-Language tag the network has labels for, else `en`."
+                    },
                     "expires_at": {
                       "nullable": true,
                       "type": "string"
@@ -33762,6 +33772,8 @@
                     "schema_version",
                     "schema",
                     "identity",
+                    "labels",
+                    "locale",
                     "expires_at",
                     "offers",
                     "voice_bot"
