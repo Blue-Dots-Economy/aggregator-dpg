@@ -205,10 +205,13 @@ export async function ProfileTypeAttributes({
   const t = await getTranslations('console');
   const counts = attributeCounts(itemType);
   const widths = [
-    ...columns.map((column) => COLUMN_REM[column]),
-    ...extraColumns.map((column) => column.widthRem ?? EXTRA_COLUMN_REM),
+    ...columns.map((column) => ({ key: column, rem: COLUMN_REM[column] })),
+    ...extraColumns.map((column) => ({
+      key: `extra:${column.key}`,
+      rem: column.widthRem ?? EXTRA_COLUMN_REM,
+    })),
   ];
-  const totalRem = widths.reduce((sum, width) => sum + width, 0);
+  const totalRem = widths.reduce((sum, width) => sum + width.rem, 0);
   if (counts.total === 0) return <EmptyState>{t('settings.attributes.none')}</EmptyState>;
   return (
     <div className="flex flex-col gap-4">
@@ -241,9 +244,8 @@ export async function ProfileTypeAttributes({
               style={{ minWidth: `${totalRem}rem` }}
             >
               <colgroup>
-                {widths.map((width, position) => (
-                  // Columns never reorder, so the position is a stable key.
-                  <col key={position} style={{ width: `${(width / totalRem) * 100}%` }} />
+                {widths.map((width) => (
+                  <col key={width.key} style={{ width: `${(width.rem / totalRem) * 100}%` }} />
                 ))}
               </colgroup>
               <thead>

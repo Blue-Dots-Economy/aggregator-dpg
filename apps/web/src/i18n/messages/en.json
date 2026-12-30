@@ -1494,7 +1494,6 @@
         "by_status": "By Status",
         "by_initiated_action_status": "By Initiated Action",
         "by_received_action_status": "By Received Action",
-        "bulk_max_rows": "Maximum Rows per File",
         "bulk_max_mb": "Maximum File Size (MB)",
         "csv_array_delimiter": "List Separator",
         "presume_consent": "Presume Consent",
@@ -1612,6 +1611,9 @@
           "length_range": "Length {min} to {max}",
           "min_length": "Minimum length {value}",
           "max_length": "Maximum length {value}",
+          "items_range": "{min} to {max} entries",
+          "min_items": "Minimum entries: {value}",
+          "max_items": "Maximum entries: {value}",
           "format": "Format: {value}",
           "pattern": "Pattern",
           "unique": "No repeated values"

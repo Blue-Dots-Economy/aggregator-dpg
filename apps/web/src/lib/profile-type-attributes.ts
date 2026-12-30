@@ -82,19 +82,21 @@ export const KNOWN_ATTRIBUTE_TYPES: readonly string[] = [
 ];
 
 /** The rules the console has wording for; any other is left out. */
-const KNOWN_RULES: readonly string[] = [
+const KNOWN_RULES: ReadonlySet<string> = new Set([
   'min',
   'max',
   'min_length',
   'max_length',
+  'min_items',
+  'max_items',
   'pattern',
   'format',
   'unique',
-];
+]);
 
 /**
- * One rule as the table words it. `range` and `length_range` join a minimum
- * and a maximum into one phrase.
+ * One rule as the table words it. `range`, `length_range` and `items_range`
+ * join a minimum and a maximum into one phrase.
  */
 export interface RulePhrase {
   phrase: string;
@@ -123,11 +125,12 @@ function pair(
  * @returns The phrases, in a fixed order; a rule with no wording is left out.
  */
 export function rulePhrases(rules: readonly AttributeRule[]): RulePhrase[] {
-  const known = rules.filter((r) => KNOWN_RULES.includes(r.rule));
+  const known = rules.filter((r) => KNOWN_RULES.has(r.rule));
   const single = (name: string): RulePhrase[] =>
     known.filter((r) => r.rule === name).map((r) => ({ phrase: name, values: { value: r.value } }));
   return [
     ...pair(known, 'min', 'max', 'range'),
+    ...pair(known, 'min_items', 'max_items', 'items_range'),
     ...pair(known, 'min_length', 'max_length', 'length_range'),
     ...single('format'),
     ...single('pattern'),

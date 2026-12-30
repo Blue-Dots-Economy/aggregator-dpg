@@ -32,7 +32,6 @@ const data: SettingsData = {
     instance: { description: null },
     profile_types: [{ domain: 'seeker', identity_fields: { name: 'name', phone: 'phone' } }],
     onboarding: {
-      bulk_max_rows: 10000,
       presume_consent: false,
       csv_array_delimiter: '|',
       public_submit_rate: { window_seconds: 60, max: 20 },
@@ -176,7 +175,7 @@ describe('readSettingsData', () => {
   it('accepts a body with missing, null and wrongly typed values', async () => {
     bodies.clear();
     bodies.set('/v1/instance/settings', {
-      onboarding: { bulk_max_rows: 'many', phone_countries: 'IN', invite_max_recipients: 10 },
+      onboarding: { presume_consent: 'yes', phone_countries: 'IN', invite_max_recipients: 10 },
       access: null,
       communication: { support: 'off' },
     });
@@ -184,7 +183,7 @@ describe('readSettingsData', () => {
     bodies.set('/v1/org/hierarchy', {});
     const read = await readSettingsData();
     expect(read.settings?.onboarding).toEqual({
-      bulk_max_rows: undefined,
+      presume_consent: undefined,
       phone_countries: [],
       invite_max_recipients: 10,
     });

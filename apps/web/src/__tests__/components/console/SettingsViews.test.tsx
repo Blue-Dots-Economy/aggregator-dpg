@@ -101,6 +101,10 @@ const seeker: ProfileType = {
               list: true,
               conditional: true,
               allowedValues: ['a', 'b', 'c', 'd', 'e', 'f'],
+              rules: [
+                { rule: 'min_items', value: '1' },
+                { rule: 'max_items', value: '3' },
+              ],
             }),
           ],
         },
@@ -201,6 +205,7 @@ describe('ProfileTypeAttributeView', () => {
     expect(screen.getByText('settings.attributes.conditional')).toBeInTheDocument();
     expect(screen.getByText(/rules\.range.*14.*65/)).toBeInTheDocument();
     expect(screen.getByText('settings.attributes.rules.pattern')).toBeInTheDocument();
+    expect(screen.getByText(/rules\.items_range.*1.*3/)).toBeInTheDocument();
     expect(screen.getByText('a, b, c, d')).toBeInTheDocument();
     expect(screen.getByText(/more_values.*2/)).toBeInTheDocument();
     expect(screen.getByText(/list_of.*types\.other/)).toBeInTheDocument();

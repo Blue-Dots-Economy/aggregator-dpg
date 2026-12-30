@@ -164,7 +164,6 @@ function allCards(
         {
           card: 'bulk_upload',
           rows: [
-            { field: 'bulk_max_rows', value: settings?.onboarding?.bulk_max_rows },
             {
               field: 'bulk_max_mb',
               value: megabytes(config?.bulk_upload_max_bytes),

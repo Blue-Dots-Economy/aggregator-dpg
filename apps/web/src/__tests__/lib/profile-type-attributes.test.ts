@@ -48,6 +48,22 @@ describe('rulePhrases', () => {
     ).toEqual(['max', 'min_length', 'format', 'pattern', 'unique']);
   });
 
+  it('words the entry count of a list apart from the length of each entry', () => {
+    expect(
+      rulePhrases([
+        { rule: 'min_items', value: '1' },
+        { rule: 'max_items', value: '5' },
+        { rule: 'min_length', value: '2' },
+      ]),
+    ).toEqual([
+      { phrase: 'items_range', values: { min: '1', max: '5' } },
+      { phrase: 'min_length', values: { value: '2' } },
+    ]);
+    expect(rulePhrases([{ rule: 'min_items', value: '1' }])).toEqual([
+      { phrase: 'min_items', values: { value: '1' } },
+    ]);
+  });
+
   it('leaves out a rule it has no wording for', () => {
     expect(rulePhrases([{ rule: 'multiple_of', value: '5' }])).toEqual([]);
   });

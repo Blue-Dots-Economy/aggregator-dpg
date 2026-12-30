@@ -192,14 +192,11 @@ async function ProfileTypeConfig({
             ]}
           />
           {coverage && coverage.unknown.length > 0 ? (
-            <p
-              role="status"
-              className="rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900"
-            >
+            <output className="block rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900">
               {t('settings.verification.unknown_attributes', {
                 keys: coverage.unknown.join(', '),
               })}
-            </p>
+            </output>
           ) : null}
           <p className="text-[13px] text-ink-500">{t('settings.verification.note_source')}</p>
         </div>

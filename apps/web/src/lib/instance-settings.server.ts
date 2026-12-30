@@ -68,7 +68,6 @@ const InstanceSettingsSchema = z.object({
     identity_fields: group({ name: text, phone: text, email: text }),
   }),
   onboarding: group({
-    bulk_max_rows: count,
     presume_consent: flag,
     csv_array_delimiter: text,
     public_submit_rate: group({ window_seconds: count, max: count }),

@@ -91,12 +91,9 @@ export async function SettingsCards({
         {t('settings.read_only_note')}
       </p>
       {incomplete ? (
-        <p
-          role="status"
-          className="rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900"
-        >
+        <output className="block rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900">
           {t(cards.length === 0 ? 'settings.unavailable' : 'settings.partly_unavailable')}
-        </p>
+        </output>
       ) : null}
       {cards.map((c, index) => {
         const Icon = I[CARD_ICON[c.card] ?? 'globe'];
