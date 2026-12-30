@@ -100,8 +100,11 @@ export function getRequestSignalStackWriter(req: FastifyRequest): SignalStackWri
   });
 }
 
-/** Test helper; injects a fake, or null to disable. {@link getRequestSignalStackWriter} returns it too. */
-export function _setSignalStackWriter(w: SignalStackWriterBase | null): void {
+/**
+ * Test helper; injects a fake, or null to disable. {@link getRequestSignalStackWriter} returns it too.
+ * `undefined` clears the cached writer, so the next call builds it from the config.
+ */
+export function _setSignalStackWriter(w: SignalStackWriterBase | null | undefined): void {
   writer = w;
-  injected = w !== null;
+  injected = w !== null && w !== undefined;
 }

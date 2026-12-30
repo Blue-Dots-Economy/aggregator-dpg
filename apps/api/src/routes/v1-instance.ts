@@ -34,6 +34,7 @@ import type { ResolvedNetworkConfig } from '@aggregator-dpg/network-config/inter
 import { getNetworkConfig } from '../services/network-config.js';
 import { PLACEHOLDER_OWNER_EMAIL } from '../services/organisation-root.js';
 import { getOrganisationStore } from '../services/organisation-store/index.js';
+import { getSignalStackWriter } from '../services/signalstack.js';
 
 /** Limits of one campaign channel. */
 const CampaignLimitsSchema = z.object({
@@ -183,7 +184,7 @@ async function readInstanceSettings(): Promise<InstanceSettingsResponse> {
     },
     integrations: {
       signals: {
-        configured: config.SIGNALSTACK_BASE_URL !== undefined,
+        configured: getSignalStackWriter() !== null,
         base_url: config.SIGNALSTACK_BASE_URL ?? null,
         auth_mode: config.SIGNALSTACK_AUTH_MODE,
         item_network: config.SIGNALSTACK_ITEM_NETWORK,
