@@ -422,11 +422,28 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
       expect((res.json() as { error: { code: string } }).error.code).toBe('SUPPORT_SEND_FAILED');
     });
 
-    it('answers 502 SUPPORT_SEND_FAILED when the notification-service settings are not set', async () => {
+    it('answers 503 SUPPORT_NOT_CONFIGURED without the notification-service settings, using no rate slot', async () => {
       _setEmailTransport(new NotifyEmailTransport(new DisabledNotificationClient(), 15_000));
+      let rateChecks = 0;
+      _setSupportRateChecker(async () => {
+        rateChecks += 1;
+        return { allowed: true, retryAfterSeconds: 0 };
+      });
       const res = await submit();
-      expect(res.statusCode).toBe(502);
-      expect((res.json() as { error: { code: string } }).error.code).toBe('SUPPORT_SEND_FAILED');
+      expect(res.statusCode).toBe(503);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('SUPPORT_NOT_CONFIGURED');
+      expect(rateChecks).toBe(0);
+    });
+
+    it('GET /v1/support/config reports enabled=false without the notification-service settings', async () => {
+      _setEmailTransport(new NotifyEmailTransport(new DisabledNotificationClient(), 15_000));
+      const res = await app.inject({
+        method: 'GET',
+        url: '/v1/support/config',
+        headers: { authorization: 'Bearer good-token' },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ enabled: false, maxFiles: 3 });
     });
   });
 });

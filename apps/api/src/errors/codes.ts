@@ -367,7 +367,7 @@ export const ERR = {
     status: 503,
     title: 'Support unavailable',
     detail: 'Support is not configured on this instance.',
-    hint: 'Set SUPPORT_EMAIL to enable the contact-support form.',
+    hint: 'Set SUPPORT_EMAIL and the notification-service settings to enable the contact-support form.',
   },
   SUPPORT_SEND_FAILED: {
     code: 'SUPPORT_SEND_FAILED',

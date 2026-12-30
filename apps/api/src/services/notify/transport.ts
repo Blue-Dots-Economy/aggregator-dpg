@@ -69,6 +69,9 @@ export abstract class EmailTransportBase {
    * @returns Nothing on success, or why the email was not sent.
    */
   abstract send(email: PortalEmail, ctx: SendContext): Promise<Result<void, EmailSendError>>;
+
+  /** Whether email is sent at all; false when the notification-service settings are not set. */
+  abstract isEnabled(): boolean;
 }
 
 /** Sends the email as an event to notification-service and logs its answer. */
@@ -81,6 +84,10 @@ export class NotifyEmailTransport extends EmailTransportBase {
     super();
     this.client = client;
     this.budgetMs = budgetMs;
+  }
+
+  override isEnabled(): boolean {
+    return !(this.client instanceof DisabledNotificationClient);
   }
 
   override async send(email: PortalEmail, ctx: SendContext): Promise<Result<void, EmailSendError>> {
@@ -129,6 +136,10 @@ export class BatchEmailTransport extends EmailTransportBase {
   constructor(inner: EmailTransportBase) {
     super();
     this.inner = inner;
+  }
+
+  override isEnabled(): boolean {
+    return this.inner.isEnabled();
   }
 
   override async send(email: PortalEmail, ctx: SendContext): Promise<Result<void, EmailSendError>> {

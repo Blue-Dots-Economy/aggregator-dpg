@@ -283,6 +283,16 @@ describe('without the notification-service settings', () => {
     _setEmailTransport(null);
   });
 
+  it('reports email disabled, through a batch too', () => {
+    _setEmailTransport(null);
+    expect(getEmailTransport().isEnabled()).toBe(false);
+    const disabled = new NotifyEmailTransport(new DisabledNotificationClient(), 15_000);
+    expect(new BatchEmailTransport(disabled).isEnabled()).toBe(false);
+    const enabled = new NotifyEmailTransport(new NotificationClientFake(), 15_000);
+    expect(enabled.isEnabled()).toBe(true);
+    expect(new BatchEmailTransport(enabled).isEnabled()).toBe(true);
+  });
+
   it('refuses every send as a configuration problem with no network call', async () => {
     expect(config.NOTIFICATION_SERVICE_ENDPOINT).toBeUndefined();
     _setEmailTransport(null);
