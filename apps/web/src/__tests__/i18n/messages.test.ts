@@ -27,9 +27,31 @@ function leaves(obj: Record<string, unknown>, prefix = ''): Map<string, unknown>
 /** ICU argument names and rich-text tags in a message, which a translation must keep. */
 function structure(text: unknown): string[] {
   const s = String(text);
-  const args = [...s.matchAll(/\{(\w+)(?=[,}])/g)].map((m) => `{${m[1]}}`);
+  // Walk the braces so plural/select branch bodies such as `one {is}` are not read as arguments.
+  // A selector whose branches never print `#` only picks wording, which a language without that
+  // agreement may drop, so it is left out.
+  const args: (string | null)[] = [];
+  const stack: { kind: 'arg' | 'choice' | 'body'; at: number; hash: boolean }[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const top = stack.at(-1);
+    const choice = s[i] === '#' ? stack.findLast((f) => f.kind === 'choice') : undefined;
+    if (choice) choice.hash = true;
+    if (s[i] === '}') {
+      const done = stack.pop();
+      if (done?.kind === 'choice' && !done.hash) args[done.at] = null;
+    }
+    if (s[i] !== '{') continue;
+    if (top?.kind === 'choice') {
+      stack.push({ kind: 'body', at: -1, hash: false });
+      continue;
+    }
+    const m = /^\{\s*(\w+)\s*(?:,\s*(\w+))?/.exec(s.slice(i));
+    if (m) args.push(`{${m[1]}}`);
+    const isChoice = Boolean(m?.[2] && /^(plural|select|selectordinal)$/.test(m[2]));
+    stack.push({ kind: isChoice ? 'choice' : 'arg', at: args.length - 1, hash: false });
+  }
   const tags = s.match(/<\/?[a-zA-Z][\w-]*\s*\/?>/g) ?? [];
-  return [...args, ...tags].sort();
+  return [...args.filter((a): a is string => a !== null), ...tags].sort();
 }
 
 /** Recursively collects dotted key paths from a nested message object. */
