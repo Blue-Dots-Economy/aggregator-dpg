@@ -9,6 +9,11 @@ const bodies = vi.hoisted(() => new Map<string, unknown>());
 vi.mock('@/lib/console-actor', () => ({
   getConsoleActor: vi.fn(async () => ({ ok: true, me: { kind: 'admin', is_network_admin: true } })),
 }));
+vi.mock('next/navigation', () => ({
+  notFound: vi.fn(() => {
+    throw new Error('NEXT_NOT_FOUND');
+  }),
+}));
 // Parses the stubbed body with the schema the caller passes, as the real read does.
 vi.mock('@/lib/console-api.server', () => ({
   consoleReadOptional: vi.fn(async (path: string, schema: z.ZodType) => {
@@ -18,10 +23,13 @@ vi.mock('@/lib/console-api.server', () => ({
   }),
 }));
 
-import { settingsCards } from '@/lib/instance-settings-cards';
+import { sectionIncomplete, settingsCards } from '@/lib/instance-settings-cards';
+import { getConsoleActor } from '@/lib/console-actor';
+import { consoleReadOptional } from '@/lib/console-api.server';
 import {
   SETTINGS_SECTIONS,
   readSettingsData,
+  requireNetworkAdminPage,
   type SettingsData,
 } from '@/lib/instance-settings.server';
 
@@ -149,6 +157,38 @@ describe('settingsCards', () => {
     expect(cards[0]?.rows.find((r) => r.field === 'storage_bucket')?.value).toBeUndefined();
   });
 
+  it('leaves out the rows of a read that failed and keeps the rest of the card', () => {
+    const noSettings: SettingsData = { ...data, settings: null };
+    const bulk = settingsCards('onboarding', noSettings, ['en']).find(
+      (c) => c.card === 'bulk_upload',
+    );
+    // List Separator and Presume Consent come from the failed read.
+    expect(bulk?.rows.map((r) => r.field)).toEqual(['bulk_max_mb']);
+    const fields = settingsCards('profile-types', noSettings, ['en']).flatMap((c) =>
+      c.rows.map((r) => r.field),
+    );
+    expect(fields).toContain('domain_id');
+    expect(fields).not.toContain('name_field');
+    expect(settingsCards('communication', noSettings, ['en'])).toEqual([]);
+  });
+
+  it('keeps a value that is not set when its read worked', () => {
+    const rows = settingsCards('profile-types', data, ['en']).flatMap((c) => c.rows);
+    expect(rows.find((r) => r.field === 'email_field')).toEqual({
+      field: 'email_field',
+      value: undefined,
+    });
+  });
+
+  it('shows a size to one decimal place', () => {
+    const half: SettingsData = {
+      ...data,
+      config: { ...data.config, bulk_upload_max_bytes: 7.5 * 1024 * 1024 },
+    };
+    const rows = settingsCards('onboarding', half, ['en']).flatMap((c) => c.rows);
+    expect(rows.find((r) => r.field === 'bulk_max_mb')?.value).toBe(7.5);
+  });
+
   it('shows a missing number as not set, never as NaN', () => {
     const partial: SettingsData = {
       ...data,
@@ -159,6 +199,45 @@ describe('settingsCards', () => {
     expect(rows.find((r) => r.field === 'pending_kept_hours')?.value).toBeUndefined();
     expect(rows.find((r) => r.field === 'bulk_max_mb')?.value).toBeUndefined();
     expect(rows.some((r) => typeof r.value === 'number' && Number.isNaN(r.value))).toBe(false);
+  });
+});
+
+describe('sectionIncomplete', () => {
+  it('is true only on the tabs that use the failed read', () => {
+    const noHierarchy: SettingsData = { ...data, hierarchy: null };
+    expect(sectionIncomplete('organisations', noHierarchy)).toBe(true);
+    for (const section of SETTINGS_SECTIONS.filter((s) => s !== 'organisations')) {
+      expect(sectionIncomplete(section, noHierarchy)).toBe(false);
+    }
+  });
+
+  it('is true on every tab when the settings read failed, and false when all reads worked', () => {
+    const noSettings: SettingsData = { ...data, settings: null };
+    for (const section of SETTINGS_SECTIONS) {
+      expect(sectionIncomplete(section, noSettings)).toBe(true);
+      expect(sectionIncomplete(section, data)).toBe(false);
+    }
+  });
+});
+
+describe('requireNetworkAdminPage', () => {
+  const refused = [
+    ['an org owner', { ok: true, me: { kind: 'admin', is_network_admin: false } }],
+    ['a coordinator', { ok: true, me: { kind: 'coordinator', is_network_admin: false } }],
+    ['a caller whose account could not be read', { ok: false, reason: 'unavailable' }],
+  ] as const;
+
+  it.each(refused)('answers "not found" for %s and reads nothing', async (_who, actor) => {
+    vi.mocked(getConsoleActor).mockResolvedValueOnce(actor as never);
+    vi.mocked(consoleReadOptional).mockClear();
+    await expect(requireNetworkAdminPage()).rejects.toThrow('NEXT_NOT_FOUND');
+    vi.mocked(getConsoleActor).mockResolvedValueOnce(actor as never);
+    await expect(readSettingsData()).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(consoleReadOptional).not.toHaveBeenCalled();
+  });
+
+  it('lets the network admin past', async () => {
+    await expect(requireNetworkAdminPage()).resolves.toBeUndefined();
   });
 });
 

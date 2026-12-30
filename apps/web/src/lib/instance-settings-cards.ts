@@ -16,6 +16,20 @@ export interface SettingsRow {
   value: SettingValue;
 }
 
+/** A configuration read a value comes from. */
+type SettingsSource = keyof SettingsData;
+
+/** A row with the read its value comes from, when that differs from its card's. */
+interface SourcedRow extends SettingsRow {
+  from?: SettingsSource;
+}
+
+/** A card with the read its rows come from; none for values held by the web app. */
+interface SourcedCard extends Omit<SettingsCard, 'rows'> {
+  from?: SettingsSource;
+  rows: SourcedRow[];
+}
+
 /**
  * One card of a Settings page.
  *
@@ -32,10 +46,14 @@ export interface SettingsCard {
 
 const BYTES_PER_MB = 1024 * 1024;
 const MS_PER_HOUR = 60 * 60 * 1000;
+/** Megabytes are shown to one decimal place, so 7.5 MB does not read as 8. */
+const MB_DECIMAL_FACTOR = 10;
 
-/** A byte count in whole megabytes; not set stays not set. */
+/** A byte count in megabytes, to one decimal place; not set stays not set. */
 function megabytes(bytes: number | null | undefined): number | undefined {
-  return typeof bytes === 'number' ? Math.round(bytes / BYTES_PER_MB) : undefined;
+  return typeof bytes === 'number'
+    ? Math.round((bytes / BYTES_PER_MB) * MB_DECIMAL_FACTOR) / MB_DECIMAL_FACTOR
+    : undefined;
 }
 
 /** A millisecond count in whole hours; not set stays not set. */
@@ -62,9 +80,9 @@ function bucketList(buckets: Record<string, string> | null | undefined): string[
 /**
  * Builds the cards of one Settings tab.
  *
- * A card with no value to show is left out, so a group the API did not send
- * does not appear as an empty card. A missing value inside a card that has
- * others stays, shown as not set.
+ * A row whose read failed is left out, so a value that could not be loaded
+ * never looks like a value that is not set. A card with no value to show is
+ * left out too. A missing value from a read that worked stays, shown as not set.
  *
  * @param section - The tab.
  * @param data - The configuration reads; a failed read is `null`.
@@ -76,33 +94,66 @@ export function settingsCards(
   data: SettingsData,
   languages: readonly string[],
 ): SettingsCard[] {
-  return allCards(section, data, languages).filter((card) =>
-    card.rows.some((row) => !isEmpty(row.value)),
-  );
+  return allCards(section, data, languages)
+    .map(({ from, rows, ...card }): SettingsCard => ({
+      ...card,
+      rows: rows
+        .filter((row) => !failed(data, row.from ?? from))
+        .map(({ field, value }) => ({ field, value })),
+    }))
+    .filter((card) => card.rows.some((row) => !isEmpty(row.value)));
 }
+
+/**
+ * Says whether a tab is missing values because a read it uses failed.
+ *
+ * @param section - The tab.
+ * @param data - The configuration reads; a failed read is `null`.
+ * @returns True when a read this tab shows values from failed.
+ */
+export function sectionIncomplete(section: SettingsSection, data: SettingsData): boolean {
+  return SECTION_SOURCES[section].some((source) => data[source] === null);
+}
+
+/** True when the value's read failed. */
+function failed(data: SettingsData, source: SettingsSource | undefined): boolean {
+  return source !== undefined && data[source] === null;
+}
+
+/** The reads each tab shows values from. */
+const SECTION_SOURCES: Readonly<Record<SettingsSection, readonly SettingsSource[]>> = {
+  instance: ['config', 'settings'],
+  'profile-types': ['config', 'settings'],
+  onboarding: ['config', 'settings'],
+  organisations: ['hierarchy', 'config', 'settings'],
+  communication: ['settings'],
+  integrations: ['settings'],
+};
 
 /** Every card of one tab, empty ones included. */
 function allCards(
   section: SettingsSection,
   { settings, config, hierarchy }: SettingsData,
   languages: readonly string[],
-): SettingsCard[] {
+): SourcedCard[] {
   switch (section) {
     case 'instance':
       return [
         {
           card: 'identity',
+          from: 'config',
           rows: [
             { field: 'instance_name', value: config?.aggregator?.name },
             { field: 'legal_name', value: config?.aggregator?.legal_name },
             { field: 'contact_email', value: config?.aggregator?.contact_email },
             { field: 'network_id', value: config?.network?.id },
             { field: 'network_name', value: config?.network?.display_name },
-            { field: 'description', value: settings?.instance?.description },
+            { field: 'description', from: 'settings', value: settings?.instance?.description },
           ],
         },
         {
           card: 'brand',
+          from: 'config',
           rows: [
             { field: 'short_name', value: config?.brand?.short_name },
             { field: 'long_name', value: config?.brand?.long_name },
@@ -121,12 +172,13 @@ function allCards(
 
     case 'profile-types':
       return [
-        ...(config?.domains ?? []).map((d): SettingsCard => {
+        ...(config?.domains ?? []).map((d): SourcedCard => {
           const identity = (settings?.profile_types ?? []).find(
             (p) => p.domain === d.id,
           )?.identity_fields;
           return {
             card: 'profile_type',
+            from: 'config',
             id: d.id ?? undefined,
             name: d.plural_label ?? d.id ?? '',
             rows: [
@@ -134,9 +186,9 @@ function allCards(
               { field: 'singular_label', value: d.singular_label },
               { field: 'plural_label', value: d.plural_label },
               { field: 'item_type', value: d.item_type },
-              { field: 'name_field', value: identity?.name },
-              { field: 'phone_field', value: identity?.phone },
-              { field: 'email_field', value: identity?.email },
+              { field: 'name_field', from: 'settings', value: identity?.name },
+              { field: 'phone_field', from: 'settings', value: identity?.phone },
+              { field: 'email_field', from: 'settings', value: identity?.email },
               { field: 'guardian_consent_required', value: d.guardian_consent_required },
               { field: 'go_live_required', value: d.go_live_required },
               { field: 'verification_enabled', value: d.verification?.enabled },
@@ -145,6 +197,7 @@ function allCards(
         }),
         {
           card: 'dashboard_buckets',
+          from: 'config',
           rows: [
             { field: 'by_status', value: bucketList(config?.dashboardBuckets?.by_status) },
             {
@@ -163,17 +216,20 @@ function allCards(
       return [
         {
           card: 'bulk_upload',
+          from: 'settings',
           rows: [
             {
               field: 'bulk_max_mb',
+              from: 'config',
               value: megabytes(config?.bulk_upload_max_bytes),
             },
             { field: 'csv_array_delimiter', value: settings?.onboarding?.csv_array_delimiter },
             { field: 'presume_consent', value: settings?.onboarding?.presume_consent },
           ],
         },
-        ...Object.entries(config?.registration_modes ?? {}).map(([key, mode]): SettingsCard => ({
+        ...Object.entries(config?.registration_modes ?? {}).map(([key, mode]): SourcedCard => ({
           card: 'registration_mode',
+          from: 'config',
           name: key,
           rows: [
             { field: 'submission_shape', value: mode?.submission_shape },
@@ -182,6 +238,7 @@ function allCards(
         })),
         {
           card: 'public_registration',
+          from: 'settings',
           rows: [
             { field: 'submit_max', value: settings?.onboarding?.public_submit_rate?.max },
             {
@@ -190,6 +247,7 @@ function allCards(
             },
             {
               field: 'signals_ui_urls',
+              from: 'config',
               value: Object.entries(config?.signals_ui_urls ?? {}).map(
                 ([domain, url]) => `${domain}: ${url}`,
               ),
@@ -198,6 +256,7 @@ function allCards(
         },
         {
           card: 'invites',
+          from: 'settings',
           rows: [
             { field: 'invite_max_recipients', value: settings?.onboarding?.invite_max_recipients },
             {
@@ -208,6 +267,7 @@ function allCards(
         },
         {
           card: 'phone_numbers',
+          from: 'settings',
           rows: [
             {
               field: 'phone_countries',
@@ -223,6 +283,7 @@ function allCards(
       return [
         {
           card: 'hierarchy',
+          from: 'hierarchy',
           rows: [
             { field: 'max_depth', value: hierarchy?.limits?.max_depth },
             { field: 'max_children', value: hierarchy?.limits?.max_children },
@@ -232,6 +293,7 @@ function allCards(
         },
         {
           card: 'roles',
+          from: 'config',
           rows: [
             { field: 'invite_role_label', value: config?.organisation?.invite_role_label },
             { field: 'custom_roles', value: config?.features?.custom_roles },
@@ -240,10 +302,12 @@ function allCards(
         },
         {
           card: 'access_control',
+          from: 'settings',
           rows: [{ field: 'rbac_mode', value: settings?.access?.rbac_mode }],
         },
         {
           card: 'network_admin',
+          from: 'settings',
           rows: [{ field: 'network_admin_email', value: settings?.access?.network_admin_email }],
         },
       ];
@@ -254,6 +318,7 @@ function allCards(
       return [
         {
           card: 'support',
+          from: 'settings',
           rows: [
             { field: 'support_enabled', value: support?.enabled },
             { field: 'support_email', value: support?.email },
@@ -264,8 +329,9 @@ function allCards(
             },
           ],
         },
-        ...(['export', 'voice', 'email'] as const).map((channel): SettingsCard => ({
+        ...(['export', 'voice', 'email'] as const).map((channel): SourcedCard => ({
           card: 'campaign',
+          from: 'settings',
           name: channel,
           rows: [
             { field: 'max_items', value: campaigns?.[channel]?.max_items },
@@ -283,6 +349,7 @@ function allCards(
       return [
         {
           card: 'signals',
+          from: 'settings',
           rows: [
             { field: 'configured', value: signals?.configured },
             { field: 'base_url', value: signals?.base_url },
@@ -293,6 +360,7 @@ function allCards(
         },
         {
           card: 'storage',
+          from: 'settings',
           rows: [
             { field: 'storage_provider', value: storage?.provider },
             { field: 'storage_bucket', value: storage?.bucket },

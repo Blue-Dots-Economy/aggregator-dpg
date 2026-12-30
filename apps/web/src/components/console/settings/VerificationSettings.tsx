@@ -210,13 +210,14 @@ async function ProfileTypeConfig({
           showSummary={false}
           extraColumns={configColumns(tab, config, t)}
         />
-      ) : (
+      ) : null}
+      {coverage.included === 0 && coverage.unknown.length === 0 ? (
         <ConsoleSection>
           <p className="py-4 text-[13.5px] text-ink-700">
             {t('settings.verification.no_attributes')}
           </p>
         </ConsoleSection>
-      )}
+      ) : null}
     </>
   );
 }

@@ -12,7 +12,7 @@ import { ProfileTypeAttributeView } from '@/components/console/settings/ProfileT
 import { SettingsTabs } from '@/components/console/settings/SettingsTabs';
 import { getEnabledLocales } from '@/i18n/config';
 import type { IconName } from '@/icons';
-import { settingsCards } from '@/lib/instance-settings-cards';
+import { sectionIncomplete, settingsCards } from '@/lib/instance-settings-cards';
 import { PROFILE_TYPE_PARAM, pick } from '@/lib/profile-type-attributes';
 import { readProfileTypes } from '@/lib/profile-type-attributes.server';
 import {
@@ -80,7 +80,7 @@ export default async function ConsoleConfigurationSettingsPage({
         <SettingsCards
           intro={t(`settings.pages.${section}.subtitle`)}
           cards={cards}
-          incomplete={cards.length === 0 || Object.values(data).includes(null)}
+          incomplete={cards.length === 0 || sectionIncomplete(section, data)}
           after={
             onProfileTypes
               ? {

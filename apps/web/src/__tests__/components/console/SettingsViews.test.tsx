@@ -342,6 +342,24 @@ describe('VerificationSettings', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
+  it('shows only the unknown attributes notice when none of the config attributes exist', async () => {
+    const stale: ProfileType = {
+      ...provider,
+      verification: { ...provider.verification, required: ['gone'], optional: ['old'] },
+    };
+    await renderResolved(
+      <VerificationSettings
+        tab="verification"
+        profileTypes={[stale]}
+        type={undefined}
+        item={undefined}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('gone, old');
+    expect(screen.queryByText('settings.verification.no_attributes')).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
   it('shows "No Verification Config" when the file has no block for the profile type', async () => {
     const bare: ProfileType = { ...provider, verification: NO_CONFIG };
     await renderResolved(

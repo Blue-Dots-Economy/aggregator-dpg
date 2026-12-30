@@ -1517,7 +1517,7 @@
         "support_enabled": "Support Form Enabled",
         "support_email": "Support Address",
         "attachment_max_files": "Maximum Attachments",
-        "attachment_max_mb": "Maximum Attachment Size (MB)",
+        "attachment_max_mb": "Maximum Total Attachment Size (MB)",
         "max_items": "Maximum Participants per Campaign",
         "max_active_per_org": "Active Campaigns per Organisation",
         "configured": "Configured",
