@@ -35,13 +35,15 @@ const VALID_UUID = '11111111-1111-1111-1111-111111111111';
 
 describe('campaign submit — requested audit row (#617)', () => {
   let app: FastifyInstance;
+  let store: InMemoryCampaignJobStore;
   let auditFake: CampaignAuditWriterFake;
 
   beforeEach(async () => {
     enqueueCampaignProcessMock.mockReset().mockResolvedValue(undefined);
     consumeMock.mockReset().mockResolvedValue({ allowed: true, count: 1, retryAfterSeconds: 0 });
 
-    _setCampaignJobStore(new InMemoryCampaignJobStore());
+    store = new InMemoryCampaignJobStore();
+    _setCampaignJobStore(store);
 
     const aggStore = new UserStoreFake();
     aggStore.seed([
@@ -60,7 +62,6 @@ describe('campaign submit — requested audit row (#617)', () => {
         return {
           sub: 'u1',
           user_id: 'agg-1',
-          signalstack_org_id: 'org_5d3b7fa4-x',
           azp: 'campaign-manager',
         };
       }
@@ -97,7 +98,8 @@ describe('campaign submit — requested audit row (#617)', () => {
     const rows = auditFake.rows.filter((r) => r.kind === 'requested');
     expect(rows).toHaveLength(1);
     expect(rows[0]!.correlationId).toBe(res.json().job_id);
-    expect(rows[0]!.actorSignalstackOrgId).toBe('org_5d3b7fa4-x');
+    const job = await store.getJobForProcessing(res.json().job_id);
+    expect(rows[0]!.actorOrgId).toBe(job.ok && job.value?.orgId);
     expect(rows[0]!.purpose).toBe('audit');
     expect(rows[0]!.piiFields).toEqual(['name', 'email', 'phone']);
     expect('outcome' in rows[0]!).toBe(false);

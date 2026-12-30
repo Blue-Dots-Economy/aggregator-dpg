@@ -64,7 +64,7 @@ export async function runEmailForJob(job: ProcessingJob, deps: CampaignJobDeps):
   const base = {
     operation: 'campaign.email',
     job_id: job.id,
-    org_id: job.signalstackOrgId,
+    org_id: job.orgId,
     requested: job.items.length,
   };
   const start = Date.now();
@@ -255,8 +255,8 @@ async function decryptEmailItems(
 
   for (const chunk of chunkArray(openItemIds, deps.config.decryptChunk)) {
     const query: SignalStackFetchDecryptedProfilesQuery = {
-      actingOrgId: job.signalstackOrgId,
-      coordinatorId: null,
+      actingOrgId: job.orgId,
+      coordinatorId: job.userId,
       itemIds: chunk,
       // Contact fields only, no item_state.
       fields: [],

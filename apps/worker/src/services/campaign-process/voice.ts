@@ -328,8 +328,8 @@ async function decryptVoiceItems(
 
   for (const chunk of chunkArray(openItemIds, deps.config.decryptChunk)) {
     const query: SignalStackFetchDecryptedProfilesQuery = {
-      actingOrgId: job.signalstackOrgId,
-      coordinatorId: null,
+      actingOrgId: job.orgId,
+      coordinatorId: job.userId,
       itemIds: chunk,
       contact: ['name', 'phone'],
       ...(fields ? { fields } : {}),
@@ -476,7 +476,7 @@ export async function runVoiceForJob(job: ProcessingJob, deps: CampaignJobDeps):
   const base: VoiceLogBase = {
     operation: 'campaign.voice',
     job_id: job.id,
-    org_id: job.signalstackOrgId,
+    org_id: job.orgId,
   };
 
   // A stored batch ref means a batch already exists. Do not dispatch again;

@@ -240,7 +240,8 @@ function job(over: Partial<ProcessingJob> = {}): ProcessingJob {
     id: 'job-1',
     channel: 'email',
     status: 'processing',
-    signalstackOrgId: 'org-1',
+    userId: 'user-1',
+    orgId: 'org-1',
     metadata: [{ key: 'purpose', value: 'audit' }],
     content: { subject: 'Hello {{first_name}}', body_markdown: 'Hi **{{name}}**, news.' },
     requestedBy: 'user@org.example',
@@ -411,11 +412,12 @@ describe('runEmailForJob', () => {
   });
 
   it('scopes the decrypt to the job org (cross-org PII guard)', async () => {
-    const theJob = job({ signalstackOrgId: 'org-scoped-check' });
+    const theJob = job({ orgId: 'org-scoped-check' });
     const h = jobHarness(theJob);
     await runEmailForJob(theJob, h.deps);
     // A regression that dropped or hardcoded this would leak another org's PII.
     expect(h.queries[0]!.actingOrgId).toBe('org-scoped-check');
+    expect(h.queries[0]!.coordinatorId).toBe('user-1');
   });
 
   it('fails an id Signals returns in neither profiles nor skipped', async () => {

@@ -27,7 +27,7 @@ import { CampaignAuditWriterFake } from '@aggregator-dpg/campaign-audit/testing'
 // Update call order in source: bulkUploads abandoned -> bulkUploads stuck ->
 // campaignJob stalled. One canned result per call, consumed in that order.
 let updateReturns: Array<
-  Array<{ id: string; channel?: string; signalstackOrgId?: string; requestedBy?: string }>
+  Array<{ id: string; channel?: string; orgId?: string; requestedBy?: string }>
 > = [[], [], []];
 let deleteReturns: Array<Array<{ id: string }>> = [[], []];
 let updateShouldThrow: Error | null = null;
@@ -91,7 +91,7 @@ vi.mock('../db.js', () => ({
       status: 'status',
       lastProgressAt: 'lastProgressAt',
       channel: 'channel',
-      signalstackOrgId: 'signalstackOrgId',
+      orgId: 'orgId',
       requestedBy: 'requestedBy',
     },
   },
@@ -168,13 +168,13 @@ describe('runWatchdog — normal execution', () => {
         {
           id: 'cj1',
           channel: 'export',
-          signalstackOrgId: 'org-1',
+          orgId: 'org-1',
           requestedBy: 'user@org-1.example',
         },
         {
           id: 'cj2',
           channel: 'voice',
-          signalstackOrgId: 'org-2',
+          orgId: 'org-2',
           requestedBy: 'user@org-2.example',
         },
       ],
@@ -258,7 +258,7 @@ describe('runWatchdog — stalled-campaign completed audit row (#617 follow-up)'
         {
           id: 'cj1',
           channel: 'export',
-          signalstackOrgId: 'org-1',
+          orgId: 'org-1',
           requestedBy: 'user@org-1.example',
         },
       ],
@@ -278,7 +278,7 @@ describe('runWatchdog — stalled-campaign completed audit row (#617 follow-up)'
       kind: 'completed',
       correlationId: 'cj1',
       channel: 'export',
-      actorSignalstackOrgId: 'org-1',
+      actorOrgId: 'org-1',
       outcome: 'failed',
       errorCode: 'stalled',
       // The operator (requester) address, never a participant's.
@@ -294,7 +294,7 @@ describe('runWatchdog — stalled-campaign completed audit row (#617 follow-up)'
         {
           id: 'cj1',
           channel: 'export',
-          signalstackOrgId: 'org-1',
+          orgId: 'org-1',
           requestedBy: 'user@org-1.example',
         },
       ],
@@ -337,7 +337,7 @@ describe('runWatchdog — stalled-campaign completed audit row (#617 follow-up)'
         {
           id: 'cj1',
           channel: 'export',
-          signalstackOrgId: 'org-1',
+          orgId: 'org-1',
           requestedBy: 'user@org-1.example',
         },
       ],
@@ -382,13 +382,13 @@ describe('runWatchdog — stalled-campaign completed audit row (#617 follow-up)'
         {
           id: 'cj-export',
           channel: 'export',
-          signalstackOrgId: 'org-1',
+          orgId: 'org-1',
           requestedBy: 'user@org-1.example',
         },
         {
           id: 'cj-voice',
           channel: 'voice',
-          signalstackOrgId: 'org-2',
+          orgId: 'org-2',
           requestedBy: 'user@org-2.example',
         },
       ],
@@ -424,7 +424,7 @@ describe('runWatchdog — stalled-campaign completed audit row (#617 follow-up)'
           {
             id: 'cj-export',
             channel: 'export',
-            signalstackOrgId: 'org-1',
+            orgId: 'org-1',
             // Deliberately different from the admin address, to prove the
             // admin override — not the requester — wins.
             requestedBy: 'requester@org-1.example',
@@ -449,13 +449,13 @@ describe('runWatchdog — stalled-campaign completed audit row (#617 follow-up)'
         {
           id: 'cj1',
           channel: 'export',
-          signalstackOrgId: 'org-1',
+          orgId: 'org-1',
           requestedBy: 'user@org-1.example',
         },
         {
           id: 'cj2',
           channel: 'email',
-          signalstackOrgId: 'org-2',
+          orgId: 'org-2',
           requestedBy: 'user@org-2.example',
         },
       ],
@@ -484,7 +484,7 @@ describe('runWatchdog — stalled-campaign completed audit row (#617 follow-up)'
         {
           id: 'cj1',
           channel: 'export',
-          signalstackOrgId: 'org-1',
+          orgId: 'org-1',
           requestedBy: 'user@org-1.example',
         },
       ],
@@ -513,7 +513,7 @@ describe('runWatchdog — stalled-campaign completed audit row (#617 follow-up)'
         {
           id: 'cj1',
           channel: 'export',
-          signalstackOrgId: 'org-1',
+          orgId: 'org-1',
           requestedBy: 'user@org-1.example',
         },
       ],

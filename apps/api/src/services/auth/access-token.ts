@@ -46,8 +46,6 @@ export interface AuthContext {
    * carried it; {@link requireApproved} then fills it from the row.
    */
   orgId?: string;
-  /** The former Signals organisation id, from the `signalstack_org_id` claim. Read only by campaigns. */
-  signalstackOrgId?: string;
   email?: string;
   emailVerified?: boolean;
   preferredUsername?: string;
@@ -200,8 +198,6 @@ function hydrateContext(subject: string, userId: string, payload: JWTPayload): A
   if (decision === 'pending' || decision === 'approved' || decision === 'rejected') {
     ctx.decisionMade = decision;
   }
-  const signalstackOrgId = readStringOrFirst(claims.signalstack_org_id);
-  if (signalstackOrgId) ctx.signalstackOrgId = signalstackOrgId;
   const orgId = readOrgClaim(payload);
   if (orgId) ctx.orgId = orgId;
   return ctx;

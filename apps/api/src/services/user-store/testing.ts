@@ -120,7 +120,6 @@ export function buildCoordinator(overrides: Partial<Coordinator> = {}): Coordina
     updatedBy: 'system',
     createdAt,
     updatedAt: createdAt,
-    signalstackOrgId: null,
     parentOrgId: MEMORY_TEAM_ORG_ID,
     inviteEmail: null,
     inviteId: null,

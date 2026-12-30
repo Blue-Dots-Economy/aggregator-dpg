@@ -64,7 +64,7 @@ function queue(...r: unknown[]): void {
 const jobRow = {
   id: 'job-1',
   userId: 'agg-1',
-  signalstackOrgId: 'org-1',
+  orgId: 'org-1',
   channel: 'export',
   status: 'pending',
   idempotencyKey: null,
@@ -80,7 +80,6 @@ const jobRow = {
 
 const baseInput = {
   userId: 'agg-1',
-  signalstackOrgId: 'org-1',
   channel: 'export' as const,
   metadata: [{ key: 'purpose', value: 'audit' }],
   content: {},
@@ -228,7 +227,7 @@ describe('PostgresCampaignJobStore', () => {
   it('getJobForProcessing: returns the unscoped job + items', async () => {
     queue([jobRow], [{ itemId: 'a', action: null, status: 'pending', errorReason: null }]);
     const r = await store.getJobForProcessing('job-1');
-    expect(r.ok && r.value?.signalstackOrgId).toBe('org-1');
+    expect(r.ok && r.value?.orgId).toBe('org-1');
     expect(r.ok && r.value?.items).toHaveLength(1);
   });
 

@@ -47,7 +47,7 @@ const jobRow = {
   id: 'job-1',
   channel: 'export',
   status: 'processing',
-  signalstackOrgId: 'org-1',
+  orgId: 'org-1',
   metadata: [{ key: 'purpose', value: 'audit' }],
   content: {},
   requestedBy: 'u@x',
@@ -138,7 +138,7 @@ describe('campaign job client', () => {
   it('getJobForProcessing returns the job + items', async () => {
     queue([jobRow], [{ itemId: 'a', action: null, status: 'pending' }]);
     const job = await client.getJobForProcessing('job-1');
-    expect(job?.signalstackOrgId).toBe('org-1');
+    expect(job?.orgId).toBe('org-1');
     expect(job?.items).toHaveLength(1);
   });
 

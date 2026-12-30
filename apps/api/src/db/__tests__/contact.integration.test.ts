@@ -27,12 +27,15 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { contactId } from '@aggregator-dpg/shared-primitives/contact';
+import { migrationsUpTo } from './migration-folder.js';
 import { getDb, getPool, closeDb, _setDbClients } from '../client.js';
 import { PostgresUserStore } from '../../services/user-store/postgres.js';
 import { PostgresOrganisationStore } from '../../services/organisation-store/postgres.js';
@@ -783,16 +786,29 @@ suite('contact (migration 0025) — integration', () => {
       ]);
     });
 
-    it('is idempotent: re-applying 0029 (the current head) is a no-op', async (ctx) => {
+    it('is idempotent: re-applying 0029 at 0029 is a no-op', async (ctx) => {
       if (legacy) ctx.skip();
-      const head = await readFile(path.join(MIGRATIONS_DIR, '0029_cleanup.sql'), 'utf8');
-      const c = await pool.connect();
+      const sql0029 = await readFile(path.join(MIGRATIONS_DIR, '0029_cleanup.sql'), 'utf8');
+      const dbName = `con29_${randomUUID().slice(0, 8)}`;
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'con29-'));
+      await pool.query(`CREATE DATABASE ${dbName}`);
+      const url = new URL(realUrl ?? '');
+      url.pathname = `/${dbName}`;
+      const scratch = new pg.Pool({ connectionString: url.toString() });
       try {
-        await c.query('BEGIN');
-        await c.query(head);
-        await c.query('COMMIT');
+        await migrate(drizzle(scratch), { migrationsFolder: await migrationsUpTo(dir, 29) });
+        const c = await scratch.connect();
+        try {
+          await c.query('BEGIN');
+          await c.query(sql0029);
+          await c.query('COMMIT');
+        } finally {
+          c.release();
+        }
       } finally {
-        c.release();
+        await scratch.end();
+        await pool.query(`DROP DATABASE ${dbName}`);
+        await rm(dir, { recursive: true, force: true });
       }
     });
 

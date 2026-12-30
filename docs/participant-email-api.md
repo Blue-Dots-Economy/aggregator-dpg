@@ -74,9 +74,10 @@ from any other client are rejected with `401`. This client is intentionally kept
 out of the aggregator's general token allow-list, so a campaign-manager token is
 **only** usable on the campaign endpoints and nowhere else in the aggregator.
 
-**Organisation identity.** The acting organisation is read from the token's
-`signalstack_org_id` claim — it is **never** taken from a request header or body.
-A token without that claim is rejected with `403`.
+**Which profiles a campaign reaches.** The worker reads profiles as the
+coordinator who submitted the job, so other people's `item_ids` are skipped. The
+coordinator and their organisation come from our own records, **never** from a
+request header or body.
 
 **Requesting aggregator.** The aggregator identified by the token's
 `aggregator_id` must be `active`, or the request is `403 AGGREGATOR_INACTIVE`.
@@ -88,11 +89,11 @@ the column is NOT NULL. All three campaign channels share this behaviour; it
 lives in `campaign/submit-job.ts`.
 
 **Ownership (which participants a caller may email).** Ownership is enforced by
-the participant store: the decrypt call is scoped to the caller's organisation, so
-it returns data **only** for participants that organisation onboarded. Any
-requested `item_id` the organisation does not own is recorded
+the participant store: the decrypt call is scoped to the caller's own profiles, so
+it returns data **only** for participants that coordinator onboarded. Any
+requested `item_id` the coordinator does not own is recorded
 `skipped_not_owned` and never emailed. A caller cannot email participants
-belonging to another organisation, even by guessing ids — and the skip reveals
+belonging to someone else, even by guessing ids — and the skip reveals
 nothing about whether the id exists elsewhere.
 
 ---
@@ -158,16 +159,16 @@ Content-Type: application/json
 
 **Error responses**
 
-| HTTP  | `error.code`              | When                                                                                                                                                                                                                                                                   |
-| ----- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `400` | `SCHEMA_VALIDATION`       | Malformed body: non-UUID / empty `item_ids`, missing `content.subject`/`content.body_markdown`, over-long fields, or unknown keys.                                                                                                                                     |
-| `400` | `UNKNOWN_PLACEHOLDER`     | The subject or body contains a `{{token}}` outside the supported set (§5). Fail-closed, so a typo never ships to real inboxes.                                                                                                                                         |
-| `400` | `CAMPAIGN_TOO_MANY_ITEMS` | `item_ids` (after de-dup) exceeded `CAMPAIGN_EMAIL_MAX_ITEMS`. `error.fields` reports `max` and `received`.                                                                                                                                                            |
-| `401` | `UNAUTHORIZED`            | Token missing / malformed / bad signature or expiry, **or** the token's `azp` is not an allowed campaign-manager client.                                                                                                                                               |
-| `403` | `FORBIDDEN`               | Token is valid but lacks the organisation claim (`MISSING_SIGNALSTACK_ORG`) or the aggregator claim (`MISSING_AGGREGATOR_ID`); the requesting aggregator is not `active` (`AGGREGATOR_INACTIVE`); or no requester identity resolves (`RECIPIENT_UNRESOLVED` — see §3). |
-| `429` | `CAMPAIGN_RATE_LIMITED`   | Ingress rate-limit for this org tripped (§8). `Retry-After` is set.                                                                                                                                                                                                    |
-| `429` | `CAMPAIGN_ACTIVE_LIMIT`   | The org already has `CAMPAIGN_EMAIL_MAX_ACTIVE_PER_ORG` email jobs in flight. Counted per channel — an export job never blocks an email.                                                                                                                               |
-| `503` | `EMAIL_ENQUEUE_FAILED`    | The job row was written but could not be queued (e.g. Redis unreachable). A `202` must mean durably queued, so this is surfaced.                                                                                                                                       |
+| HTTP  | `error.code`              | When                                                                                                                                                                                                          |
+| ----- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400` | `SCHEMA_VALIDATION`       | Malformed body: non-UUID / empty `item_ids`, missing `content.subject`/`content.body_markdown`, over-long fields, or unknown keys.                                                                            |
+| `400` | `UNKNOWN_PLACEHOLDER`     | The subject or body contains a `{{token}}` outside the supported set (§5). Fail-closed, so a typo never ships to real inboxes.                                                                                |
+| `400` | `CAMPAIGN_TOO_MANY_ITEMS` | `item_ids` (after de-dup) exceeded `CAMPAIGN_EMAIL_MAX_ITEMS`. `error.fields` reports `max` and `received`.                                                                                                   |
+| `401` | `UNAUTHORIZED`            | Token missing / malformed / bad signature or expiry, **or** the token's `azp` is not an allowed campaign-manager client.                                                                                      |
+| `403` | `FORBIDDEN`               | Token is valid but lacks the account claim (`MISSING_AGGREGATOR_ID`); the requesting aggregator is not `active` (`AGGREGATOR_INACTIVE`); or no requester identity resolves (`RECIPIENT_UNRESOLVED` — see §3). |
+| `429` | `CAMPAIGN_RATE_LIMITED`   | Ingress rate-limit for this org tripped (§8). `Retry-After` is set.                                                                                                                                           |
+| `429` | `CAMPAIGN_ACTIVE_LIMIT`   | The org already has `CAMPAIGN_EMAIL_MAX_ACTIVE_PER_ORG` email jobs in flight. Counted per channel — an export job never blocks an email.                                                                      |
+| `503` | `EMAIL_ENQUEUE_FAILED`    | The job row was written but could not be queued (e.g. Redis unreachable). A `202` must mean durably queued, so this is surfaced.                                                                              |
 
 ### `GET /v1/campaign/email/{job_id}`
 
@@ -311,13 +312,11 @@ mechanism. Instead:
 **Phase 1 — API (synchronous, returns `202`):**
 
 1. Authenticate the token and enforce the campaign-manager client gate (§3).
-2. Read the acting organisation from the token's `signalstack_org_id` claim
-   (`403` if absent), check the aggregator is `active`, and resolve
-   `requested_by` (§3).
+2. Check the coordinator is `active` and resolve `requested_by` (§3).
 3. Validate `content` — schema plus the placeholder allow-list
    (`400 UNKNOWN_PLACEHOLDER` on an unknown token) — then de-dup `item_ids` and
    enforce the per-request cap.
-4. Apply the ingress rate-limit and the per-org active-job cap (§8).
+4. Apply the ingress rate-limit and the per-account active-job cap (§8).
 5. In **one transaction**, insert the `campaign_job` row (channel `email`, the
    `content` block and `metadata` stored verbatim) plus one `campaign_job_item`
    row per recipient, honouring `Idempotency-Key`.
@@ -335,7 +334,7 @@ config knobs, item `action` and error codes.
 
 7. Load the job; skip it if it is already terminal, else mark it `processing`.
 8. Select the items that are **not** already terminal, and **decrypt** them
-   **scoped to the acting organisation** so only owned participants resolve
+   **scoped to the coordinator** so only their own participants resolve
    (unowned ids → `skipped_not_owned`). Only the contact fields the message uses
    are requested, in `CAMPAIGN_DECRYPT_CHUNK`-sized chunks with a heartbeat per
    chunk. Each chunk is reconciled against what came back: an id Signals returns
@@ -396,9 +395,9 @@ Per channel by design — the email knobs are never shared with export or voice.
 | Setting                                | Default            | Purpose                                                              |
 | -------------------------------------- | ------------------ | -------------------------------------------------------------------- |
 | `CAMPAIGN_EMAIL_MAX_ITEMS`             | `200`              | Maximum `item_ids` per request (after de-dup); exceeding it → `400`. |
-| `CAMPAIGN_EMAIL_SUBMIT_WINDOW_SECONDS` | `60`               | Ingress rate-limit window per org.                                   |
-| `CAMPAIGN_EMAIL_SUBMIT_MAX`            | `10`               | Max submits per window per org.                                      |
-| `CAMPAIGN_EMAIL_MAX_ACTIVE_PER_ORG`    | `3`                | Max in-flight (`queued`/`processing`) email jobs per org.            |
+| `CAMPAIGN_EMAIL_SUBMIT_WINDOW_SECONDS` | `60`               | Ingress rate-limit window per account.                               |
+| `CAMPAIGN_EMAIL_SUBMIT_MAX`            | `10`               | Max submits per window per account.                                  |
+| `CAMPAIGN_EMAIL_MAX_ACTIVE_PER_ORG`    | `3`                | Max in-flight (`queued`/`processing`) email jobs per account.        |
 | `CAMPAIGN_EMAIL_ATTEMPTS`              | `3`                | BullMQ attempts per email job (safe — see the retry note in §7).     |
 | `EMAIL_SEND_CONCURRENCY`               | `5`                | Emails sent in parallel within one job (worker).                     |
 | `CAMPAIGN_MANAGER_ALLOWED_AZP`         | `campaign-manager` | The Keycloak client(s) permitted on the campaign endpoints.          |
@@ -412,7 +411,7 @@ worker process — all channels), plus the mail transport
 
 ## 9. Acceptance
 
-- Emails are sent only to participants the caller's organisation owns; ids it does
+- Emails are sent only to participants the caller onboarded; ids it does
   not own are reported `skipped_not_owned`.
 - A participant with no email address is `skipped_no_contact` without failing the
   batch, and a skip never makes the job `partial`.

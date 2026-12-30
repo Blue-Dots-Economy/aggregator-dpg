@@ -98,7 +98,7 @@ export async function runWatchdog(): Promise<WatchdogOutcome> {
       id: schema.campaignJob.id,
       // Fields the `completed` audit row needs.
       channel: schema.campaignJob.channel,
-      signalstackOrgId: schema.campaignJob.signalstackOrgId,
+      orgId: schema.campaignJob.orgId,
       requestedBy: schema.campaignJob.requestedBy,
     });
 
@@ -162,7 +162,7 @@ export async function runWatchdog(): Promise<WatchdogOutcome> {
 interface StalledCampaignJob {
   id: string;
   channel: CampaignChannel;
-  signalstackOrgId: string;
+  orgId: string;
   requestedBy: string;
 }
 
@@ -217,7 +217,7 @@ async function auditStalledJob(
       getCampaignAuditWriter().recordCompleted({
         correlationId: stalledJob.id,
         channel: stalledJob.channel,
-        actorSignalstackOrgId: stalledJob.signalstackOrgId,
+        actorOrgId: stalledJob.orgId,
         outcome: 'failed',
         errorCode: 'stalled',
         completedAt: new Date(),

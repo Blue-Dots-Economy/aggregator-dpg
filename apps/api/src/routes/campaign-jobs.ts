@@ -98,16 +98,16 @@ export async function registerCampaignJobRoutes(
       },
     },
     async (req) => {
-      const orgId = (await requireCampaignCaller(req)).signalstackOrgId;
+      const { userId } = await requireCampaignCaller(req);
       const { job_id: jobId } = req.params;
 
       const store = getCampaignJobStore();
-      const job = await store.getJob(jobId, orgId);
+      const job = await store.getJob(jobId, userId);
       if (!job.ok) throw httpError('INTERNAL', { detail: 'could not read campaign job' });
       // Another org's or another channel's job answers 403, not 404.
       if (job.value?.channel !== channel) throw httpError('CAMPAIGN_JOB_FORBIDDEN');
 
-      const items = await store.getJobItems(jobId, orgId);
+      const items = await store.getJobItems(jobId, userId);
       if (!items.ok) throw httpError('INTERNAL', { detail: 'could not read campaign job items' });
 
       return {
@@ -155,11 +155,11 @@ export async function registerCampaignJobRoutes(
       },
     },
     async (req) => {
-      const orgId = (await requireCampaignCaller(req)).signalstackOrgId;
+      const { userId } = await requireCampaignCaller(req);
       const query = req.query;
 
       const store = getCampaignJobStore();
-      const result = await store.listJobs(orgId, {
+      const result = await store.listJobs(userId, {
         channel,
         ...(query.limit ? { limit: query.limit } : {}),
         ...(query.cursor ? { cursor: query.cursor } : {}),

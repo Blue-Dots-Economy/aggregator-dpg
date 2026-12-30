@@ -139,7 +139,7 @@ export function resolveExportRecipient(
  *
  * Fixed per job so a retry overwrites the same object.
  *
- * @param orgId - The job's `signalstack_org_id`.
+ * @param orgId - The job's `org_id`.
  * @param jobId - The `campaign_job.id`.
  * @returns The object key, e.g. `campaign-exports/org-1/job-1.csv`.
  */
@@ -274,7 +274,7 @@ async function recordSuccessPathAudit(
       deps.audit?.recordCompleted({
         correlationId: job.id,
         channel: job.channel,
-        actorSignalstackOrgId: job.signalstackOrgId,
+        actorOrgId: job.orgId,
         outcome: deriveAuditOutcome(status),
         completedAt: new Date(),
         ...toAuditCounts(counts),
@@ -311,7 +311,7 @@ async function finalizeFailedJob(
       deps.audit?.recordCompleted({
         correlationId: job.id,
         channel: job.channel,
-        actorSignalstackOrgId: job.signalstackOrgId,
+        actorOrgId: job.orgId,
         outcome: 'failed',
         completedAt: new Date(),
         errorCode: err instanceof Error ? err.constructor.name : 'unknown',
@@ -334,14 +334,14 @@ async function finalizeFailedJob(
  * @returns `{ recipientRef, destination }` for `channel === 'export'`; `{}` otherwise.
  */
 export function exportAuditExtras(
-  job: Pick<ProcessingJob, 'channel' | 'signalstackOrgId' | 'id' | 'requestedBy'>,
+  job: Pick<ProcessingJob, 'channel' | 'orgId' | 'id' | 'requestedBy'>,
   config: Pick<CampaignJobConfig, 'recipientMode' | 'networkAdminEmail'>,
 ): { recipientRef?: string; destination?: string } {
   if (job.channel !== 'export') return {};
   const recipientRef = resolveExportRecipient(job, config);
   return {
     ...(recipientRef !== undefined ? { recipientRef } : {}),
-    destination: exportObjectKey(job.signalstackOrgId, job.id),
+    destination: exportObjectKey(job.orgId, job.id),
   };
 }
 
@@ -361,8 +361,8 @@ async function decryptAndMarkItems(
 
   for (const chunk of chunkArray(itemIds, deps.config.decryptChunk)) {
     const query: SignalStackFetchDecryptedProfilesQuery = {
-      actingOrgId: job.signalstackOrgId,
-      coordinatorId: null,
+      actingOrgId: job.orgId,
+      coordinatorId: job.userId,
       itemIds: chunk,
       // Contact mode asks for contact fields only, no item_state.
       ...(contactOnly ? { fields: [], contact: ['name', 'email', 'phone'] } : {}),
@@ -406,7 +406,7 @@ async function runExportForJob(job: ProcessingJob, deps: CampaignJobDeps): Promi
   const base = {
     operation: 'campaign.export',
     job_id: job.id,
-    org_id: job.signalstackOrgId,
+    org_id: job.orgId,
     requested: job.items.length,
   };
 
@@ -420,7 +420,7 @@ async function runExportForJob(job: ProcessingJob, deps: CampaignJobDeps): Promi
     ? buildContactExportCsv(resolvedRows)
     : buildDecryptedProfilesCsv(resolvedRows);
   // Fixed key per job, so a retry overwrites the same object.
-  const key = exportObjectKey(job.signalstackOrgId, job.id);
+  const key = exportObjectKey(job.orgId, job.id);
   await deps.export.putObject(key, Buffer.from(csv, 'utf8'), 'text/csv');
   const signed = await deps.export.signDownloadUrl(key);
 
@@ -433,7 +433,7 @@ async function runExportForJob(job: ProcessingJob, deps: CampaignJobDeps): Promi
   }
 
   const email = renderExportEmail({
-    orgId: job.signalstackOrgId,
+    orgId: job.orgId,
     purpose: purposeOf(job) ?? '—',
     exported: resolvedRows.length,
     skipped: job.items.length - resolvedRows.length,

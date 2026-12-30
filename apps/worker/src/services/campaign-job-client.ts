@@ -82,7 +82,10 @@ export interface ProcessingJob {
   id: string;
   channel: CampaignChannel;
   status: CampaignJobStatus;
-  signalstackOrgId: string;
+  /** The coordinator who submitted the job. */
+  userId: string;
+  /** The organisation the job runs for. */
+  orgId: string;
   metadata: CampaignMetadataPair[];
   content: Record<string, unknown>;
   requestedBy: string;
@@ -136,7 +139,8 @@ export async function getJobForProcessing(jobId: string): Promise<ProcessingJob 
     id: row.id,
     channel: row.channel,
     status: row.status,
-    signalstackOrgId: row.signalstackOrgId,
+    userId: row.userId,
+    orgId: row.orgId,
     metadata: row.metadata,
     content: row.content,
     requestedBy: row.requestedBy,

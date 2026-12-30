@@ -744,8 +744,6 @@ export const campaignJob = pgTable(
       .notNull()
       .references(() => organisations.id, { onDelete: 'restrict' })
       .$defaultFn(() => sql`NULL`),
-    // The token's `signalstack_org_id` claim. Every read, list and cap query filters on it.
-    signalstackOrgId: text('signalstack_org_id').notNull(),
     channel: campaignChannelEnum('channel').notNull(),
     status: campaignJobStatusEnum('status').notNull().default('queued'),
     // A repeated `Idempotency-Key` returns the original job. NULL when not sent.
@@ -781,12 +779,12 @@ export const campaignJob = pgTable(
     providerResponse: jsonb('provider_response'),
   },
   (table) => [
-    // Idempotency key is unique per org, so keys from different orgs cannot collide.
+    // Unique per account, so keys from different accounts cannot collide.
     uniqueIndex('campaign_job_idempotency_key_unique')
-      .on(table.signalstackOrgId, table.idempotencyKey)
+      .on(table.userId, table.idempotencyKey)
       .where(sql`idempotency_key IS NOT NULL`),
-    // Per-org listing (newest first) and active-job cap.
-    index('campaign_job_org_status_idx').on(table.signalstackOrgId, table.status, table.createdAt),
+    // Per-account listing (newest first) and active-job cap.
+    index('campaign_job_user_status_idx').on(table.userId, table.status, table.createdAt),
     // Watchdog scan for stalled processing jobs.
     index('campaign_job_status_progress_idx').on(table.status, table.lastProgressAt),
   ],
@@ -854,7 +852,9 @@ export const campaignPiiAudit = pgTable(
 
     // ── Who ────────────────────────────────────────────────────────────────
     actorUserId: text('actor_user_id'),
-    // NULL for a dump: the system account has no org.
+    // `organisations.id`. NULL for a dump: the system account has no org.
+    actorOrgId: uuid('actor_org_id'),
+    // The former Signals org id, kept on older rows. Never written.
     actorSignalstackOrgId: text('actor_signalstack_org_id'),
     actorAzp: text('actor_azp'),
     // Export-link recipient. An operator address, never a participant's.
@@ -899,7 +899,7 @@ export const campaignPiiAudit = pgTable(
     details: jsonb('details').$type<Record<string, unknown>>(),
   },
   (table) => [
-    index('campaign_pii_audit_org_created_idx').on(table.actorSignalstackOrgId, table.createdAt),
+    index('campaign_pii_audit_org_created_idx').on(table.actorOrgId, table.createdAt),
     index('campaign_pii_audit_correlation_idx').on(table.correlationId),
     index('campaign_pii_audit_channel_created_idx').on(table.channel, table.createdAt),
   ],

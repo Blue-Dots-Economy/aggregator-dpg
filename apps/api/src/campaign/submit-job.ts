@@ -2,7 +2,7 @@
  * Async-job submission flow shared by the api app's campaign channels.
  *
  * Steps: auth, active-aggregator check, content parsing, item dedup and cap,
- * rate limit, per-org active-job cap, create job, enqueue (marking the job
+ * rate limit, per-account active-job cap, create job, enqueue (marking the job
  * `failed` if that fails), best-effort `requested` audit row, `202`.
  * Each route passes its channel settings via {@link SubmitCampaignJobOptions}.
  *
@@ -47,7 +47,7 @@ export interface SubmitCampaignJobOptions<C extends Record<string, unknown>> {
   submitWindowSeconds: number;
   /** Rate-limiter max requests per window. */
   submitMax: number;
-  /** Per-org active-job cap (`CAMPAIGN_<CHANNEL>_MAX_ACTIVE_PER_ORG`). */
+  /** Per-account active-job cap (`CAMPAIGN_<CHANNEL>_MAX_ACTIVE_PER_ORG`). */
   maxActivePerOrg: number;
   /** BullMQ `attempts` passed to `enqueueCampaignProcess`. */
   attempts: number;
@@ -78,7 +78,6 @@ export async function submitCampaignJob<C extends Record<string, unknown>>(
   opts: SubmitCampaignJobOptions<C>,
 ): Promise<void> {
   const caller = await requireCampaignCaller(req);
-  const orgId = caller.signalstackOrgId;
   const requestedBy =
     caller.scope === 'network'
       ? caller.email
@@ -93,10 +92,10 @@ export async function submitCampaignJob<C extends Record<string, unknown>>(
     });
   }
 
-  // Per-org rate limit. Fails open on a Redis error.
+  // Per-account rate limit. Fails open on a Redis error.
   const rl = await consume({
     namespace: opts.rateLimitNamespace,
-    key: orgId,
+    key: caller.userId,
     windowSeconds: opts.submitWindowSeconds,
     max: opts.submitMax,
   });
@@ -107,7 +106,7 @@ export async function submitCampaignJob<C extends Record<string, unknown>>(
 
   const store = getCampaignJobStore();
 
-  const active = await store.countActiveJobs(orgId, opts.channel);
+  const active = await store.countActiveJobs(caller.userId, opts.channel);
   if (!active.ok) throw httpError('INTERNAL', { detail: 'could not read active job count' });
   if (active.value >= opts.maxActivePerOrg) {
     throw httpError('CAMPAIGN_ACTIVE_LIMIT', { fields: { max: opts.maxActivePerOrg } });
@@ -117,7 +116,6 @@ export async function submitCampaignJob<C extends Record<string, unknown>>(
   const created = await store.createJob({
     userId: caller.userId,
     ...(caller.scope === 'network' ? { orgId: caller.orgId } : {}),
-    signalstackOrgId: orgId,
     channel: opts.channel,
     metadata: envelope.metadata,
     content,
@@ -142,7 +140,7 @@ export async function submitCampaignJob<C extends Record<string, unknown>>(
           correlationId: created.value.job.id,
           channel: opts.channel,
           actorUserId: caller.subject,
-          actorSignalstackOrgId: orgId,
+          actorOrgId: created.value.job.orgId,
           ...(caller.azp ? { actorAzp: caller.azp } : {}),
           piiFields: opts.piiFields(content),
           itemCount: itemIds.length,
@@ -225,7 +223,7 @@ async function enqueueWithCompensation(
   try {
     await enqueueCampaignProcess({ jobId: job.id }, { attempts: opts.attempts });
   } catch (cause) {
-    // A `queued` job counts against the org's active cap and the watchdog never
+    // A `queued` job counts against the account's active cap and the watchdog never
     // reaps it, so mark it failed to free the slot.
     const reason = cause instanceof Error ? cause.message : opts.enqueueFailedFallbackMessage;
     const marked = await store.setJobStatus(job.id, 'failed', 'enqueue_failed');

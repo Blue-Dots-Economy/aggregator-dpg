@@ -99,7 +99,6 @@ export interface CreateJobInput {
   userId: string;
   /** Set for the network admin; a coordinator's comes from the insert trigger. */
   orgId?: string;
-  signalstackOrgId: string;
   channel: CampaignChannel;
   metadata: CampaignMetadataPair[];
   content: Record<string, unknown>;
@@ -115,7 +114,8 @@ export interface JobRecord {
   id: string;
   channel: CampaignChannel;
   status: CampaignJobStatus;
-  signalstackOrgId: string;
+  /** The organisation the job runs for. */
+  orgId: string;
 }
 
 /** Derived item-status tally for a job. `total` is the sum of all status counts. */
@@ -167,7 +167,7 @@ export interface ProcessingJobView {
   id: string;
   channel: CampaignChannel;
   status: CampaignJobStatus;
-  signalstackOrgId: string;
+  orgId: string;
   metadata: CampaignMetadataPair[];
   content: Record<string, unknown>;
   requestedBy: string;
@@ -225,29 +225,20 @@ export abstract class CampaignJobStoreBase {
   ): Promise<StoreResult<{ job: JobRecord; created: boolean }>>;
 
   /**
-   * Count a tenant's active (queued|processing) jobs — for the per-org cap.
+   * Counts an account's active (queued|processing) jobs, for the active-job cap.
    *
    * @param channel - Count only this channel (the cap is per channel). Omit to count all.
    */
-  abstract countActiveJobs(
-    signalstackOrgId: string,
-    channel?: CampaignChannel,
-  ): Promise<StoreResult<number>>;
+  abstract countActiveJobs(userId: string, channel?: CampaignChannel): Promise<StoreResult<number>>;
 
-  /** Tenant-scoped job detail (with derived counts); null when absent/not owned. */
-  abstract getJob(jobId: string, signalstackOrgId: string): Promise<StoreResult<JobView | null>>;
+  /** Account-scoped job detail (with derived counts); null when absent/not owned. */
+  abstract getJob(jobId: string, userId: string): Promise<StoreResult<JobView | null>>;
 
-  /** Tenant-scoped item list; null when the job is absent/not owned. */
-  abstract getJobItems(
-    jobId: string,
-    signalstackOrgId: string,
-  ): Promise<StoreResult<JobItemView[] | null>>;
+  /** Account-scoped item list; null when the job is absent/not owned. */
+  abstract getJobItems(jobId: string, userId: string): Promise<StoreResult<JobItemView[] | null>>;
 
-  /** Tenant-scoped, newest-first, cursor-paginated job list. */
-  abstract listJobs(
-    signalstackOrgId: string,
-    options: ListJobsOptions,
-  ): Promise<StoreResult<ListJobsResult>>;
+  /** Account-scoped, newest-first, cursor-paginated job list. */
+  abstract listJobs(userId: string, options: ListJobsOptions): Promise<StoreResult<ListJobsResult>>;
 
   /** Unscoped load for the worker (jobId is trusted — it came off the queue). */
   abstract getJobForProcessing(jobId: string): Promise<StoreResult<ProcessingJobView | null>>;

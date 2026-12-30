@@ -3,7 +3,7 @@
  *
  * Both the in-memory store (unit test) and the Postgres store (integration
  * test against a live DB) run this exact suite, so the two impls are held to
- * one contract. Every test uses a unique `signalstackOrgId` and item-id prefix
+ * one contract. Every test uses its own account and item-id prefix
  * so runs never interfere — important for the shared-DB Postgres run.
  *
  * @module @aggregator-dpg/api
@@ -18,8 +18,8 @@ function unwrap<T>(r: { ok: true; value: T } | { ok: false; error: unknown }): T
 }
 
 export interface ConformanceOpts {
-  /** A valid aggregator id (Postgres needs an existing FK target; memory ignores it). */
-  userId: string;
+  /** Returns an account id no other call returned; on Postgres the account must exist. */
+  nextUserId: () => string;
 }
 
 export function runStoreConformance(
@@ -27,10 +27,8 @@ export function runStoreConformance(
   opts: ConformanceOpts,
 ): void {
   const base = (over: Partial<CreateJobInput> = {}): CreateJobInput => {
-    const p = randomUUID().slice(0, 8);
     return {
-      userId: opts.userId,
-      signalstackOrgId: `org-${p}`,
+      userId: opts.nextUserId(),
       channel: 'export',
       metadata: [{ key: 'purpose', value: 'audit' }],
       content: {},
@@ -51,7 +49,7 @@ export function runStoreConformance(
       const { job, created } = unwrap(await store.createJob(input));
       expect(created).toBe(true);
       expect(job.status).toBe('queued');
-      const view = unwrap(await store.getJob(job.id, input.signalstackOrgId));
+      const view = unwrap(await store.getJob(job.id, input.userId));
       expect(view!.counts).toEqual({
         total: 2,
         pending: 2,
@@ -73,34 +71,34 @@ export function runStoreConformance(
       const second = unwrap(await store.createJob(input));
       expect(second.created).toBe(false);
       expect(second.job.id).toBe(first.job.id);
-      const view = unwrap(await store.getJob(first.job.id, input.signalstackOrgId));
+      const view = unwrap(await store.getJob(first.job.id, input.userId));
       expect(view!.counts.total).toBe(2);
     });
 
-    it('scopes idempotencyKey per tenant: the same key in another org creates its own job', async () => {
+    it('scopes idempotencyKey per account: the same key in another account creates its own job', async () => {
       const store = makeStore();
       const key = `k-${randomUUID()}`;
-      const orgA = unwrap(await store.createJob(base({ idempotencyKey: key })));
+      const jobA = unwrap(await store.createJob(base({ idempotencyKey: key })));
       const inputB = base({ idempotencyKey: key });
-      const orgB = unwrap(await store.createJob(inputB));
+      const jobB = unwrap(await store.createJob(inputB));
 
-      // Callers pick their own keys. A global unique index would let one org's
+      // Callers pick their own keys. A global unique index would let one account's
       // key silently swallow another's request — and the 202 would hand back a
-      // job_id that org can never read (getJob is org-scoped), so their export
+      // job_id that account can never read, so their export
       // would appear to vanish.
-      expect(orgB.created).toBe(true);
-      expect(orgB.job.id).not.toBe(orgA.job.id);
-      expect(unwrap(await store.getJob(orgB.job.id, inputB.signalstackOrgId))).not.toBeNull();
+      expect(jobB.created).toBe(true);
+      expect(jobB.job.id).not.toBe(jobA.job.id);
+      expect(unwrap(await store.getJob(jobB.job.id, inputB.userId))).not.toBeNull();
     });
   });
 
   describe('tenant scoping', () => {
-    it('getJob / getJobItems return null for another org', async () => {
+    it('getJob / getJobItems return null for another account', async () => {
       const store = makeStore();
       const input = base();
       const { job } = unwrap(await store.createJob(input));
-      expect(unwrap(await store.getJob(job.id, 'someone-else'))).toBeNull();
-      expect(unwrap(await store.getJobItems(job.id, 'someone-else'))).toBeNull();
+      expect(unwrap(await store.getJob(job.id, randomUUID()))).toBeNull();
+      expect(unwrap(await store.getJobItems(job.id, randomUUID()))).toBeNull();
     });
   });
 
@@ -112,7 +110,7 @@ export function runStoreConformance(
       unwrap(await store.markItem(job.id, input.items[0]!.itemId, 'resolved'));
       unwrap(await store.markItem(job.id, input.items[1]!.itemId, 'resolved'));
       expect(unwrap(await store.rollUpStatus(job.id))).toBe('completed');
-      const view = unwrap(await store.getJob(job.id, input.signalstackOrgId));
+      const view = unwrap(await store.getJob(job.id, input.userId));
       expect(view!.status).toBe('completed');
     });
 
@@ -123,7 +121,7 @@ export function runStoreConformance(
       unwrap(await store.markItem(job.id, input.items[0]!.itemId, 'resolved'));
       unwrap(await store.markItem(job.id, input.items[1]!.itemId, 'failed', 'not owned'));
       expect(unwrap(await store.rollUpStatus(job.id))).toBe('partial');
-      const items = unwrap(await store.getJobItems(job.id, input.signalstackOrgId))!;
+      const items = unwrap(await store.getJobItems(job.id, input.userId))!;
       expect(items.find((i) => i.itemId === input.items[1]!.itemId)!.errorReason).toBe('not owned');
     });
 
@@ -154,7 +152,7 @@ export function runStoreConformance(
       const id = input.items[0]!.itemId;
       unwrap(await store.markItem(job.id, id, 'resolved'));
       unwrap(await store.markItem(job.id, id, 'sent', undefined, 'msg-123'));
-      const items = unwrap(await store.getJobItems(job.id, input.signalstackOrgId))!;
+      const items = unwrap(await store.getJobItems(job.id, input.userId))!;
       const item = items.find((i) => i.itemId === id)!;
       expect(item.status).toBe('sent');
       expect(item.providerRef).toBe('msg-123');
@@ -166,7 +164,7 @@ export function runStoreConformance(
       const { job } = unwrap(await store.createJob(input));
       unwrap(await store.markItem(job.id, input.items[0]!.itemId, 'sent'));
       unwrap(await store.markItem(job.id, input.items[0]!.itemId, 'failed', 'late failure'));
-      const items = unwrap(await store.getJobItems(job.id, input.signalstackOrgId))!;
+      const items = unwrap(await store.getJobItems(job.id, input.userId))!;
       const item = items.find((i) => i.itemId === input.items[0]!.itemId)!;
       expect(item.status).toBe('sent');
       expect(item.errorReason).toBeNull();
@@ -188,7 +186,7 @@ export function runStoreConformance(
         ),
       );
       expect(unwrap(await store.rollUpStatus(job.id))).toBe('completed');
-      const items = unwrap(await store.getJobItems(job.id, input.signalstackOrgId))!;
+      const items = unwrap(await store.getJobItems(job.id, input.userId))!;
       const skipped = items.find((i) => i.itemId === input.items[1]!.itemId)!;
       // the reason lands in skip_reason, never error_reason
       expect(skipped.skipReason).toBe('not_owned_by_org');
@@ -228,7 +226,7 @@ export function runStoreConformance(
         ),
       );
       expect(unwrap(await store.rollUpStatus(job.id))).toBe('completed');
-      const items = unwrap(await store.getJobItems(job.id, input.signalstackOrgId))!;
+      const items = unwrap(await store.getJobItems(job.id, input.userId))!;
       const skipped = items.find((i) => i.itemId === input.items[1]!.itemId)!;
       expect(skipped.skipReason).toBe('no_email_address');
       expect(skipped.errorReason).toBeNull();
@@ -236,46 +234,46 @@ export function runStoreConformance(
   });
 
   describe('active-job cap', () => {
-    it('counts only queued/processing jobs for the org', async () => {
+    it('counts only queued/processing jobs for the account', async () => {
       const store = makeStore();
-      const org = `org-${randomUUID().slice(0, 8)}`;
-      const a = unwrap(await store.createJob(base({ signalstackOrgId: org })));
-      unwrap(await store.createJob(base({ signalstackOrgId: org })));
-      expect(unwrap(await store.countActiveJobs(org))).toBe(2);
+      const userId = opts.nextUserId();
+      const a = unwrap(await store.createJob(base({ userId })));
+      unwrap(await store.createJob(base({ userId })));
+      expect(unwrap(await store.countActiveJobs(userId))).toBe(2);
       unwrap(await store.setJobStatus(a.job.id, 'completed'));
-      expect(unwrap(await store.countActiveJobs(org))).toBe(1);
-      expect(unwrap(await store.countActiveJobs('nobody'))).toBe(0);
+      expect(unwrap(await store.countActiveJobs(userId))).toBe(1);
+      expect(unwrap(await store.countActiveJobs(randomUUID()))).toBe(0);
     });
 
     it('scopes the active count to one channel when asked', async () => {
       const store = makeStore();
-      const org = `org-${randomUUID().slice(0, 8)}`;
-      unwrap(await store.createJob(base({ signalstackOrgId: org, channel: 'export' })));
-      unwrap(await store.createJob(base({ signalstackOrgId: org, channel: 'email' })));
-      expect(unwrap(await store.countActiveJobs(org))).toBe(2);
+      const userId = opts.nextUserId();
+      unwrap(await store.createJob(base({ userId, channel: 'export' })));
+      unwrap(await store.createJob(base({ userId, channel: 'email' })));
+      expect(unwrap(await store.countActiveJobs(userId))).toBe(2);
       // an in-flight email job must not consume the export channel's cap
-      expect(unwrap(await store.countActiveJobs(org, 'export'))).toBe(1);
-      expect(unwrap(await store.countActiveJobs(org, 'email'))).toBe(1);
-      expect(unwrap(await store.countActiveJobs(org, 'voice'))).toBe(0);
+      expect(unwrap(await store.countActiveJobs(userId, 'export'))).toBe(1);
+      expect(unwrap(await store.countActiveJobs(userId, 'email'))).toBe(1);
+      expect(unwrap(await store.countActiveJobs(userId, 'voice'))).toBe(0);
     });
   });
 
   describe('listJobs', () => {
-    it('returns the org jobs newest-first, filtered by channel, with a cursor', async () => {
+    it("returns the account's jobs newest-first, filtered by channel, with a cursor", async () => {
       const store = makeStore();
-      const org = `org-${randomUUID().slice(0, 8)}`;
-      const first = unwrap(await store.createJob(base({ signalstackOrgId: org })));
-      const second = unwrap(await store.createJob(base({ signalstackOrgId: org })));
-      const page1 = unwrap(await store.listJobs(org, { limit: 1 }));
+      const userId = opts.nextUserId();
+      const first = unwrap(await store.createJob(base({ userId })));
+      const second = unwrap(await store.createJob(base({ userId })));
+      const page1 = unwrap(await store.listJobs(userId, { limit: 1 }));
       expect(page1.jobs).toHaveLength(1);
       expect(page1.jobs[0]!.id).toBe(second.job.id);
       expect(page1.nextCursor).not.toBeNull();
-      const page2 = unwrap(await store.listJobs(org, { limit: 1, cursor: page1.nextCursor }));
+      const page2 = unwrap(await store.listJobs(userId, { limit: 1, cursor: page1.nextCursor }));
       expect(page2.jobs[0]!.id).toBe(first.job.id);
       // channel filter
-      const emailOrg = `org-${randomUUID().slice(0, 8)}`;
-      unwrap(await store.createJob(base({ signalstackOrgId: emailOrg })));
-      const emailOnly = unwrap(await store.listJobs(emailOrg, { channel: 'email' }));
+      const emailUserId = opts.nextUserId();
+      unwrap(await store.createJob(base({ userId: emailUserId })));
+      const emailOnly = unwrap(await store.listJobs(emailUserId, { channel: 'email' }));
       expect(emailOnly.jobs).toHaveLength(0);
     });
   });
@@ -287,7 +285,7 @@ export function runStoreConformance(
       const { job } = unwrap(await store.createJob(input));
       const proc = unwrap(await store.getJobForProcessing(job.id))!;
       expect(proc.channel).toBe('export');
-      expect(proc.signalstackOrgId).toBe(input.signalstackOrgId);
+      expect(proc.orgId).toBe(job.orgId);
       expect(proc.requestedBy).toBe('user@org.example');
       expect(proc.items.map((i) => i.itemId).sort((a, b) => a.localeCompare(b))).toEqual(
         input.items.map((i) => i.itemId).sort((a, b) => a.localeCompare(b)),
@@ -319,39 +317,33 @@ export function runStoreConformance(
   describe('createJob dedup-on-create (voice)', () => {
     it('creates a second active item for the same (item_id, action) as duplicate_active', async () => {
       const store = makeStore();
-      // Reuse one org across both jobs — the dedup predicate is cross-job, not
+      // Reuse one account across both jobs — the dedup predicate is cross-job, not
       // scoped by tenant, but the fixture should still read as one caller
       // submitting the same item twice.
-      const org = `org-${randomUUID().slice(0, 8)}`;
+      const userId = opts.nextUserId();
       const itemId = randomUUID();
       const first = unwrap(
-        await store.createJob(
-          base({ signalstackOrgId: org, items: [{ itemId, action: 'voice_call' }] }),
-        ),
+        await store.createJob(base({ userId, items: [{ itemId, action: 'voice_call' }] })),
       );
-      const firstItems = unwrap(await store.getJobItems(first.job.id, org))!;
+      const firstItems = unwrap(await store.getJobItems(first.job.id, userId))!;
       expect(firstItems[0]!.status).toBe('pending');
 
       const second = unwrap(
-        await store.createJob(
-          base({ signalstackOrgId: org, items: [{ itemId, action: 'voice_call' }] }),
-        ),
+        await store.createJob(base({ userId, items: [{ itemId, action: 'voice_call' }] })),
       );
-      const secondItems = unwrap(await store.getJobItems(second.job.id, org))!;
+      const secondItems = unwrap(await store.getJobItems(second.job.id, userId))!;
       expect(secondItems[0]!.status).toBe('duplicate_active');
     });
 
     it('does not dedup a null-action (export) item — it stays pending', async () => {
       const store = makeStore();
-      const org = `org-${randomUUID().slice(0, 8)}`;
+      const userId = opts.nextUserId();
       const itemId = randomUUID();
-      unwrap(
-        await store.createJob(base({ signalstackOrgId: org, items: [{ itemId, action: null }] })),
-      );
+      unwrap(await store.createJob(base({ userId, items: [{ itemId, action: null }] })));
       const second = unwrap(
-        await store.createJob(base({ signalstackOrgId: org, items: [{ itemId, action: null }] })),
+        await store.createJob(base({ userId, items: [{ itemId, action: null }] })),
       );
-      const secondItems = unwrap(await store.getJobItems(second.job.id, org))!;
+      const secondItems = unwrap(await store.getJobItems(second.job.id, userId))!;
       expect(secondItems[0]!.status).toBe('pending');
     });
 
@@ -361,41 +353,37 @@ export function runStoreConformance(
       // them, and not error on them) while still checking against any
       // non-null-action row for the same item id.
       const store = makeStore();
-      const org = `org-${randomUUID().slice(0, 8)}`;
-      unwrap(await store.createJob(base({ signalstackOrgId: org }))); // export, action:null items
+      const userId = opts.nextUserId();
+      unwrap(await store.createJob(base({ userId }))); // export, action:null items
 
       const voiceItemId = randomUUID();
       const voice = unwrap(
         await store.createJob(
           base({
-            signalstackOrgId: org,
+            userId,
             channel: 'voice',
             items: [{ itemId: voiceItemId, action: 'voice_call' }],
           }),
         ),
       );
-      const voiceItems = unwrap(await store.getJobItems(voice.job.id, org))!;
+      const voiceItems = unwrap(await store.getJobItems(voice.job.id, userId))!;
       expect(voiceItems[0]!.status).toBe('pending');
     });
 
     it('does not dedup against an item whose prior job already resolved it terminally', async () => {
       const store = makeStore();
-      const org = `org-${randomUUID().slice(0, 8)}`;
+      const userId = opts.nextUserId();
       const itemId = randomUUID();
       const first = unwrap(
-        await store.createJob(
-          base({ signalstackOrgId: org, items: [{ itemId, action: 'voice_call' }] }),
-        ),
+        await store.createJob(base({ userId, items: [{ itemId, action: 'voice_call' }] })),
       );
       // Terminal — no longer "active" — so a fresh job may target it again.
       unwrap(await store.markItem(first.job.id, itemId, 'failed', 'provider rejected'));
 
       const second = unwrap(
-        await store.createJob(
-          base({ signalstackOrgId: org, items: [{ itemId, action: 'voice_call' }] }),
-        ),
+        await store.createJob(base({ userId, items: [{ itemId, action: 'voice_call' }] })),
       );
-      const secondItems = unwrap(await store.getJobItems(second.job.id, org))!;
+      const secondItems = unwrap(await store.getJobItems(second.job.id, userId))!;
       expect(secondItems[0]!.status).toBe('pending');
     });
   });
@@ -412,7 +400,7 @@ export function runStoreConformance(
           providerRef: 'call-ref-1',
         }),
       );
-      const items = unwrap(await store.getJobItems(job.id, input.signalstackOrgId))!;
+      const items = unwrap(await store.getJobItems(job.id, input.userId))!;
       const item = items.find((i) => i.itemId === itemId)!;
       expect(item.status).toBe('submitted');
       expect(item.providerBatchRef).toBe('raya-batch-1');
@@ -426,7 +414,7 @@ export function runStoreConformance(
       const itemId = input.items[0]!.itemId;
       unwrap(await store.markItem(job.id, itemId, 'failed', 'already failed'));
       unwrap(await store.markSubmitted(job.id, itemId, { providerBatchRef: 'raya-batch-2' }));
-      const items = unwrap(await store.getJobItems(job.id, input.signalstackOrgId))!;
+      const items = unwrap(await store.getJobItems(job.id, input.userId))!;
       const item = items.find((i) => i.itemId === itemId)!;
       expect(item.status).toBe('failed');
       expect(item.providerBatchRef).toBeNull();
@@ -438,7 +426,7 @@ export function runStoreConformance(
       const { job } = unwrap(await store.createJob(input));
       const payload = { batchId: 'raya-batch-1', status: 'accepted' };
       unwrap(await store.setProviderResponse(job.id, payload));
-      const view = unwrap(await store.getJob(job.id, input.signalstackOrgId));
+      const view = unwrap(await store.getJob(job.id, input.userId));
       expect(view!.providerResponse).toEqual(payload);
     });
   });

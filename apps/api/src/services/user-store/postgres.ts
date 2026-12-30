@@ -633,7 +633,6 @@ function toDomain(row: JoinedRow): Coordinator {
     updatedBy: a.updatedBy,
     createdAt: a.createdAt,
     updatedAt: a.updatedAt,
-    signalstackOrgId: a.signalstackOrgId,
     parentOrgId: a.orgId,
     inviteEmail: row.inviteEmail,
     inviteId: a.inviteId,
