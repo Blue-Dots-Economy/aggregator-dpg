@@ -98,10 +98,9 @@ export async function loadRegistrationSchema(): Promise<AggregatorSchemaPair> {
   ]);
   // The same web-address rule the API and Signals apply, so the form refuses
   // what the server would refuse and says why.
-  const { schema, uiSchema } = await localiseFormPair({
-    schema: applyUrlRule(parseJsonSchema(schemaRaw)),
-    uiSchema: parseJsonObject(uiSchemaRaw),
-  });
+  const schema = applyUrlRule(parseJsonSchema(schemaRaw));
+  const uiSchema = parseJsonObject(uiSchemaRaw);
   await patchTypeFromNetwork(schema, uiSchema);
-  return { schema, uiSchema };
+  // Translate last, so the network's domain options are translated too.
+  return localiseFormPair({ schema, uiSchema });
 }

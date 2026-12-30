@@ -41,6 +41,6 @@ export async function loadOrgSchema(): Promise<LoadedOrgSchema | null> {
   } catch {
     return null;
   }
-  const localised = await localiseFormPair(raw);
-  return applyNetworkDomains(localised.schema, localised.uiSchema, await networkDomains());
+  // Translate last, so the network's domain options are translated too.
+  return localiseFormPair(applyNetworkDomains(raw.schema, raw.uiSchema, await networkDomains()));
 }

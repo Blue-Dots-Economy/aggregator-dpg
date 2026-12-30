@@ -63,6 +63,7 @@ export async function loadTranslatedConsentConfig(
  * Reads one audience of a consent translation, or undefined when its shape is wrong.
  *
  * @param value - The audience entry of the translation file.
+ * @returns The parsed `{ documents }`, or undefined when its shape is wrong.
  */
 function consentText(value: unknown): Parameters<typeof localiseConsent>[1] {
   const parsed = ConsentLocaleFileSchema.safeParse(value);

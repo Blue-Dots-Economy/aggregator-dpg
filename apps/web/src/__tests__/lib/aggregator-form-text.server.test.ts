@@ -21,7 +21,9 @@ vi.mock('@/lib/config-paths', () => ({
     path.join('schemas', 'aggregator', file),
   ],
 }));
-vi.mock('@/lib/logger', () => ({ logger: { warn: loggerWarn, info: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/logger', () => ({
+  logger: { warn: loggerWarn, info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
 
 import {
   loadFormText,
