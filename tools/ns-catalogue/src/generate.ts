@@ -4,8 +4,8 @@
  *
  * Part of the `ns-catalogue` tool. A directory gets a catalogue when it has
  * `schemas/aggregator/` and a matching aggregator `config/<network>[/<brand>]`.
- * Copy and brand come from this repo's `config/`. A directory whose catalogue
- * fails a check writes nothing.
+ * The brand comes from this repo's `config/`, the copy from this tool's `copy/`.
+ * A directory whose catalogue fails a check writes nothing.
  *
  * @module ns-catalogue
  */
@@ -33,7 +33,7 @@ export const CATALOGUE_FILE = 'ns-catalogue.aggregator.json';
 const KEY_PREFIX = 'aggregator.';
 
 const AGGREGATOR_CONFIG_FILE = 'aggregator.config.yaml';
-const MESSAGES_FILE = join('emails', 'messages.properties');
+const MESSAGES_FILE = 'messages.properties';
 
 /** The brand fields the email shell needs; each must be set, and the colour must pass the live loader's rule. */
 const BrandFileSchema = z.object({
@@ -60,6 +60,8 @@ export type DirResult =
 export interface GenerateOptions {
   /** This repo's `config/` directory. */
   configRoot: string;
+  /** This tool's `copy/` directory: the default copy and its network and brand layers. */
+  copyRoot: string;
   /** Catalogue version written into every file. */
   version: string;
 }
@@ -128,19 +130,17 @@ function readBrand(configRoot: string, dir: string): EmailBrand | string[] {
 /**
  * Loads the copy layers for a directory: defaults, network, then brand.
  *
- * @param configRoot - This repo's `config/` directory.
+ * @param copyRoot - This tool's `copy/` directory.
  * @param dir - Network or `network/brand` directory.
  * @returns Problems with the copy; empty when it is complete and clean.
  */
-async function loadCopy(configRoot: string, dir: string): Promise<string[]> {
+async function loadCopy(copyRoot: string, dir: string): Promise<string[]> {
   const network = dir.split('/')[0] ?? dir;
-  const layers = [join(configRoot, network, MESSAGES_FILE)];
-  if (dir !== network) layers.push(join(configRoot, dir, MESSAGES_FILE));
+  const layers = [join(copyRoot, network, MESSAGES_FILE)];
+  if (dir !== network) layers.push(join(copyRoot, dir, MESSAGES_FILE));
   const warnings: string[] = [];
   try {
-    await loadEmailMessageOverrides(join(configRoot, MESSAGES_FILE), layers, (w) =>
-      warnings.push(w),
-    );
+    await loadEmailMessageOverrides(join(copyRoot, MESSAGES_FILE), layers, (w) => warnings.push(w));
     assertMessagesComplete();
   } catch (e) {
     return [...warnings, e instanceof Error ? e.message : String(e)];
@@ -183,13 +183,13 @@ function renderTemplate(template: AggregatorTemplate): {
  * Builds and checks one directory's catalogue.
  *
  * @param dir - Network or `network/brand` directory.
- * @param opts - Config root and version.
+ * @param opts - Config root, copy root and version.
  * @returns The catalogue, or every problem found.
  */
 export async function generateForDir(dir: string, opts: GenerateOptions): Promise<DirResult> {
   const brand = readBrand(opts.configRoot, dir);
   if (Array.isArray(brand)) return { dir, ok: false, errors: brand };
-  const copyErrors = await loadCopy(opts.configRoot, dir);
+  const copyErrors = await loadCopy(opts.copyRoot, dir);
   if (copyErrors.length) return { dir, ok: false, errors: copyErrors };
   setEmailBrand(brand);
 
@@ -240,7 +240,7 @@ export function stableJson(catalogue: NsCatalogue): string {
  * copy and brand in module state.
  *
  * @param schemasDir - bluedots-schemas checkout.
- * @param opts - Config root and version.
+ * @param opts - Config root, copy root and version.
  * @returns One result per directory.
  */
 export async function generateForSchemasRepo(

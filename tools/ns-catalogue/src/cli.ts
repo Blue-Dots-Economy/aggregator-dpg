@@ -63,12 +63,18 @@ export function gitFailure(schemasDir: string, error: unknown): string {
  * Runs the generator.
  *
  * @param argv - Arguments after the script name.
- * @param opts - Working directory, config root and output sink.
+ * @param opts - Working directory, config and copy roots, and output sink.
  * @returns The exit code: 0 when every directory was written, 1 on a failure, 2 on bad usage.
  */
 export async function runCli(
   argv: readonly string[],
-  opts: { cwd: string; configRoot: string; print: (line: string) => void; now: Date },
+  opts: {
+    cwd: string;
+    configRoot: string;
+    copyRoot: string;
+    print: (line: string) => void;
+    now: Date;
+  },
 ): Promise<number> {
   const args = [...argv];
   const at = args.indexOf('--version');
@@ -90,6 +96,7 @@ export async function runCli(
 
   const results = await generateForSchemasRepo(schemasDir, {
     configRoot: opts.configRoot,
+    copyRoot: opts.copyRoot,
     version: resolvedVersion,
   });
   if (results.length === 0) {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { generateForDir } from '../generate.js';
 import type * as Templates from '../templates.js';
-import { REPO_CONFIG } from './helpers.js';
+import { REPO_CONFIG, REPO_COPY } from './helpers.js';
 
 vi.mock('../templates.js', async (importOriginal) => {
   const original = await importOriginal<typeof Templates>();
@@ -19,7 +19,11 @@ vi.mock('../templates.js', async (importOriginal) => {
 
 describe('generateForDir key prefix', () => {
   it('fails on a key without the aggregator prefix', async () => {
-    const result = await generateForDir('blue_dot', { version: 'test', configRoot: REPO_CONFIG });
+    const result = await generateForDir('blue_dot', {
+      version: 'test',
+      configRoot: REPO_CONFIG,
+      copyRoot: REPO_COPY,
+    });
 
     expect(result.ok ? [] : result.errors).toEqual([
       'invite.plain: key lacks the aggregator. prefix',

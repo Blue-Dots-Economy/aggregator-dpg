@@ -148,8 +148,8 @@ services:
       timeout: 3s
       retries: 20
 
-  # Local SMTP catch-all. Every email the stack sends (Keycloak OTP, aggregator
-  # approval mails) lands in the Mailpit inbox at http://localhost:8025 — no
+  # Local SMTP catch-all. Every email the stack sends (Keycloak OTP, and the
+  # aggregator's through notification-service) lands in the Mailpit inbox at http://localhost:8025 — no
   # real SMTP account needed for local dev.
   mailpit:
     image: axllent/mailpit:latest
@@ -617,16 +617,7 @@ services:
       # bluedots token as isUser:false. The allow-list is off when unset, so a
       # shared-realm deployment must set it explicitly.
       KEYCLOAK_ALLOWED_AZP: ${KEYCLOAK_ALLOWED_AZP:-aggregator-portal,aggregator-api,aggregator-bff}
-      # Mail -> Mailpit
-      MAIL_PROVIDER: smtp
-      SMTP_HOST: mailpit
-      SMTP_PORT: "1025"
-      SMTP_SECURE: "false"
-      SMTP_FROM: ${SMTP_FROM:-no-reply@bluedots.local}
-      SMTP_USER: ""
-      SMTP_PASSWORD: ""
-      # `ns` sends every email through notification-service (LOCAL_SETUP.md §11).
-      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-mailer}
+      # Every email goes through notification-service (LOCAL_SETUP.md §11).
       NOTIFICATION_SERVICE_ENDPOINT: http://notification-service:3001
       NOTIFY_CLIENT_ID: aggregator-notify
       NOTIFY_CLIENT_SECRET: ${NOTIFY_CLIENT_SECRET:-aggregator-notify-local-dev-secret}
@@ -853,16 +844,7 @@ services:
       S3_PUBLIC_ENDPOINT: http://localhost:9000
       S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
       S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      # Mailer — the campaign PII export (#579) emails the download link from the
-      # worker, so it needs the same mailer config as aggregator-api (Mailpit here).
-      MAIL_PROVIDER: smtp
-      SMTP_HOST: mailpit
-      SMTP_PORT: "1025"
-      SMTP_SECURE: "false"
-      SMTP_FROM: ${SMTP_FROM:-no-reply@bluedots.local}
-      SMTP_USER: ""
-      SMTP_PASSWORD: ""
-      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-mailer}
+      # Campaign and export emails go through notification-service.
       NOTIFICATION_SERVICE_ENDPOINT: http://notification-service:3001
       NOTIFY_CLIENT_ID: aggregator-notify
       NOTIFY_CLIENT_SECRET: ${NOTIFY_CLIENT_SECRET:-aggregator-notify-local-dev-secret}
@@ -912,10 +894,9 @@ services:
         condition: service_healthy
 
   # ───────────────────────────────────────────────────────────────────────
-  # notification-service — sends the aggregator's email when EMAIL_TRANSPORT=ns
-  # (LOCAL_SETUP.md §11). It uses the shared Postgres (database `notification`)
-  # and signals-redis, and delivers to Mailpit. The aggregator services do not
-  # wait for it, so the default `mailer` transport works without it.
+  # notification-service — sends every aggregator email (LOCAL_SETUP.md §11).
+  # It uses the shared Postgres (database `notification`) and signals-redis,
+  # and delivers to Mailpit. The aggregator services do not wait for it.
   # ───────────────────────────────────────────────────────────────────────
 
   # Creates the `notification` database with pg_partman (idempotent, so it also
@@ -956,7 +937,7 @@ services:
         else
           echo '{"version":"local-empty","templates":[],"policies":[]}' > /config/ns-catalogue.aggregator.json
           echo "notification-init: WARNING: could not download $$CATALOGUE_URL" >&2
-          echo "notification-service starts with an empty catalogue, so EMAIL_TRANSPORT=ns cannot send. See LOCAL_SETUP.md §11, Templates." >&2
+          echo "notification-service starts with an empty catalogue, so the aggregator cannot send email. See LOCAL_SETUP.md §11, Templates." >&2
         fi
     restart: "no"
 

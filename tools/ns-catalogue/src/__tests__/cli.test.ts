@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { gitFailure, runCli } from '../cli.js';
 import { CATALOGUE_FILE } from '../generate.js';
-import { makeConfigRoot, makeSchemasRepo, REPO_CONFIG } from './helpers.js';
+import { makeCopyRoot, makeSchemasRepo, REPO_CONFIG, REPO_COPY } from './helpers.js';
 
 const NOW = new Date('2026-12-24T10:00:00Z');
 
@@ -12,14 +12,20 @@ const NOW = new Date('2026-12-24T10:00:00Z');
  * Runs the command and collects what it prints.
  *
  * @param argv - Arguments after the script name.
- * @param configRoot - Config root the generator reads.
+ * @param copyRoot - Copy root the generator reads.
  */
 async function run(
   argv: string[],
-  configRoot = REPO_CONFIG,
+  copyRoot = REPO_COPY,
 ): Promise<{ code: number; lines: string[] }> {
   const lines: string[] = [];
-  const code = await runCli(argv, { cwd: '/', configRoot, print: (l) => lines.push(l), now: NOW });
+  const code = await runCli(argv, {
+    cwd: '/',
+    configRoot: REPO_CONFIG,
+    copyRoot,
+    print: (l) => lines.push(l),
+    now: NOW,
+  });
   return { code, lines };
 }
 
@@ -56,9 +62,9 @@ describe('runCli', () => {
 
   it('exits 1 and writes nothing for a failing directory', async () => {
     const schemas = makeSchemasRepo(['blue_dot']);
-    const config = makeConfigRoot();
-    writeFileSync(join(config, 'blue_dot/emails/messages.properties'), 'typo.key=x\n');
-    const { code, lines } = await run([schemas, '--version', 'test'], config);
+    const copy = makeCopyRoot();
+    writeFileSync(join(copy, 'blue_dot/messages.properties'), 'typo.key=x\n');
+    const { code, lines } = await run([schemas, '--version', 'test'], copy);
 
     expect(code).toBe(1);
     expect(lines[0]).toBe('blue_dot: NOT written');
