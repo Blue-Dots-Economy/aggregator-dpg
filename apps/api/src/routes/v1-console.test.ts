@@ -2165,8 +2165,11 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(200);
       const body = res.json() as {
         profile_types: { domain: string; identity_fields: { name: string } }[];
-        onboarding: { phone_countries: { country: string; code: string }[] };
-        access: { rbac_mode: string; admin_emails: string[] };
+        onboarding: {
+          registration_pending_kept_ms: number;
+          phone_countries: { country: string; code: string }[];
+        };
+        access: { rbac_mode: string; network_admin_email: string | null };
         integrations: { storage: { bucket: string } };
       };
       expect(body.profile_types.map((p) => p.domain)).toEqual(buildBlueDotConfig().domainIds);
@@ -2174,7 +2177,13 @@ describe('console routes /v1/user, /v1/org', () => {
       // The worker applies its own row limit, so this response does not report one.
       expect(body.onboarding).not.toHaveProperty('bulk_max_rows');
       expect(body.onboarding.phone_countries[0]).toEqual({ country: 'IN', code: '+91' });
+      expect(body.onboarding.registration_pending_kept_ms).toBe(
+        config.APPROVAL_TOKEN_TTL_SECONDS * 1000 + config.REGISTRATION_PENDING_GRACE_MS,
+      );
       expect(body.access.rbac_mode).toBe(config.RBAC_MODE);
+      // The owner of the root organisation, not the configured address list.
+      expect(body.access.network_admin_email).toBe('na@net.org');
+      expect(body.access).not.toHaveProperty('admin_emails');
       expect(body.integrations.storage.bucket).toBe(config.S3_BUCKET);
       expect(res.body).not.toMatch(/secret|password|admin_key|access_key/i);
     });
@@ -2229,7 +2238,7 @@ describe('console routes /v1/user, /v1/org', () => {
         required: ['name'],
         optional: ['age'],
       });
-      expect(body.profile_types[0]?.vc.configured).toBe(false);
+      expect(body.profile_types[0]).not.toHaveProperty('vc');
       expect(body.profile_types[1]?.verification.configured).toBe(false);
       expect(body.profile_types[0]?.item_types).toEqual([
         {

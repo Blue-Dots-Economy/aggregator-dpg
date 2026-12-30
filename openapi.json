@@ -17508,7 +17508,7 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
-                        "registration_pending_grace_ms": {
+                        "registration_pending_kept_ms": {
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
@@ -17538,7 +17538,7 @@
                         "csv_array_delimiter",
                         "public_submit_rate",
                         "invite_max_recipients",
-                        "registration_pending_grace_ms",
+                        "registration_pending_kept_ms",
                         "phone_countries"
                       ],
                       "additionalProperties": false
@@ -17554,16 +17554,14 @@
                             "enforce"
                           ]
                         },
-                        "admin_emails": {
-                          "type": "array",
-                          "items": {
-                            "type": "string"
-                          }
+                        "network_admin_email": {
+                          "nullable": true,
+                          "type": "string"
                         }
                       },
                       "required": [
                         "rbac_mode",
-                        "admin_emails"
+                        "network_admin_email"
                       ],
                       "additionalProperties": false
                     },
@@ -18107,7 +18105,7 @@
         "tags": [
           "console"
         ],
-        "description": "Read-only. Each profile type of this instance with the attributes of its item schemas, grouped by form section: key, label, type, required, private, conditional, allowed values and validation rules. Also the `verification` and `vc` settings of the profile type from the instance config file: whether each is on, and which attributes it uses and requires. Definitions only; no participant data.",
+        "description": "Read-only. Each profile type of this instance with the attributes of its item schemas, grouped by form section: key, label, type, required, private, conditional, allowed values and validation rules. Also the `verification` settings of the profile type from the instance config file: whether it is on, its level, and which attributes it uses and requires. Definitions only; no participant data.",
         "security": [
           {
             "bearerAuth": []
@@ -18136,46 +18134,6 @@
                             "type": "string"
                           },
                           "verification": {
-                            "type": "object",
-                            "properties": {
-                              "configured": {
-                                "type": "boolean"
-                              },
-                              "enabled": {
-                                "type": "boolean"
-                              },
-                              "level": {
-                                "nullable": true,
-                                "type": "string"
-                              },
-                              "bulk_upload_confirmation": {
-                                "nullable": true,
-                                "type": "string"
-                              },
-                              "required": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string"
-                                }
-                              },
-                              "optional": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string"
-                                }
-                              }
-                            },
-                            "required": [
-                              "configured",
-                              "enabled",
-                              "level",
-                              "bulk_upload_confirmation",
-                              "required",
-                              "optional"
-                            ],
-                            "additionalProperties": false
-                          },
-                          "vc": {
                             "type": "object",
                             "properties": {
                               "configured": {
@@ -18360,7 +18318,6 @@
                           "singular_label",
                           "plural_label",
                           "verification",
-                          "vc",
                           "item_types"
                         ],
                         "additionalProperties": false

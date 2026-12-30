@@ -343,6 +343,15 @@ export function supportEmail(): string | undefined {
 }
 
 /**
+ * How long a registration may stay pending before the stale-registration prune removes it.
+ *
+ * @returns The approval link lifetime plus the grace period, in milliseconds.
+ */
+export function pendingRegistrationRetentionMs(): number {
+  return config.APPROVAL_TOKEN_TTL_SECONDS * 1000 + config.REGISTRATION_PENDING_GRACE_MS;
+}
+
+/**
  * `azp` client ids allowed on the campaign routes.
  *
  * Replaces `KEYCLOAK_ALLOWED_AZP` on those routes, so they accept only these clients.

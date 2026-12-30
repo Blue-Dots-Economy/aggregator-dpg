@@ -21,12 +21,19 @@ import {
 } from '@aggregator-dpg/network-config/attributes';
 import { IdentitySelectorsSchema } from '@aggregator-dpg/network-config/interface';
 import { phoneCountryInfo } from '@aggregator-dpg/shared-primitives/phone';
-import { adminEmails, config, supportAttachmentLimits, supportEmail } from '../config.js';
+import {
+  config,
+  pendingRegistrationRetentionMs,
+  supportAttachmentLimits,
+  supportEmail,
+} from '../config.js';
 import { httpError } from '../errors/http-error.js';
 import { errorResponses } from '../errors/openapi.js';
 import { isNetworkAdmin, requireActor } from '../services/auth/actor/index.js';
 import type { ResolvedNetworkConfig } from '@aggregator-dpg/network-config/interface';
 import { getNetworkConfig } from '../services/network-config.js';
+import { PLACEHOLDER_OWNER_EMAIL } from '../services/organisation-root.js';
+import { getOrganisationStore } from '../services/organisation-store/index.js';
 
 /** Limits of one campaign channel. */
 const CampaignLimitsSchema = z.object({
@@ -56,12 +63,12 @@ export const InstanceSettingsResponseSchema = z.object({
     csv_array_delimiter: z.string(),
     public_submit_rate: z.object({ window_seconds: z.number().int(), max: z.number().int() }),
     invite_max_recipients: z.number().int(),
-    registration_pending_grace_ms: z.number().int(),
+    registration_pending_kept_ms: z.number().int(),
     phone_countries: z.array(z.object({ country: z.string(), code: z.string() })),
   }),
   access: z.object({
     rbac_mode: z.enum(['off', 'log', 'enforce']),
-    admin_emails: z.array(z.string()),
+    network_admin_email: z.string().nullable(),
   }),
   communication: z.object({
     support: z.object({
@@ -94,6 +101,24 @@ export const InstanceSettingsResponseSchema = z.object({
 export type InstanceSettingsResponse = z.infer<typeof InstanceSettingsResponseSchema>;
 
 /**
+ * The email of the network admin: the owner of the root organisation.
+ *
+ * @returns The owner's email, or null while the root still has its placeholder owner.
+ * @throws {HttpError} DB_UNAVAILABLE when the root cannot be read.
+ */
+async function networkAdminEmail(): Promise<string | null> {
+  const root = await getOrganisationStore().findRoot();
+  if (!root.ok) {
+    throw httpError('DB_UNAVAILABLE', {
+      cause: new Error(root.error.message),
+      fields: { sub_operation: 'orgStore.findRoot' },
+    });
+  }
+  const email = root.value?.ownerEmail;
+  return email && email !== PLACEHOLDER_OWNER_EMAIL ? email : null;
+}
+
+/**
  * Builds the settings response from the loaded configuration.
  *
  * @returns The grouped settings, without any secret.
@@ -121,13 +146,13 @@ async function readInstanceSettings(): Promise<InstanceSettingsResponse> {
         max: config.PUBLIC_SUBMIT_RATE_MAX_PER_WINDOW,
       },
       invite_max_recipients: config.INVITE_MINT_MAX_RECIPIENTS,
-      registration_pending_grace_ms: config.REGISTRATION_PENDING_GRACE_MS,
+      registration_pending_kept_ms: pendingRegistrationRetentionMs(),
       phone_countries: config.PHONE_COUNTRIES.map((country) => ({
         country,
         code: phoneCountryInfo(country).code,
       })),
     },
-    access: { rbac_mode: config.RBAC_MODE, admin_emails: adminEmails },
+    access: { rbac_mode: config.RBAC_MODE, network_admin_email: await networkAdminEmail() },
     communication: {
       support: {
         enabled: support !== undefined,
@@ -181,7 +206,6 @@ export const InstanceProfileTypesResponseSchema = z.object({
       singular_label: z.string(),
       plural_label: z.string(),
       verification: AttributeConfigSchema,
-      vc: AttributeConfigSchema,
       item_types: z.array(
         SchemaAttributesSchema.extend({ item_type: z.string(), default: z.boolean() }),
       ),
@@ -200,7 +224,7 @@ const profileTypesByConfig = new WeakMap<ResolvedNetworkConfig, InstanceProfileT
 
 /**
  * Lists the attributes of every item schema of every profile type, with the
- * profile type's verification and credential settings from `config.json`.
+ * profile type's verification settings from `config.json`.
  *
  * @returns The profile types in configuration order, the default item type first.
  */
@@ -209,7 +233,6 @@ function buildInstanceProfileTypes(cfg: ResolvedNetworkConfig): InstanceProfileT
     profile_types: cfg.domainIds.flatMap((id) => {
       const d = cfg.domains[id];
       if (!d) return [];
-      // `config.json` holds one block per feature for each domain; `vc` has the same shape as `verification`.
       const features = cfg.features?.domains[id];
       const others = Object.entries(
         cfg.network.domains.find((domain) => domain.id === id)?.item_schemas ?? {},
@@ -220,7 +243,6 @@ function buildInstanceProfileTypes(cfg: ResolvedNetworkConfig): InstanceProfileT
           singular_label: d.singularLabel,
           plural_label: d.pluralLabel,
           verification: attributeConfig(features?.verification),
-          vc: attributeConfig(features?.vc),
           item_types: [
             { item_type: d.itemType, default: true, ...schemaAttributes(d.schema) },
             ...others.map(([itemType, schema]) => ({
@@ -282,7 +304,7 @@ export function registerV1InstanceRoutes(base: FastifyInstance): void {
         security: [{ bearerAuth: [] }],
         summary: 'The attributes of each profile type (network admin)',
         description:
-          'Read-only. Each profile type of this instance with the attributes of its item schemas, grouped by form section: key, label, type, required, private, conditional, allowed values and validation rules. Also the `verification` and `vc` settings of the profile type from the instance config file: whether each is on, and which attributes it uses and requires. Definitions only; no participant data.',
+          'Read-only. Each profile type of this instance with the attributes of its item schemas, grouped by form section: key, label, type, required, private, conditional, allowed values and validation rules. Also the `verification` settings of the profile type from the instance config file: whether it is on, its level, and which attributes it uses and requires. Definitions only; no participant data.',
         response: { 200: InstanceProfileTypesResponseSchema, ...errorResponses(401, 403, 503) },
       },
     },
