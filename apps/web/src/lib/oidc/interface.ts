@@ -13,6 +13,8 @@ export interface AuthorizationUrlInput {
   scope?: string;
   /** Pre-fills the sign-in identifier (OIDC `login_hint`). */
   loginHint?: string;
+  /** Language for the sign-in pages (OIDC `ui_locales`, signals-dpg#1288). */
+  uiLocales?: string;
 }
 
 export interface ExchangeCodeInput {

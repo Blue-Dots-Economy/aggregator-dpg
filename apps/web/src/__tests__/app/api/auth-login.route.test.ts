@@ -110,6 +110,31 @@ describe('GET /api/auth/login', () => {
     expect(input).toBeDefined();
     expect((input as { loginHint?: string }).loginHint).toBe(expected);
   });
+  it.each([
+    ['an offered language', 'kn', 'kn'],
+    ['English', 'en', 'en'],
+    ['a language this deployment does not offer', 'fr', undefined],
+    ['no cookie', null, undefined],
+  ])(
+    'passes the portal language to Keycloak as ui_locales for %s (signals-dpg#1288)',
+    async (_label, cookie, expected) => {
+      const build = vi.fn(async () => 'https://kc.test/auth');
+      mockGetOidcAdapter.mockReturnValue({
+        buildAuthorizationUrl: build,
+        exchangeCode: vi.fn(),
+        refresh: vi.fn(),
+        buildLogoutUrl: vi.fn(),
+      } as never);
+      await GET(
+        new NextRequest('http://localhost/api/auth/login', {
+          ...(cookie ? { headers: { cookie: `NEXT_LOCALE=${cookie}` } } : {}),
+        }),
+      );
+      const input: unknown = build.mock.calls[0]?.at(0);
+      expect((input as { uiLocales?: string }).uiLocales).toBe(expected);
+    },
+  );
+
   it('defaults returnTo to / when absent', async () => {
     const req = new NextRequest('http://localhost/api/auth/login');
     const res = await GET(req);

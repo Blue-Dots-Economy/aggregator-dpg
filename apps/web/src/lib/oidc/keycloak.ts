@@ -84,6 +84,7 @@ export class KeycloakAdapter extends IdentityProviderAdapter {
       code_challenge_method: 'S256',
       redirect_uri: input.redirectUri,
       ...(input.loginHint ? { login_hint: input.loginHint } : {}),
+      ...(input.uiLocales ? { ui_locales: input.uiLocales } : {}),
     });
   }
 

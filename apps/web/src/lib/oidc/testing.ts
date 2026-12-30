@@ -57,6 +57,7 @@ export class IdentityProviderFake extends IdentityProviderAdapter {
     url.searchParams.set('state', input.state);
     url.searchParams.set('nonce', input.nonce);
     url.searchParams.set('code_challenge', input.codeChallenge);
+    if (input.uiLocales) url.searchParams.set('ui_locales', input.uiLocales);
     url.searchParams.set('redirect_uri', input.redirectUri);
     url.searchParams.set('scope', input.scope ?? 'openid profile email');
     if (input.loginHint) url.searchParams.set('login_hint', input.loginHint);
