@@ -111,13 +111,15 @@ describe('GET /api/auth/login', () => {
     expect((input as { loginHint?: string }).loginHint).toBe(expected);
   });
   it.each([
-    ['an offered language', 'kn', 'kn'],
-    ['English', 'en', 'en'],
-    ['a language this deployment does not offer', 'fr', undefined],
-    ['no cookie', null, undefined],
+    ['an offered language in the cookie', 'NEXT_LOCALE=kn', undefined, 'kn'],
+    ['English in the cookie', 'NEXT_LOCALE=en', 'kn', 'en'],
+    ['no cookie, an offered browser language', undefined, 'kn-IN,en;q=0.5', 'kn'],
+    ['a language this deployment does not offer', 'NEXT_LOCALE=mr', 'te', 'en'],
+    ['nothing at all', undefined, undefined, 'en'],
   ])(
-    'passes the portal language to Keycloak as ui_locales for %s (signals-dpg#1288)',
-    async (_label, cookie, expected) => {
+    'passes the language the portal shows to Keycloak as ui_locales: %s (signals-dpg#1288)',
+    async (_label, cookie, acceptLanguage, expected) => {
+      vi.stubEnv('ENABLED_LANGUAGES', 'en,kn,hi');
       const build = vi.fn(async () => 'https://kc.test/auth');
       mockGetOidcAdapter.mockReturnValue({
         buildAuthorizationUrl: build,
@@ -125,13 +127,13 @@ describe('GET /api/auth/login', () => {
         refresh: vi.fn(),
         buildLogoutUrl: vi.fn(),
       } as never);
-      await GET(
-        new NextRequest('http://localhost/api/auth/login', {
-          ...(cookie ? { headers: { cookie: `NEXT_LOCALE=${cookie}` } } : {}),
-        }),
-      );
+      const headers: Record<string, string> = {};
+      if (cookie) headers['cookie'] = cookie;
+      if (acceptLanguage) headers['accept-language'] = acceptLanguage;
+      await GET(new NextRequest('http://localhost/api/auth/login', { headers }));
       const input: unknown = build.mock.calls[0]?.at(0);
       expect((input as { uiLocales?: string }).uiLocales).toBe(expected);
+      vi.unstubAllEnvs();
     },
   );
 
