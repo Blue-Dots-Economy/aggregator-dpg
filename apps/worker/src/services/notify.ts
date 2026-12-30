@@ -2,9 +2,10 @@
  * notification-service connection for the worker app (`@aggregator-dpg/worker`).
  *
  * The campaign role sends its campaign and export emails through
- * notification-service. Without its settings every send is refused as a
- * configuration problem. {@link assertEmailTransportConfig} checks the
- * settings at boot and refuses a partial setup; {@link getNotifyChannel}
+ * notification-service. With `EMAIL_DISABLED` and none of its settings every
+ * send is refused as a configuration problem. {@link assertEmailTransportConfig}
+ * checks the settings at boot: it refuses a missing setup unless email is
+ * explicitly disabled, and always refuses a partial one; {@link getNotifyChannel}
  * builds the client once.
  *
  * @module @aggregator-dpg/worker
@@ -36,14 +37,15 @@ export interface BootLog {
 
 /**
  * Checks the email settings at boot of a worker running the `campaign` role.
- * Without the notification-service settings it logs that email is disabled
- * and checks nothing else. With only some of them it refuses to boot. With
- * all of them, in `network_admin` mode, it checks that the export recipient is
- * an address notification-service accepts. Does nothing without the
- * `campaign` role.
+ * Without the notification-service settings it refuses to boot, unless
+ * `EMAIL_DISABLED` is set: then it logs that email is disabled and checks
+ * nothing else. `EMAIL_DISABLED` with a notification-service setting set, or
+ * only some of the settings, also refuses to boot. With all of them, in
+ * `network_admin` mode, it checks that the export recipient is an address
+ * notification-service accepts. Does nothing without the `campaign` role.
  *
  * @param log - Receives the warning that email is disabled. It names settings, never values.
- * @throws {ConfigError} Naming the missing settings, or for an invalid export recipient (never named).
+ * @throws {ConfigError} Naming the missing or conflicting settings, or for an invalid export recipient (never named).
  */
 export function assertEmailTransportConfig(
   c: EmailTransportConfig,
@@ -52,16 +54,28 @@ export function assertEmailTransportConfig(
 ): void {
   if (!roles.has('campaign')) return;
   const client = notificationClientFromConfig(c);
+  if (c.EMAIL_DISABLED && client.state !== 'disabled') {
+    throw new ConfigError(
+      'notification-service email: EMAIL_DISABLED is true but a notification-service setting is set. Unset EMAIL_DISABLED to send email, or unset NOTIFICATION_SERVICE_ENDPOINT and NOTIFY_CLIENT_SECRET',
+      { code: 'NOTIFY_CONFIG_CONFLICT' },
+    );
+  }
   if (client.state === 'disabled') {
+    if (!c.EMAIL_DISABLED) {
+      throw new ConfigError(
+        `notification-service email: ${client.missing.join(', ')} not set. Set them, or set EMAIL_DISABLED=true to run with no email`,
+        { code: 'NOTIFY_CONFIG_MISSING' },
+      );
+    }
     log.warn(
       { operation: 'config.checkEmailTransport', status: 'skipped', missing: client.missing },
-      'email disabled: the notification-service settings are not set',
+      'email disabled: EMAIL_DISABLED is true',
     );
     return;
   }
   if (client.state === 'incomplete') {
     throw new ConfigError(
-      `notification-service email: ${client.missing.join(', ')} not set. Set them, or unset NOTIFICATION_SERVICE_ENDPOINT and NOTIFY_CLIENT_SECRET to send no email`,
+      `notification-service email: ${client.missing.join(', ')} not set. Set them, or unset NOTIFICATION_SERVICE_ENDPOINT and NOTIFY_CLIENT_SECRET and set EMAIL_DISABLED=true to run with no email`,
       { code: 'NOTIFY_CONFIG_INCOMPLETE' },
     );
   }

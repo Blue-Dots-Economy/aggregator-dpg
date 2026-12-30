@@ -690,6 +690,9 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      # This stack runs no notification-service, so the campaign role sends no
+      # email. Without this it refuses to boot; the Helm chart never sets it.
+      EMAIL_DISABLED: "true"
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Worker makes outward TLS calls (SIGNALSTACK_BASE_URL); verify certs by
       # default and arm the config guard on the VM path. See the web/api notes.
