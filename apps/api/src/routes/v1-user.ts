@@ -34,7 +34,6 @@ import {
   type MeOrg,
   type MeResponse,
 } from '@aggregator-dpg/shared-primitives/user-org';
-import { getMailer } from '@aggregator-dpg/mailer';
 import { compareCodeUnits } from '@aggregator-dpg/rbac';
 import { config } from '../config.js';
 import { httpError } from '../errors/http-error.js';
@@ -55,6 +54,11 @@ import {
   type ScopePurpose,
 } from '../services/authz/manage-scope.js';
 import { mintInviteBatch } from '../services/invites/mint.js';
+import {
+  BatchEmailTransport,
+  getEmailTransport,
+  type SendContext,
+} from '../services/notify/transport.js';
 import { searchOpenInvites } from './invite-shared.js';
 import { activateInvitedAccount } from '../services/invites/activate.js';
 import { ownerSelfAdd } from '../services/registration/owner-self-add.js';
@@ -259,12 +263,12 @@ function logLogoutFailure(log: FastifyBaseLogger, code: string): void {
 async function notifyOwnerOfDomainChange(
   actor: Parameters<typeof notifyOwnerOfAdminAction>[0],
   parentOrgId: string | null | undefined,
-  log: FastifyBaseLogger,
+  ctx: SendContext,
 ): Promise<void> {
   if (!parentOrgId) return;
   const org = await getOrganisationStore().findById(parentOrgId);
   if (org.ok && org.value) {
-    await notifyOwnerOfAdminAction(actor, org.value, "changed a user's domains", log);
+    await notifyOwnerOfAdminAction(actor, org.value, "changed a user's domains", ctx);
   }
 }
 
@@ -602,10 +606,12 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
     if (org.status !== 'active') throw httpError('TARGET_ORG_INACTIVE');
 
     const log = req.log.child({ operation: 'console.user.invite', actor_id: actor.userId });
+    // Shared with the owner notice, so the notice is skipped once an invite got no answer.
+    const transport = new BatchEmailTransport(getEmailTransport());
     const summary = await mintInviteBatch({
       invites: getRegistrationInvitesStore(),
       role: 'coordinator',
-      mailer: getMailer(),
+      transport,
       orgId: org.id,
       orgName: org.displayName,
       inviterEmail: org.ownerEmail,
@@ -613,19 +619,27 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
       ttlSec: config.INVITE_TOKEN_TTL_SECONDS,
       createdBy: actor.userId,
       log,
+      requestId: req.id,
     });
     log.info({
       status: 'success',
       org_id: org.id,
       sent: summary.sent,
       resent: summary.resent,
+      not_emailed: summary.not_emailed,
       invalid: summary.invalid.length,
       existing: summary.existing.length,
     });
     // The invite mail names the org's owner as the inviter, so tell the owner
     // when the network admin sent it.
-    if (summary.sent + summary.resent > 0) {
-      await notifyOwnerOfAdminAction(actor, org, 'invited users', req.log);
+    if (summary.sent + summary.resent + summary.not_emailed > 0) {
+      await notifyOwnerOfAdminAction(
+        actor,
+        org,
+        'invited users',
+        { log: req.log, requestId: req.id },
+        transport,
+      );
     }
     return reply.status(200).send(summary);
   };
@@ -638,7 +652,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: 'Invite coordinators into an organisation',
         description:
-          'Mints and mails a 14-day invite per address (the invitee registers and consents themselves). An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent.',
+          'Mints and mails a 14-day invite per address (the invitee registers and consents themselves). An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent. An invite whose email was refused, or skipped after an earlier email in the request got no answer, is still created and counted under `not_emailed` instead of `sent` or `resent`; send it again.',
         body: UserInviteRequestSchema,
         response: {
           200: UserInviteResponseSchema,
@@ -698,7 +712,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
       if (auth.context.preferredUsername?.startsWith('service-account-')) {
         throw httpError('FORBIDDEN', { detail: 'activation requires a signed-in user' });
       }
-      const outcome = await activateInvitedAccount(auth.context.subject, req.log);
+      const outcome = await activateInvitedAccount(auth.context.subject, req.log, req.id);
       switch (outcome.kind) {
         case 'activated':
         case 'already_active':
@@ -822,7 +836,7 @@ export function registerV1UserRoutes(base: FastifyInstance): void {
         shared_login: kcUserId === null,
       });
 
-      await notifyOwnerOfDomainChange(actor, row.parentOrgId, req.log);
+      await notifyOwnerOfDomainChange(actor, row.parentOrgId, { log: req.log, requestId: req.id });
       return reply.status(200).send(
         toWireUser(updated.value, {
           masked: !(await showsContact(req, actor, row.parentOrgId ?? null)),

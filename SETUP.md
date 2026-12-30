@@ -46,12 +46,12 @@ For docker-only deploys (single VM, staging, prod), see **§3a** below. For loca
 
 A single Docker Compose file brings up every backing service. The first run pulls images (~1.5 GB) and starts:
 
-| Service  | Host port                  | Purpose                                                          |
-| -------- | -------------------------- | ---------------------------------------------------------------- |
-| Postgres | `5433` → 5432              | Aggregator DB (5433 leaves system Postgres on 5432 untouched)    |
-| Keycloak | `8080`                     | OIDC, OTP authenticator, admin REST API                          |
-| Redis    | `6379`                     | BFF session store, future BullMQ queues                          |
-| Mailpit  | `1025` (SMTP), `8025` (UI) | Local SMTP catch-all — open <http://localhost:8025> to read mail |
+| Service  | Host port                  | Purpose                                                                                         |
+| -------- | -------------------------- | ----------------------------------------------------------------------------------------------- |
+| Postgres | `5433` → 5432              | Aggregator DB (5433 leaves system Postgres on 5432 untouched)                                   |
+| Keycloak | `8080`                     | OIDC, OTP authenticator, admin REST API                                                         |
+| Redis    | `6379`                     | BFF session store, future BullMQ queues                                                         |
+| Mailpit  | `1025` (SMTP), `8025` (UI) | Catches Keycloak's sign-in codes at <http://localhost:8025>; the aggregator sends no email here |
 
 Object storage (S3) is **not** in compose. The api + worker talk to AWS S3
 directly via the regional endpoint and IAM-role credentials. On the VM, the
@@ -161,18 +161,20 @@ cp apps/web/.env.example apps/web/.env
 # Approval JWT signing key — must be ≥ 32 chars
 APPROVAL_TOKEN_SECRET=<openssl rand -hex 32>
 
-# Real SMTP (skip for local dev — MailHog defaults work)
-# MAIL_PROVIDER=smtp
-# SMTP_HOST=smtp.gmail.com
-# SMTP_PORT=587
-# SMTP_FROM=ops@yourorg.in
-# SMTP_USER=ops@yourorg.in
-# SMTP_PASSWORD=<gmail-app-password>
+# notification-service sends every aggregator email. The root and hybrid
+# stacks do not run it, so they send no aggregator email: leave these unset and
+# set EMAIL_DISABLED=true, or the API refuses to boot.
+# Set them only against the local-setup/ stack (LOCAL_SETUP.md §11, Track B),
+# and then remove EMAIL_DISABLED. Set both or neither: one without the other
+# stops the API from booting.
+EMAIL_DISABLED=true
+# NOTIFICATION_SERVICE_ENDPOINT=http://localhost:3001
+# NOTIFY_CLIENT_SECRET=<secret of the aggregator-notify Keycloak client>
 # ADMIN_EMAILS=admin@yourorg.in
 ```
 
-- `SUPPORT_EMAIL` — recipient for the portal "Contact support" form (Sidebar). Unset ⇒ the button is hidden and the endpoint returns 503. Uses the same mailer as registration emails; Reply-To is the submitting coordinator. Locally, mail lands in Mailpit (`:8025`).
-- `SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES` / `SUPPORT_ATTACHMENT_MAX_FILES` — attachment budget for that form (defaults 5 MB total across 3 files). The form reads them from `GET /v1/support/config`, so raising them needs no web rebuild, and the route's HTTP body limit is derived from the byte budget rather than configured separately. Two ceilings sit above them: a proxy or ingress in front of the BFF must allow the larger body (~7 MB for a 5 MB budget, since base64 inflates by 4/3), and SES caps a message at 10 MB **after** inflation, making ~7 MB of original file the practical maximum on that transport.
+- `SUPPORT_EMAIL` — recipient for the portal "Contact support" form (Sidebar). Unset ⇒ the button is hidden and the endpoint returns 503. Sent through notification-service; Reply-To is the submitting coordinator. Without notification-service (the root and hybrid stacks) the form is hidden and the endpoint returns 503 too, even with `SUPPORT_EMAIL` set; against the `local-setup/` stack the mail lands in its Mailpit (`:8025`).
+- `SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES` / `SUPPORT_ATTACHMENT_MAX_FILES` — attachment budget for that form (defaults 5 MB total across 3 files). The form reads them from `GET /v1/support/config`, so raising them needs no web rebuild, and the route's HTTP body limit is derived from the byte budget rather than configured separately. Two ceilings sit above them: a proxy or ingress in front of the BFF must allow the larger body (~7 MB for a 5 MB budget, since base64 inflates by 4/3), and notification-service's own limits (`NOTIFY_ATTACHMENT_MAX_FILES` / `NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES`), which the API checks at boot.
 - **The support mailbox must scan attachments.** The API checks the client-declared `contentType` against an allowlist and never inspects the bytes, so it filters honest mistakes (a PDF, a zip) but not a renamed executable declared as `image/png`. Content safety belongs to the receiving mailbox: whatever is behind `SUPPORT_EMAIL` must have malware/attachment scanning enabled, and agents should treat these as inbound attachments from unvetted users. Unset `SUPPORT_EMAIL` to disable the form entirely.
 
 The realm import does **not** carry literal client secrets — `render-realm.sh` substitutes them from `KEYCLOAK_ADMIN_CLIENT_SECRET` (→ `aggregator-api`), `OIDC_CLIENT_SECRET` (→ `aggregator-portal`), and `BFF_SERVICE_CLIENT_SECRET` (→ `aggregator-bff`) at Keycloak boot, and fails hard if any is unset. Choose the secrets yourself; the app-side value must equal the value Keycloak rendered. The BFF uses the dedicated minimal-scope `aggregator-bff` client — **never** the `aggregator-api` client (which holds realm-management).
@@ -371,8 +373,7 @@ apps/
         aggregator-store/             Postgres + in-memory + fake (per the rules)
         aggregator-profile-store/     Same shape as aggregator-store
         idp-admin/                    Keycloak admin REST adapter
-        mailer/                       SMTP / SES / Fake
-        email-templates/              Inline HTML email shells
+        notify/                       notification-service email transport and event values
         approval-token.ts             Sign / verify approval JWT (HS256)
         registration-validator.ts     Ajv 2020 compile of registration.v1.json
         profile-validator.ts          Ajv 2020 compile of profile.v1.json
@@ -412,17 +413,17 @@ docker-compose.yml         All backing services
 
 ## 11. Troubleshooting
 
-| Symptom                                                         | Likely cause                                                                                                                                                                                                             |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `EADDRINUSE 0.0.0.0:4000`                                       | Old API still running. `lsof -ti:4000 \| xargs kill -9`                                                                                                                                                                  |
-| `KEYCLOAK_URL ... must be set`                                  | API started without picking up `apps/api/.env` — run `pnpm --filter @aggregator-dpg/api dev` from the repo root, not from `apps/api/`                                                                                    |
-| BFF: `service-token HTTP 401: invalid client credentials`       | `BFF_SERVICE_CLIENT_SECRET` mismatch with `aggregator-api` client secret in KC                                                                                                                                           |
-| `403 MISSING_USER_ID` from `/v1/aggregators/profile/me`         | KC protocol mapper for `user_id` not configured (see §5)                                                                                                                                                                 |
-| `409 PHONE_EXISTS` on registration                              | Phone already used by another KC user (unique check is intentional — same phone can't OTP-route to two accounts)                                                                                                         |
-| Approval link page shows "Already approved" on first click      | Test data left over — KC user has `decision_made=approved` attribute. Delete the user in KC admin or pick a different aggregator id                                                                                      |
-| Login complains "user does not exist" with the registered email | KC user's email field is empty. Either (a) re-register so the new createUser path populates email + emailVerified, or (b) edit the user in KC admin                                                                      |
-| Submit returns 201 but no email arrives                         | `apps/api/.env` still points at MailHog. Check <http://localhost:8025> for captured mail or switch `MAIL_PROVIDER=smtp` to a real provider                                                                               |
-| Login redirects to `/login?error=invalid_flow_cookie`           | `COOKIE_SECURE` is `true` (or unset, defaulting to `true` under `NODE_ENV=production`) but the portal is served over plain HTTP. Set `COOKIE_SECURE=false` in `.env` and run `docker compose up -d --force-recreate web` |
+| Symptom                                                         | Likely cause                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EADDRINUSE 0.0.0.0:4000`                                       | Old API still running. `lsof -ti:4000 \| xargs kill -9`                                                                                                                                                                                                                                                                                                                      |
+| `KEYCLOAK_URL ... must be set`                                  | API started without picking up `apps/api/.env` — run `pnpm --filter @aggregator-dpg/api dev` from the repo root, not from `apps/api/`                                                                                                                                                                                                                                        |
+| BFF: `service-token HTTP 401: invalid client credentials`       | `BFF_SERVICE_CLIENT_SECRET` mismatch with `aggregator-api` client secret in KC                                                                                                                                                                                                                                                                                               |
+| `403 MISSING_USER_ID` from `/v1/aggregators/profile/me`         | KC protocol mapper for `user_id` not configured (see §5)                                                                                                                                                                                                                                                                                                                     |
+| `409 PHONE_EXISTS` on registration                              | Phone already used by another KC user (unique check is intentional — same phone can't OTP-route to two accounts)                                                                                                                                                                                                                                                             |
+| Approval link page shows "Already approved" on first click      | Test data left over — KC user has `decision_made=approved` attribute. Delete the user in KC admin or pick a different aggregator id                                                                                                                                                                                                                                          |
+| Login complains "user does not exist" with the registered email | KC user's email field is empty. Either (a) re-register so the new createUser path populates email + emailVerified, or (b) edit the user in KC admin                                                                                                                                                                                                                          |
+| No invite or support email arrives                              | The root and hybrid stacks send no aggregator email (the API logs `email disabled` at boot); only Keycloak's login codes reach Mailpit. For aggregator email, run against the `local-setup/` stack (LOCAL_SETUP §11, Track B) with `NOTIFICATION_SERVICE_ENDPOINT` / `NOTIFY_CLIENT_SECRET` set in `apps/api/.env`, then check its Mailpit and the notification-service logs |
+| Login redirects to `/login?error=invalid_flow_cookie`           | `COOKIE_SECURE` is `true` (or unset, defaulting to `true` under `NODE_ENV=production`) but the portal is served over plain HTTP. Set `COOKIE_SECURE=false` in `.env` and run `docker compose up -d --force-recreate web`                                                                                                                                                     |
 
 ---
 

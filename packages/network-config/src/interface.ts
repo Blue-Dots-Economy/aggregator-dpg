@@ -48,7 +48,7 @@ export type DomainLabels = z.infer<typeof DomainLabelsSchema>;
 /**
  * Hex colour `#RRGGBB`. Lower or upper case accepted.
  */
-const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be #RRGGBB');
+export const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be #RRGGBB');
 
 /**
  * Named palette swatch (`{ name, hex }`). Sourced from `brand.json`.
