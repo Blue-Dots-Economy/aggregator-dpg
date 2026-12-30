@@ -4,7 +4,8 @@
  * The campaign role sends its campaign and export emails through
  * notification-service. Without its settings every send is refused as a
  * configuration problem. {@link assertEmailTransportConfig} checks the
- * settings at boot; {@link getNotifyChannel} builds the client once.
+ * settings at boot and refuses a partial setup; {@link getNotifyChannel}
+ * builds the client once.
  *
  * @module @aggregator-dpg/worker
  */
@@ -36,12 +37,13 @@ export interface BootLog {
 /**
  * Checks the email settings at boot of a worker running the `campaign` role.
  * Without the notification-service settings it logs that email is disabled
- * and checks nothing else. With them, in `network_admin` mode, it checks that
- * the export recipient is an address notification-service accepts. Does
- * nothing without the `campaign` role.
+ * and checks nothing else. With only some of them it refuses to boot. With
+ * all of them, in `network_admin` mode, it checks that the export recipient is
+ * an address notification-service accepts. Does nothing without the
+ * `campaign` role.
  *
  * @param log - Receives the warning that email is disabled. It names settings, never values.
- * @throws {ConfigError} When the export recipient is not a valid address; never names it.
+ * @throws {ConfigError} Naming the missing settings, or for an invalid export recipient (never named).
  */
 export function assertEmailTransportConfig(
   c: EmailTransportConfig,
@@ -50,16 +52,18 @@ export function assertEmailTransportConfig(
 ): void {
   if (!roles.has('campaign')) return;
   const client = notificationClientFromConfig(c);
-  if (client.state !== 'configured') {
+  if (client.state === 'disabled') {
     log.warn(
-      {
-        operation: 'config.checkEmailTransport',
-        status: 'skipped',
-        problems: client.missing.map((n) => `${n} is not set`),
-      },
+      { operation: 'config.checkEmailTransport', status: 'skipped', missing: client.missing },
       'email disabled: the notification-service settings are not set',
     );
     return;
+  }
+  if (client.state === 'incomplete') {
+    throw new ConfigError(
+      `notification-service email: ${client.missing.join(', ')} not set. Set them, or unset NOTIFICATION_SERVICE_ENDPOINT and NOTIFY_CLIENT_SECRET to send no email`,
+      { code: 'NOTIFY_CONFIG_INCOMPLETE' },
+    );
   }
   if (
     c.CAMPAIGN_EXPORT_RECIPIENT === 'network_admin' &&

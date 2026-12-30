@@ -67,7 +67,8 @@ describe('assertEmailTransportConfig', () => {
       assertEmailTransportConfig(
         {
           ...incomplete,
-          NOTIFY_CLIENT_SECRET: 'not-a-real-secret',
+          NOTIFY_CLIENT_SECRET: '',
+          KEYCLOAK_URL: 'http://kc.local',
           CAMPAIGN_EXPORT_RECIPIENT: 'network_admin',
           EXPORT_NETWORK_ADMIN_EMAIL: 'not-an-address',
         },
@@ -80,18 +81,51 @@ describe('assertEmailTransportConfig', () => {
         obj: {
           operation: 'config.checkEmailTransport',
           status: 'skipped',
-          problems: [
-            'NOTIFICATION_SERVICE_ENDPOINT is not set',
-            'KEYCLOAK_URL is not set',
-            'KEYCLOAK_REALM is not set',
-          ],
+          missing: ['NOTIFICATION_SERVICE_ENDPOINT', 'NOTIFY_CLIENT_SECRET', 'KEYCLOAK_REALM'],
         },
         msg: 'email disabled: the notification-service settings are not set',
       },
     ]);
-    const logged = JSON.stringify(captured.entries);
-    expect(logged).not.toContain('not-a-real-secret');
-    expect(logged).not.toContain('not-an-address');
+    expect(JSON.stringify(captured.entries)).not.toContain('not-an-address');
+  });
+
+  it.each([
+    [
+      'the secret without the endpoint',
+      { NOTIFICATION_SERVICE_ENDPOINT: undefined },
+      /NOTIFICATION_SERVICE_ENDPOINT not set/,
+    ],
+    [
+      'the endpoint without the secret',
+      { NOTIFY_CLIENT_SECRET: '' },
+      /NOTIFY_CLIENT_SECRET not set/,
+    ],
+    [
+      'no Keycloak settings',
+      { KEYCLOAK_URL: undefined, KEYCLOAK_REALM: '' },
+      /KEYCLOAK_URL, KEYCLOAK_REALM not set/,
+    ],
+  ])('refuses to boot the campaign role with %s, naming no value', (_case, over, msg) => {
+    const captured = capturingLog();
+    const check = () =>
+      assertEmailTransportConfig(
+        { ...nsConfig, ...over },
+        parseWorkerRoles('campaign'),
+        captured.log,
+      );
+    expect(check).toThrow(msg);
+    expect(check).not.toThrow(/not-a-real-secret|notification-service\.local/);
+    expect(captured.entries).toEqual([]);
+  });
+
+  it('ignores a partial setup when this process does not run the campaign role', () => {
+    expect(() =>
+      assertEmailTransportConfig(
+        { ...nsConfig, NOTIFY_CLIENT_SECRET: undefined },
+        parseWorkerRoles('file,row,finalise,cron'),
+        silent,
+      ),
+    ).not.toThrow();
   });
 
   it.each([
