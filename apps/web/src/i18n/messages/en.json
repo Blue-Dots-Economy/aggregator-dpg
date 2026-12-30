@@ -449,8 +449,7 @@
           "system_error": "Something went wrong while reading the file. Please upload it again.",
           "upload_abandoned": "The file never finished uploading. Please upload it again.",
           "processing_stuck": "Processing took too long and was stopped. Please upload the file again.",
-          "coordinator_access_ended": "Your sign-in is no longer valid, so the file was not processed. Sign in again and upload the file again.",
-          "coordinator_token_missing": "We could not find your sign-in for this upload, so the file was not processed. Sign out, sign in again and upload the file again."
+          "coordinator_access_ended": "Your account is no longer active, so the file was not processed. Contact your organisation's admin."
         },
         "status": {
           "pending": "Pending",

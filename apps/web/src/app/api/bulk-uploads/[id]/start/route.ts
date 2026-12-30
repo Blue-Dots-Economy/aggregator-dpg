@@ -25,8 +25,6 @@ export async function POST(
     const upstream = await callApi(`/v1/bulk-uploads/${encodeURIComponent(id)}/start`, {
       method: 'POST',
       body: body ?? {},
-      // The row jobs call Signals as this coordinator.
-      withJobToken: true,
     });
     return await passthrough(upstream);
   } catch (err) {
