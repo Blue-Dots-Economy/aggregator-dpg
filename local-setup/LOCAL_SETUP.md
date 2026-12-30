@@ -213,6 +213,7 @@ signals-bootstrap (migrate+seed, runs once) ─► signals-api ─► signals-ui
                                             ─► signals-search-api + signals-search-worker  (search file only)
 tei-embeddings (bge-m3, ~30-60s warm-up)                                                   (search file only)
 aggregator-api (auto-migrates on boot) ─► aggregator-web + aggregator-worker
+notification-init (database + templates) ─► notification-service                          (§11)
 ```
 
 Follow logs if anything looks stuck:
@@ -243,15 +244,18 @@ docker compose logs -f aggregator-api      # migrations + upstream calls
 | Signals API      | http://localhost:2742       | apikey (`/api/reference` for Swagger)                                                                                                           |
 | Keycloak admin   | http://localhost:8080/admin | `admin` / `KC_ADMIN_PASSWORD` from `.env`                                                                                                       |
 | MinIO console    | http://localhost:9001       | `minioadmin` / `MINIO_ROOT_PASSWORD`                                                                                                            |
-| Postgres         | localhost:5432              | `dpg` / `POSTGRES_PASSWORD` (one shared server; dbs: `aggregator`, `signals`, `keycloak`)                                                       |
+| Postgres         | localhost:5432              | `dpg` / `POSTGRES_PASSWORD` (one shared server; dbs: `aggregator`, `signals`, `keycloak`, `notification`)                                       |
 | signals-redis    | localhost:5555              | password-protected (`SIGNALS_REDIS_PASSWORD`)                                                                                                   |
 | Signals Search   | http://localhost:3110       | §10. **3110, not 3100** — the portal owns 3100. `POST /v1/search` needs `x-api-key` (`SIGNALS_SEARCH_API_KEY`)                                  |
 | aggregator-redis | localhost:6379              | —                                                                                                                                               |
+| Notification     | http://localhost:3001       | §11. Sends the aggregator's email when `EMAIL_TRANSPORT=ns` (`/metrics`, API docs at `/`)                                                       |
 
 > Ports mirror each project's own guide (`signals-dpg/SETUP.md`,
 > `aggregator-dpg/QUICKSTART.md`) so nothing conflicts conceptually. The one
 > consolidation: the unified stack runs a **single** Postgres on `:5432` holding
-> all three databases (the per-repo guides use separate `:5432`/`:5433`).
+> every database: `aggregator`, `signals`, `keycloak` and `identity` from its
+> first boot, and `notification`, which `notification-init` creates (§11). The
+> per-repo guides use separate `:5432`/`:5433`.
 
 Continue to §3 (aggregator smoke test), §4 (cross-DPG check) and §10 (search check).
 
@@ -372,9 +376,9 @@ docker compose up -d \
 docker compose ps                                   # wait until keycloak is healthy
 ```
 
-Postgres comes up with all three databases (`aggregator`, `signals`,
-`keycloak`) already created. Keep three values from this `.env` handy — you
-reuse them below:
+Postgres comes up with the `aggregator`, `signals`, `keycloak` and `identity`
+databases already created; `notification-init` adds `notification` when NS
+starts (§11). Keep three values from this `.env` handy — you reuse them below:
 
 | From `local-setup/.env`                | Used in                      |
 | -------------------------------------- | ---------------------------- |
@@ -389,8 +393,10 @@ the realm import by `render-realm.sh` (override via `OIDC_API_CLIENT_SECRET`,
 (aggregator-portal), `aggregator-bff-local-dev-secret` (the dedicated
 minimal-scope `aggregator-bff` client the web BFF uses — never `aggregator-api`),
 and `aggregator-notify-local-dev-secret` (`aggregator-notify`, which can only
-send through the notification service). The `aggregator-notify` dev value comes
-from this compose only; outside it, an unset secret gets a random value at boot.
+send through the notification service). `gen-secrets.sh` replaces the
+`aggregator-notify` dev value with a random `NOTIFY_CLIENT_SECRET` (§11). The
+dev value comes from this compose only; outside it, an unset secret gets a
+random value at boot.
 Keycloak adds `aggregator-notify` only on a fresh realm import, so an existing
 stack must reset its Postgres volume, which holds the Keycloak data (see §7), to get it.
 
@@ -607,7 +613,7 @@ so `apps/api/.env` needs no change.
 
 | Symptom                                                                                                                                                               | Cause / fix                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `port is already allocated` on `up`                                                                                                                                   | Another local process holds one of the host ports (`5432`, `5555`, `6379`, `8080`, `5173`, `2742`, `3100`, `3110`, `4000`, `8025`, `8181`, `9901`, `9000/9001`). Stop it, or edit the host-port mapping in `docker-compose.yml`. Host-native processes (e.g. a Homebrew Postgres on 5432, or a signals `pnpm dev` on 2742) are NOT freed by stopping Docker containers. Find the owner with `lsof -nP -iTCP:<port> -sTCP:LISTEN`.                                                                                                                                                                                                                                                                                                                                         |
+| `port is already allocated` on `up`                                                                                                                                   | Another local process holds one of the host ports (`5432`, `5555`, `6379`, `8080`, `5173`, `2742`, `3001`, `3100`, `3110`, `4000`, `8025`, `8181`, `9901`, `9000/9001`). Stop it, or edit the host-port mapping in `docker-compose.yml`. Host-native processes (e.g. a Homebrew Postgres on 5432, or a signals `pnpm dev` on 2742) are NOT freed by stopping Docker containers. Find the owner with `lsof -nP -iTCP:<port> -sTCP:LISTEN`.                                                                                                                                                                                                                                                                                                                                 |
 | Browser can't reach `http://keycloak:8080` / login redirect fails                                                                                                     | Missing `127.0.0.1 keycloak` in `/etc/hosts` (§2.1). Re-add and retry.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Login redirects to `/login?error=invalid_flow_cookie`                                                                                                                 | Portal is HTTP but cookies are Secure. The unified compose sets `COOKIE_SECURE=false`; if you changed it, revert and `docker compose up -d aggregator-web`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `403 MISSING_USER_ID` on the profile endpoint                                                                                                                         | Keycloak `user_id` mapper missing. The unified realm bakes it in — if you swapped realms, re-import (`down -v` + `up`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -815,3 +821,71 @@ docker compose -f docker-compose.search.yml rm -sf \
 signals-api falls back to native discover on its next request. To wipe
 everything including the search containers, run
 `docker compose -f docker-compose.search.yml down -v`.
+
+---
+
+## 11. notification-service (aggregator email)
+
+`docker compose up -d` also starts notification-service (NS) on http://localhost:3001 (`/metrics` answers when it is up; `/` serves its API docs). It uses the shared Postgres (database `notification`, with `pg_partman`) and `signals-redis`, and delivers to Mailpit. The aggregator sends through it only when `EMAIL_TRANSPORT=ns`; the default, `mailer`, sends to Mailpit directly as before.
+
+**Send every aggregator email through NS:**
+
+```dotenv
+# local-setup/.env
+EMAIL_TRANSPORT=ns
+```
+
+```bash
+docker compose up -d aggregator-api aggregator-worker
+```
+
+Invites, joined, admin-action, known-as and support emails, campaign messages and the export email then reach Mailpit through NS, from `SMTP_FROM` / `SMTP_FROM_DISPLAY`. Support email needs `SUPPORT_EMAIL` (and optionally `SUPPORT_CC_EMAIL`) set in `.env`; while it is unset the support form is hidden.
+
+| Setting (`local-setup/.env`) | Default                                                                          | Used for                                                                                                                                                                                                                                                                                                            |
+| ---------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EMAIL_TRANSPORT`            | `mailer`                                                                         | `ns` sends the API's and the worker's email through NS                                                                                                                                                                                                                                                              |
+| `NOTIFY_CLIENT_SECRET`       | generated by `gen-secrets.sh` (`aggregator-notify-local-dev-secret` when absent) | Secret of the `aggregator-notify` Keycloak client. Keycloak, aggregator-api and aggregator-worker read the same value. Change it only together with a volume reset (`docker compose down -v`, §7): Keycloak takes it only on a fresh realm import, so a later change makes every NS send fail with `invalid_client` |
+| `NS_RECIPIENT_HASH_KEY`      | generated by `gen-secrets.sh`                                                    | NS's key for the recipient hashes on its records. No effect on the pinned `202612-s1-rc1` image; the next NS release reads it and needs at least 32 characters                                                                                                                                                      |
+| `NS_CATALOGUE_REF`           | `main`                                                                           | bluedots-schemas branch, tag or commit the aggregator templates are downloaded from                                                                                                                                                                                                                                 |
+| `NOTIFICATION_SERVICE_IMAGE` | `ghcr.io/blue-dots-economy/notification-service:202612-s1-rc1`                   | NS image                                                                                                                                                                                                                                                                                                            |
+
+**Templates.** At every `up`, `notification-init` writes `<network>[/<brand>]/ns-catalogue.aggregator.json` (from `AGGREGATOR_NETWORK` and `AGGREGATOR_BRAND`) for NS to seed its templates from:
+
+- if `local-setup/ns-catalogue/ns-catalogue.aggregator.json` exists, that file (the directory is git-ignored);
+- otherwise the file in bluedots-schemas at `NS_CATALOGUE_REF`.
+
+If neither is there (the file is not on bluedots-schemas `main` yet, or you are offline), `notification-init` prints `WARNING: could not download <url>`, replaces any old catalogue with an empty one and still succeeds. NS then starts with no aggregator templates: the default `mailer` transport is unaffected, but `EMAIL_TRANSPORT=ns` cannot send until you add a catalogue and run `docker compose up -d notification-init && docker compose restart notification-service`. NS seeds only templates it does not have yet, so to load a changed file, drop its database: `docker compose rm -sf notification-service && docker compose exec postgres sh -c 'dropdb -U "$POSTGRES_USER" notification' && docker compose up -d`. To write the file yourself, run the generator against your own bluedots-schemas checkout and copy the network's file here:
+
+```bash
+cd aggregator-dpg
+pnpm install && pnpm --filter "@aggregator-dpg/ns-catalogue^..." build
+pnpm --filter @aggregator-dpg/ns-catalogue generate ../bluedots-schemas
+cp ../bluedots-schemas/blue_dot/ns-catalogue.aggregator.json local-setup/ns-catalogue/
+```
+
+**Existing stacks.** The first `up` after this change rebuilds the Postgres image to add `pg_partman`; the data is kept. Keycloak adds the `aggregator-notify` client only on a fresh realm import, so a stack created before that client existed must reset its volumes (`docker compose down -v`, §7) before `EMAIL_TRANSPORT=ns` works. Until then every send is refused with `invalid_client`.
+
+**Track B.** Start NS with the backing services (`docker compose up -d notification-service`), and set these in `apps/api/.env` and `apps/worker/.env`:
+
+```dotenv
+EMAIL_TRANSPORT=ns
+NOTIFICATION_SERVICE_ENDPOINT=http://localhost:3001
+NOTIFY_CLIENT_ID=aggregator-notify
+NOTIFY_CLIENT_SECRET=<NOTIFY_CLIENT_SECRET from local-setup/.env>
+```
+
+NS accepts only tokens whose issuer is `http://keycloak:8080/realms/<KEYCLOAK_REALM>`. Keycloak runs with `KC_HOSTNAME=keycloak`, which fixes that issuer whichever address the aggregator fetches the token from.
+
+**Check NS by hand:**
+
+```bash
+set -a; . ./.env; set +a
+TOKEN=$(curl -s http://keycloak:8080/realms/$KEYCLOAK_REALM/protocol/openid-connect/token \
+  -d grant_type=client_credentials -d client_id=aggregator-notify \
+  -d client_secret="${NOTIFY_CLIENT_SECRET:-aggregator-notify-local-dev-secret}" \
+  | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+curl -X POST http://localhost:3001/v1/notify \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"event_type":"aggregator.org.admin_action","to":{"email":"owner@bluedots.local"},"variables":{"orgName":"Demo Org","action":"paused a coordinator","consoleUrl":"http://localhost:3100/console"}}'
+# -> 202 {"status":"accepted", ...}; the email is in Mailpit
+```
