@@ -8,6 +8,8 @@ import type {
   SignalStackFetchDecryptedProfilesQuery,
 } from '@aggregator-dpg/signalstack-writer/interface';
 import type { SendInput, SendOk, MailerResult } from '@aggregator-dpg/mailer/interface';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { AGGREGATOR_EVENT_CONTRACTS } from '@aggregator-dpg/ns-contracts/interface';
 import {
   VoiceProviderBase,
   brandCuratedProviderResponse,
@@ -826,5 +828,98 @@ describe('runCampaignJob — who the reads are made for', () => {
     expect(h.jobStatuses).toEqual(['failed']);
     expect(h.statusReasons[0]).toContain(reason);
     expect(h.pendingFails).toEqual(['job_failed']);
+  });
+});
+
+describe('runCampaignJob (export email through notification-service)', () => {
+  /** The export harness with notification-service as its sender. */
+  function nsHarness(theJob: ProcessingJob, attempt?: CampaignJobDeps['attempt']) {
+    const h = harness(theJob, {}, {}, attempt);
+    const client = new NotificationClientFake();
+    const { fetchDecryptedProfiles, putObject, signDownloadUrl } = h.deps.export;
+    h.deps.export = {
+      fetchDecryptedProfiles,
+      putObject,
+      signDownloadUrl,
+      notify: { client, budgetMs: 1_000 },
+    };
+    return { ...h, client };
+  }
+
+  const refused = ok({ ok: false as const, status: 422, error: 'template_not_found' });
+
+  it('sends aggregator.export.ready with the formatted values and stamps notified_at', async () => {
+    const h = nsHarness(job({ requestId: 'req-1' }));
+    await runCampaignJob('job-1', h.deps);
+
+    expect(h.client.sent).toEqual([
+      {
+        event_type: 'aggregator.export.ready',
+        to: { email: 'user@org.example' },
+        variables: {
+          orgId: 'org-1',
+          purpose: 'audit',
+          exported: '1',
+          skipped: '0',
+          downloadUrl: 'https://signed.example/campaign-exports/org-1/job-1.csv',
+          expiresAt: '01 Aug 2026, 01:00 UTC',
+        },
+        priority: 'normal',
+        idempotency_key: 'aggregator:export:job-1',
+        correlation_id: 'req-1',
+      },
+    ]);
+    expect(h.mails).toHaveLength(0);
+    expect(h.notified()).toBe(1);
+    expect(h.jobStatuses.at(-1)).toBe('completed');
+    expect(h.logs.info).toContainEqual(
+      expect.objectContaining({ status: 'success', notification_event_id: 'fake-event-1' }),
+    );
+  });
+
+  it('sends exactly the variables the aggregator.export.ready contract declares', async () => {
+    const h = nsHarness(job());
+    await runCampaignJob('job-1', h.deps);
+
+    const declared = AGGREGATOR_EVENT_CONTRACTS['aggregator.export.ready'].map((s) => s.name);
+    expect(h.client.sent.map((e) => e.event_type)).toEqual(['aggregator.export.ready']);
+    expect(Object.keys(h.client.sent[0]!.variables).sort()).toEqual(declared.sort());
+  });
+
+  it('never sends a second link for an already-notified job', async () => {
+    const h = nsHarness(job({ notifiedAt: new Date('2026-08-01T00:30:00.000Z') }));
+    await runCampaignJob('job-1', h.deps);
+    expect(h.client.sent).toHaveLength(0);
+  });
+
+  it('throws so BullMQ retries when the email is not accepted, then resends with the same key', async () => {
+    const theJob = job();
+    const h = nsHarness(theJob, { attempt: 1, maxAttempts: 5 });
+    h.client.enqueue(refused);
+
+    await expect(runCampaignJob('job-1', h.deps)).rejects.toThrow(
+      'campaign export email failed: ns_template_not_found',
+    );
+    expect(h.notified()).toBe(0);
+    expect(h.jobStatuses.at(-1)).toBe('processing');
+    expect(h.logs.warn).toContainEqual(
+      expect.objectContaining({ status: 'failure', notify_result: 'refused' }),
+    );
+
+    await runCampaignJob('job-1', { ...h.deps, attempt: { attempt: 2, maxAttempts: 5 } });
+    expect(h.client.sent.map((e) => e.idempotency_key)).toEqual([
+      'aggregator:export:job-1',
+      'aggregator:export:job-1',
+    ]);
+    expect(h.notified()).toBe(1);
+  });
+
+  it('throws when notification-service gives no verdict', async () => {
+    const h = nsHarness(job(), { attempt: 1, maxAttempts: 5 });
+    const unavailable = ok({ ok: false as const, status: 503, error: 'network_not_configured' });
+    h.client.enqueue(unavailable, unavailable);
+
+    await expect(runCampaignJob('job-1', h.deps)).rejects.toThrow(/ns_network_not_configured/);
+    expect(h.notified()).toBe(0);
   });
 });
