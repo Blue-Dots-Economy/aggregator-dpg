@@ -638,9 +638,8 @@ export function registerV1InstanceVerificationConfigRoutes(base: FastifyInstance
         const version = expectedVersion(req.headers['if-match']);
         const store = getVerificationConfigStore();
 
-        // The version is compared with the stored row, so a stale cache entry cannot refuse the caller.
-        const stored = await store.readFresh(id);
-        if (!stored.ok) throwStoreError(stored.error, 'verificationConfigStore.readFresh');
+        const stored = await store.read(id);
+        if (!stored.ok) throwStoreError(stored.error, 'verificationConfigStore.read');
         const current = stored.value;
         if (!current) throw httpError('VERIFICATION_CONFIG_NOT_FOUND');
         if (current.version !== version) throw configChanged();

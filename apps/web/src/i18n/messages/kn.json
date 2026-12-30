@@ -1615,6 +1615,7 @@
           "attributes": "Attributes",
           "copy_note": "Copied from \"{name}\". Saving creates a new VC config.",
           "provider_none": "None",
+          "providers_unavailable": "The credential provider list is not available right now. A saved credential provider is kept as it is.",
           "include": "Include",
           "required": "Required",
           "include_label": "Include {attribute}",

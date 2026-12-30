@@ -268,35 +268,6 @@ describe('PostgresVerificationConfigStore', () => {
     });
   });
 
-  describe('readFresh', () => {
-    it('returns the row with this id', async () => {
-      const stored = rowOf({ status: 'retired', version: 3 });
-      const chains = useDb(() => [stored]);
-      expect(await store.readFresh(ID)).toEqual({ ok: true, value: stored });
-      expect(whereOf(chains[0] ?? []).params).toEqual([ID]);
-    });
-
-    it('returns null when no row matches, and for an id that is not a uuid', async () => {
-      const chains = useDb(() => []);
-      expect(await store.readFresh(ID)).toEqual({ ok: true, value: null });
-      expect(await store.readFresh('1; drop table')).toEqual({ ok: true, value: null });
-      expect(chains).toHaveLength(1);
-    });
-
-    it('maps a database error to DB_UNAVAILABLE and logs its own name', async () => {
-      useDb(() => {
-        throw pgError('57P01');
-      });
-      expect(codeOf(await store.readFresh(ID))).toBe('DB_UNAVAILABLE');
-      expect(warn).toHaveBeenCalledWith(
-        expect.objectContaining({
-          operation: 'verificationConfigStore.readFresh',
-          status: 'failure',
-        }),
-      );
-    });
-  });
-
   describe('update', () => {
     it('locks the row, writes the new content with version + 1 and returns the row', async () => {
       const current = rowOf({ version: 4 });

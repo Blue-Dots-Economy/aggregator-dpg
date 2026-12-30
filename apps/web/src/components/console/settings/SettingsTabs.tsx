@@ -13,6 +13,8 @@ export interface SettingsTab {
   key: string;
   title: string;
   icon: IconName;
+  /** The tab's link. Defaults to the page's path with the tab's query value. */
+  href?: string;
 }
 
 /**
@@ -50,7 +52,9 @@ export function SettingsTabs({
         return (
           <Link
             key={tab.key}
-            href={`${path}?${new URLSearchParams({ ...keep, [param]: tab.key }).toString()}`}
+            href={
+              tab.href ?? `${path}?${new URLSearchParams({ ...keep, [param]: tab.key }).toString()}`
+            }
             aria-current={active === tab.key ? 'page' : undefined}
             className={cn(
               'flex min-h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-4 text-[13.5px] font-semibold',

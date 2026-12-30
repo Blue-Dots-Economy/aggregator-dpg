@@ -2,7 +2,8 @@
  * Public surface and factory for the verification config store, in `@aggregator-dpg/api`.
  *
  * Returns one store per process: the Postgres store, behind the Redis cache
- * when `VERIFICATION_CONFIG_CACHE_TTL_SECONDS` is above 0. Tests replace it
+ * of the active-config lookup when `VERIFICATION_CONFIG_CACHE_TTL_SECONDS` is
+ * above 0. Tests replace it
  * with `_setVerificationConfigStore`.
  */
 

@@ -48,6 +48,7 @@ import {
   schemaKeysOf,
   updateBody,
   vcTabHref,
+  type AllowedProviders,
   type ConfigEditorState,
   type ConfigField,
   type ConfigIssues,
@@ -111,8 +112,12 @@ export interface VcConfigEditorProps {
   mode: 'create' | 'edit' | 'copy';
   /** The config to edit or copy; null for a new config. */
   source: VerificationConfig | null;
-  /** The credential provider keys the instance allows; empty hides the provider fields. */
-  providers: readonly string[];
+  /**
+   * The credential provider keys the instance allows. Empty hides the provider
+   * fields. Null means the list could not be read: the fields are hidden, a
+   * notice says so, and the saved provider and template are not changed.
+   */
+  providers: AllowedProviders;
 }
 
 /** One section of the schema as a table with the two checkboxes per row. */
@@ -274,8 +279,9 @@ export function VcConfigEditor({
   const scope = { profileType: profileType.id, schemaVersion: itemType.itemType };
   const tabHref = vcTabHref(profileType.id, itemType.itemType);
   const editing = mode === 'edit' ? source : null;
+  const allowed = providers ?? [];
   const shownFields: ReadonlySet<ConfigField> = new Set(
-    FIELDS.filter((field) => providers.length > 0 || !PROVIDER_FIELDS.has(field)),
+    FIELDS.filter((field) => allowed.length > 0 || !PROVIDER_FIELDS.has(field)),
   );
 
   const [state, setState] = useState(() => editorStateOf(source, schemaKeys));
@@ -421,7 +427,7 @@ export function VcConfigEditor({
 
   const providerOptions = [
     { value: '', label: t('settings.vc_config.editor.provider_none') },
-    ...[...new Set([...providers, ...(state.provider ? [state.provider] : [])])].map((key) => ({
+    ...[...new Set([...allowed, ...(state.provider ? [state.provider] : [])])].map((key) => ({
       value: key,
       label: key,
     })),
@@ -468,7 +474,12 @@ export function VcConfigEditor({
             />
             <FieldMessage id={messageId('description')} message={fieldMessage('description')} />
           </div>
-          {providers.length > 0 ? (
+          {providers === null ? (
+            <p className="text-[13px] text-ink-500 sm:col-span-2">
+              {t('settings.vc_config.editor.providers_unavailable')}
+            </p>
+          ) : null}
+          {allowed.length > 0 ? (
             <>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor={controlId('provider')}>

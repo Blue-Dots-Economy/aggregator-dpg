@@ -180,6 +180,10 @@ describe('createBody', () => {
   it('sends no settings when the instance has no providers', () => {
     expect(createBody(scope, state(), keys, [])).not.toHaveProperty('settings');
   });
+
+  it('sends no settings when the provider list could not be read', () => {
+    expect(createBody(scope, state(), keys, null)).not.toHaveProperty('settings');
+  });
 });
 
 describe('updateBody', () => {
@@ -238,6 +242,12 @@ describe('updateBody', () => {
     expect(updateBody(plain, editorStateOf(plain, keys), keys, [])).toEqual({});
   });
 
+  it('never sends settings when the provider list could not be read', () => {
+    expect(updateBody(config, state(), keys, null)).toEqual({});
+    expect(updateBody(config, state({ name: 'Renamed' }), keys, null)).toEqual({ name: 'Renamed' });
+    expect(updateBody(config, state({ provider: '', template: '' }), keys, null)).toEqual({});
+  });
+
   it('drops a saved provider, and keeps the template, when the instance has no providers', () => {
     expect(updateBody(config, state({ name: 'Renamed' }), keys, [])).toEqual({
       name: 'Renamed',
@@ -274,6 +284,14 @@ describe('checkEditorState', () => {
   it('needs a required attribute', () => {
     expect(check(state({ attributes: { name: false } })).fields).toEqual({
       attributes: 'no_required_attribute',
+    });
+  });
+
+  it('does not check the provider when the provider list could not be read', () => {
+    expect(checkEditorState(scope, state({ provider: 'other' }), keys, null)).toEqual({
+      fields: {},
+      rows: {},
+      form: [],
     });
   });
 

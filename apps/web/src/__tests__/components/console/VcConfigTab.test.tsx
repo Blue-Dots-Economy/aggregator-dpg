@@ -251,6 +251,45 @@ describe('VC Config tab', () => {
     expect(second).toHaveClass('table-fixed');
   });
 
+  describe('schema version selector', () => {
+    const selector = () =>
+      screen.queryByRole('navigation', { name: 'settings.attributes.item_type_label' });
+    const TAB = '/console/settings/verification?tab=vc&type=seeker';
+
+    it('shows above the "No VC Config" card, with the shown version marked', async () => {
+      await renderTab({ active: null, retired: [] }, twoVersions);
+      const nav = screen.getByRole('navigation', { name: 'settings.attributes.item_type_label' });
+      const links = within(nav).getAllByRole('link');
+      expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+        ['Seeker Profile', `${TAB}&item=profile_1.0`],
+        ['Seeker Profile 2', `${TAB}&item=profile_2.0`],
+      ]);
+      expect(links[0]).toHaveAttribute('aria-current', 'page');
+      expect(links[1]).not.toHaveAttribute('aria-current');
+      expect(screen.getByText(/no_config\.vc .*Seekers/)).toBeInTheDocument();
+    });
+
+    it('shows once when the version has an active config', async () => {
+      await renderTab({ active: config, retired: [] }, twoVersions);
+      expect(
+        screen.getAllByRole('navigation', { name: 'settings.attributes.item_type_label' }),
+      ).toHaveLength(1);
+      expect(screen.getAllByRole('table').length).toBeGreaterThan(0);
+    });
+
+    it('shows when the configs could not be read, so another version can be opened', async () => {
+      await renderTab(null, twoVersions);
+      expect(selector()).not.toBeNull();
+    });
+
+    it('does not show for a profile type with one schema version', async () => {
+      await renderTab({ active: null, retired: [] });
+      expect(selector()).toBeNull();
+      await renderTab({ active: config, retired: [] });
+      expect(selector()).toBeNull();
+    });
+  });
+
   it('says the config is not available when the read failed', async () => {
     await renderTab(null);
     expect(screen.getByText('settings.vc_config.unavailable')).toBeInTheDocument();
