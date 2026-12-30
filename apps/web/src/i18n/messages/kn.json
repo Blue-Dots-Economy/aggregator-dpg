@@ -1573,10 +1573,77 @@
         "no_config": {
           "verification": "No Verification Config for {profileType}",
           "vc": "No VC Config for {profileType}",
-          "verification_body": "The instance config file has no verification set-up for this profile type.",
-          "vc_body": "Credentials are not set up for this profile type."
+          "verification_body": "The instance config file has no verification set-up for this profile type."
         },
         "no_attributes": "The config lists no attributes for this profile type."
+      },
+      "vc_config": {
+        "unavailable": "The VC config is not available right now. Please try again later.",
+        "no_config_body": "No attributes are chosen yet for the credential of this profile type.",
+        "create": "Create VC Config",
+        "copy_from": "Copy From {schemaVersion}",
+        "edit": "Edit",
+        "retire": "Retire",
+        "reload": "Reload",
+        "fields": {
+          "name": "Name",
+          "description": "Description",
+          "provider": "Credential Provider",
+          "template": "Credential Template",
+          "last_changed": "Last Changed"
+        },
+        "retired": {
+          "title": "Retired Configs",
+          "retired_on": "Retired {date}",
+          "copy": "Copy",
+          "copy_label": "Copy {name}"
+        },
+        "retire_dialog": {
+          "title": "Retire VC Config for {profileType}?",
+          "body": "Credentials stop for {profileType} until a new VC config is created. The retired config is kept and can be copied into a new one.",
+          "confirm": "Retire",
+          "cancel": "Cancel"
+        },
+        "editor": {
+          "title_create": "Create VC Config",
+          "title_edit": "Edit VC Config",
+          "title_copy": "Copy VC Config",
+          "subtitle": "{profileType}, schema {schemaVersion}",
+          "back": "Back to VC Config",
+          "details": "Details",
+          "attributes": "Attributes",
+          "copy_note": "Copied from \"{name}\". Saving creates a new VC config.",
+          "provider_none": "None",
+          "include": "Include",
+          "required": "Required",
+          "include_label": "Include {attribute}",
+          "required_label": "Require {attribute}",
+          "include_all": "Include All",
+          "include_all_label": "Include all attributes in {section}",
+          "counts": "{included} of {total} included, {required} required",
+          "save": "Save",
+          "cancel": "Cancel"
+        },
+        "errors": {
+          "name_required": "Name is required.",
+          "name_too_long": "Name must be at most {nameMax} characters.",
+          "description_too_long": "Description must be at most {descriptionMax} characters.",
+          "none_included": "Include at least one attribute.",
+          "too_many_attributes": "A VC config can hold at most {attributesMax} attributes.",
+          "no_required_attribute": "Mark at least one included attribute as required.",
+          "unknown_attribute": "This attribute is no longer in the profile type. Reload the page and try again.",
+          "duplicate_attribute": "This attribute is in the config twice.",
+          "unknown_credential_provider": "This credential provider is not available. Choose another one.",
+          "invalid_settings": "This value was not accepted.",
+          "unknown_profile_type": "This profile type is no longer available.",
+          "unknown_schema_version": "This schema version is no longer available.",
+          "invalid": "Some details were not accepted. Check your entries and try again.",
+          "conflict": "Someone else changed this VC config. Reload to see the latest version.",
+          "duplicate": "An active VC config with the same attributes already exists. Nothing was saved.",
+          "exists": "This profile type already has an active VC config. Nothing was saved.",
+          "retired": "This VC config is retired and cannot be changed.",
+          "not_found": "This VC config no longer exists."
+        }
       },
       "configuration_tab_label": "Configuration settings",
       "unavailable": "These settings are not available right now. Please try again later.",

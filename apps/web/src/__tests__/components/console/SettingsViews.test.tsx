@@ -299,33 +299,6 @@ describe('VerificationSettings', () => {
     expect(screen.getAllByRole('navigation')).toHaveLength(1);
   });
 
-  it('shows "No VC Config" while verification is not at the credential level', async () => {
-    await renderResolved(
-      <VerificationSettings tab="vc" profileTypes={profileTypes} type="seeker" item={undefined} />,
-    );
-    expect(screen.getByText(/no_config\.vc .*Seekers/)).toBeInTheDocument();
-    expect(screen.getByText('settings.verification.no_config.vc_body')).toBeInTheDocument();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  });
-
-  it('shows the verification set-up on the VC tab at the credential level', async () => {
-    const credentialed: ProfileType = {
-      ...seeker,
-      verification: { ...seeker.verification, level: 'vc' },
-    };
-    await renderResolved(
-      <VerificationSettings
-        tab="vc"
-        profileTypes={[credentialed]}
-        type="seeker"
-        item={undefined}
-      />,
-    );
-    expect(screen.getByText('settings.verification.status.on')).toBeInTheDocument();
-    expect(screen.getByText('settings.verification.columns.vc.required')).toBeInTheDocument();
-    expect(screen.getAllByText('settings.verification.required')).toHaveLength(3);
-  });
-
   it('shows a config that lists no attributes with its status, not as "No config"', async () => {
     await renderResolved(
       <VerificationSettings

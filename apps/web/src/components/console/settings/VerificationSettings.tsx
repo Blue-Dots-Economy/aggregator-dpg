@@ -1,40 +1,44 @@
 /**
  * The Verification settings: a tab per area.
  *
- * Verification Config and VC Config show, for the chosen profile type, the
- * settings from the instance config file: whether the feature is on, and which
- * attributes of the profile type it uses and requires. Read-only.
+ * Verification Config shows, for the chosen profile type, the settings from
+ * the instance config file: whether verification is on, and which attributes
+ * of the profile type it uses and requires. Read-only.
+ * VC Config shows the saved VC config of the chosen profile type
+ * (`VcConfigTab`), which the network admin creates, edits and retires.
  * Credential Providers is a "Coming Soon" placeholder.
  */
 
-import type { ReactNode } from 'react';
 import { getTranslations } from 'next-intl/server';
 import { ConsoleSection, DetailList } from '../ConsoleUi';
 import { ProfileTypeAttributeView } from './ProfileTypeAttributeView';
 import type { AttributeColumn, ExtraAttributeColumn } from './ProfileTypeAttributes';
 import { SettingsTabs } from './SettingsTabs';
+import { SettingsTag as Tag } from './SettingsTag';
+import { VcConfigTab } from './VcConfigTab';
 import {
   PROFILE_TYPE_PARAM,
   configCoverage,
-  configFor,
   configRole,
   pick,
   type AttributeConfig,
   type ProfileType,
 } from '@/lib/profile-type-attributes';
+import { VC_SETTINGS_PATH } from '@/lib/verification-configs';
+import type { VcTabConfigs } from '@/lib/verification-configs.server';
 import { I, type IconName } from '@/icons';
 
 type Translate = Awaited<ReturnType<typeof getTranslations>>;
 
 /** Path of the Verification settings page. */
-const VERIFICATION_PATH = '/console/settings/verification';
+const VERIFICATION_PATH = VC_SETTINGS_PATH;
 
 /** The tabs, in display order; the value is the `?tab=` query value. */
 export const VERIFICATION_TABS = ['providers', 'verification', 'vc'] as const;
 export type VerificationTab = (typeof VERIFICATION_TABS)[number];
 
-/** The tabs that show a config per profile type. */
-type ConfigTab = Exclude<VerificationTab, 'providers'>;
+/** The tab that shows the config file's settings per profile type. */
+type ConfigTab = 'verification';
 
 /** The icon on each tab. */
 const TAB_ICON: Readonly<Record<VerificationTab, IconName>> = {
@@ -50,26 +54,6 @@ const CONFIG_COLUMNS: readonly AttributeColumn[] = ['attribute', 'key', 'type', 
 const CONFIG_COLUMN_REM = 13;
 
 const DASH = '—';
-
-/** A small tag. */
-function Tag({
-  tone,
-  children,
-}: Readonly<{ tone: 'green' | 'blue' | 'grey' | 'amber'; children: ReactNode }>) {
-  const tones = {
-    green: 'bg-emerald-50 text-emerald-800',
-    blue: 'bg-(--bd-primary-50) text-(--bd-primary-600)',
-    grey: 'bg-ink-50 text-ink-700',
-    amber: 'bg-amber-50 text-amber-800',
-  } as const;
-  return (
-    <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11.5px] font-bold ${tones[tone]}`}
-    >
-      {children}
-    </span>
-  );
-}
 
 /** The status tag of a config: on or off. */
 function Status({ config, t }: Readonly<{ config: AttributeConfig; t: Translate }>) {
@@ -141,7 +125,7 @@ async function ProfileTypeConfig({
   item,
 }: Readonly<{ tab: ConfigTab; profileType: ProfileType; item: string | undefined }>) {
   const t = await getTranslations('console');
-  const config = configFor(profileType, tab);
+  const config = profileType.verification;
   const itemType = pick(profileType.itemTypes, (i) => i.itemType, item);
   const coverage = itemType ? configCoverage(config, itemType) : undefined;
   const Icon = I[TAB_ICON[tab]];
@@ -251,17 +235,20 @@ function ComingSoon({ tab, t }: Readonly<{ tab: VerificationTab; t: Translate }>
  * @param props.profileTypes - The instance's profile types; null when the read failed.
  * @param props.type - The `?type=` value; an unknown value opens the first profile type.
  * @param props.item - The `?item=` value.
+ * @param props.vcConfigs - The VC configs of the chosen profile type and schema version, for the VC Config tab; null or absent when not read.
  */
 export async function VerificationSettings({
   tab,
   profileTypes,
   type,
   item,
+  vcConfigs,
 }: Readonly<{
   tab: VerificationTab;
   profileTypes: readonly ProfileType[] | null;
   type: string | undefined;
   item: string | undefined;
+  vcConfigs?: VcTabConfigs | null;
 }>) {
   const t = await getTranslations('console');
   const profileType = pick(profileTypes ?? [], (p) => p.domain, type);
@@ -292,14 +279,18 @@ export async function VerificationSettings({
             />
           ) : null}
           <p className="flex flex-wrap items-center gap-3 text-[13.5px] text-ink-700">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-ink-50 px-2.5 py-1 text-[12px] font-bold text-ink-700">
-              <I.lock size={12} />
-              {t('settings.read_only')}
-            </span>
+            {tab === 'verification' ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-ink-50 px-2.5 py-1 text-[12px] font-bold text-ink-700">
+                <I.lock size={12} />
+                {t('settings.read_only')}
+              </span>
+            ) : null}
             {t(`settings.verification.tabs.${tab}.body`)}
           </p>
-          {profileType ? (
+          {profileType && tab === 'verification' ? (
             <ProfileTypeConfig tab={tab} profileType={profileType} item={item} />
+          ) : profileType ? (
+            <VcConfigTab profileType={profileType} item={item} configs={vcConfigs ?? null} />
           ) : (
             <ConsoleSection>
               <p className="py-4 text-[13.5px] text-ink-700">

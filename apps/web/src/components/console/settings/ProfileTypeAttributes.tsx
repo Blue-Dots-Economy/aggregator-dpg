@@ -12,6 +12,7 @@ import { ConsoleSection, EmptyState } from '../ConsoleUi';
 import { I } from '@/icons';
 import {
   ALLOWED_VALUES_SHOWN,
+  ATTRIBUTE_COLUMN_REM,
   KNOWN_ATTRIBUTE_TYPES,
   attributeCounts,
   rulePhrases,
@@ -47,15 +48,7 @@ export interface ExtraAttributeColumn {
  * Width of each base column in rem. Every section's table uses the same
  * widths, so the columns line up down the page.
  */
-const COLUMN_REM: Readonly<Record<AttributeColumn, number>> = {
-  attribute: 14,
-  key: 12,
-  type: 7,
-  required: 6.5,
-  private: 6,
-  rules: 9,
-  values: 14,
-};
+const COLUMN_REM: Readonly<Record<AttributeColumn, number>> = ATTRIBUTE_COLUMN_REM;
 
 /** Width in rem of a column a page adds, unless it sets its own. */
 const EXTRA_COLUMN_REM = 9;
