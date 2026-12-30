@@ -172,9 +172,8 @@ export const CAMPAIGN_PROCESS_JOB_OPTS = {
  * hold participant PII. Delete all of them on cleanup and terminal states.
  *
  * @param uploadId - bulk_uploads.id.
- * `:token` is the coordinator's encrypted job token (`./job-token`).
  *
- * @returns The seven fully-qualified Redis keys for this upload.
+ * @returns The six fully-qualified Redis keys for this upload.
  */
 export function bulkRedisKeys(uploadId: string): string[] {
   const ns = `bu:${uploadId}`;
@@ -185,7 +184,6 @@ export function bulkRedisKeys(uploadId: string): string[] {
     `${ns}:error_rows`,
     `${ns}:meta`,
     `${ns}:lines`,
-    `${ns}:token`,
   ];
 }
 

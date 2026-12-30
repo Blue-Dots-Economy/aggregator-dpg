@@ -153,7 +153,7 @@ describe('runWatchdog — normal execution', () => {
     expect(del).toHaveBeenCalledTimes(1);
     const keys = del.mock.calls[0]!;
     // 3 terminal ids (b1, b2, s1) x 7 keys per upload namespace = 21.
-    expect(keys).toHaveLength(21);
+    expect(keys).toHaveLength(18);
     expect(keys).toEqual(expect.arrayContaining(['bu:b1:lines', 'bu:s1:errors']));
     // Bulk uploads never touch the campaign PII-audit log.
     expect(audit.rows).toHaveLength(0);
@@ -211,7 +211,7 @@ describe('runWatchdog — normal execution', () => {
     expect(res.abandoned).toBe(1);
     expect(res.stuck).toBe(0);
     expect(del).toHaveBeenCalledTimes(1);
-    expect(del.mock.calls[0]).toHaveLength(7);
+    expect(del.mock.calls[0]).toHaveLength(6);
   });
 
   it('runs the retention sweep independently of the watchdog pass', async () => {

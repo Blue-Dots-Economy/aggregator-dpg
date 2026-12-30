@@ -31,7 +31,7 @@ import {
 import { emailContentSchema, type EmailContent } from '@aggregator-dpg/campaign-template/content';
 import { renderEmail } from '@aggregator-dpg/campaign-template/render';
 import { TERMINAL_ITEM_STATUSES, type ProcessingJob } from '../campaign-job-client.js';
-import type { CampaignJobDeps } from './index.js';
+import type { CampaignJobDeps, RunnableJob } from './index.js';
 import { chunkArray } from './util.js';
 
 /** Email-channel collaborators (decrypt + mailer). */
@@ -57,7 +57,7 @@ export interface EmailTemplate {
  * @throws {Error} If `deps.email` is not set, or decrypt or sending fails transiently.
  *   Invalid stored `content` fails the items instead of throwing.
  */
-export async function runEmailForJob(job: ProcessingJob, deps: CampaignJobDeps): Promise<void> {
+export async function runEmailForJob(job: RunnableJob, deps: CampaignJobDeps): Promise<void> {
   const email = deps.email;
   if (!email) throw new Error('campaign email collaborators not wired');
 
@@ -239,7 +239,7 @@ async function settleTransientFailures(
  * @throws {Error} On a profile read failure, or when the response has no contact block.
  */
 async function decryptEmailItems(
-  job: ProcessingJob,
+  job: RunnableJob,
   deps: CampaignJobDeps,
   email: EmailCollaborators,
   content: EmailContent,
@@ -255,8 +255,7 @@ async function decryptEmailItems(
 
   for (const chunk of chunkArray(openItemIds, deps.config.decryptChunk)) {
     const query: SignalStackFetchDecryptedProfilesQuery = {
-      actingOrgId: job.orgId,
-      coordinatorId: job.userId,
+      ...job.caller,
       itemIds: chunk,
       // Contact fields only, no item_state.
       fields: [],
