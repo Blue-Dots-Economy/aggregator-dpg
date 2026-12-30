@@ -294,6 +294,9 @@ mechanism. Instead:
   the placeholder allow-list, which the worker re-checks before sending.
 - A body that cannot be turned into text is treated as deterministic: the
   recipient is recorded `failed`/`render_failed` rather than retried three times.
+  `render_failed` covers the text conversion and the placeholder substitution
+  the worker does before it sends the event; notification-service renders the
+  email itself, so its refusals are `ns_<code>`, never `render_failed`.
 
 ---
 
