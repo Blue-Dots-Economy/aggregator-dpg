@@ -125,13 +125,13 @@ export async function readVerificationConfig(
 /**
  * Reads the credential provider keys the instance allows.
  *
- * @returns The keys; empty when the instance has none, the API does not send them or the read failed.
+ * @returns The keys; empty when the instance has none or the API does not send them; null when the read failed, so a failure is not taken for "no providers".
  * @throws Navigation (`notFound`) for a caller who is not the network admin.
  */
-export async function readCredentialProviders(): Promise<string[]> {
+export async function readCredentialProviders(): Promise<string[] | null> {
   await requireNetworkAdminPage();
   const body = await consoleReadOptional('/v1/instance/settings', ProviderSettingsSchema);
-  return body?.verification?.credential_providers ?? [];
+  return body ? (body.verification?.credential_providers ?? []) : null;
 }
 
 /** The configs the VC Config tab shows for one scope. */
@@ -190,8 +190,8 @@ export interface VcConfigEditorData {
   mode: 'create' | 'edit' | 'copy';
   /** The config to edit or copy; null for a new config. */
   source: VerificationConfig | null;
-  /** The credential provider keys the instance allows. */
-  providers: string[];
+  /** The credential provider keys the instance allows; null when they could not be read. */
+  providers: string[] | null;
 }
 
 /**

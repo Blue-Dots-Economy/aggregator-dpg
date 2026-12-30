@@ -1,14 +1,15 @@
 /**
  * The VC Config tab of the Verification settings, for one profile type: the
- * config in use with its attributes, or a card to create one, then the
- * retired configs.
+ * schema version selector when there is more than one version, the config in
+ * use with its attributes, or a card to create one, then the retired configs.
  */
 
 import Link from 'next/link';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import { ConsoleSection, DetailList } from '../ConsoleUi';
-import { ProfileTypeAttributeView } from './ProfileTypeAttributeView';
+import { ITEM_TYPE_PARAM, ProfileTypeAttributeView } from './ProfileTypeAttributeView';
 import type { AttributeColumn } from './ProfileTypeAttributes';
+import { SettingsTabs } from './SettingsTabs';
 import { SettingsTag } from './SettingsTag';
 import { VcConfigRetire } from './VcConfigRetire';
 import { buttonClass } from '@/components/ui/button-class';
@@ -20,6 +21,7 @@ import {
   configAttributeRole,
   configCounts,
   vcEditorHref,
+  vcTabHref,
   type VerificationConfig,
 } from '@/lib/verification-configs';
 import type { VcTabConfigs } from '@/lib/verification-configs.server';
@@ -138,11 +140,30 @@ export async function VcConfigTab({
 }>) {
   const [t, format] = await Promise.all([getTranslations('console'), getFormatter()]);
   const itemType = pick(profileType.itemTypes, (i) => i.itemType, item);
+  // Shown above every state of the tab, so a version without a config can be picked too.
+  const versions =
+    itemType && profileType.itemTypes.length > 1 ? (
+      <SettingsTabs
+        label={t('settings.attributes.item_type_label')}
+        path={VC_SETTINGS_PATH}
+        param={ITEM_TYPE_PARAM}
+        active={itemType.itemType}
+        tabs={profileType.itemTypes.map((i) => ({
+          key: i.itemType,
+          title: i.title ?? i.itemType,
+          icon: 'copy',
+          href: vcTabHref(profileType.domain, i.itemType),
+        }))}
+      />
+    ) : null;
   if (!configs || !itemType) {
     return (
-      <ConsoleSection>
-        <p className="py-4 text-[13.5px] text-ink-700">{t('settings.vc_config.unavailable')}</p>
-      </ConsoleSection>
+      <>
+        {versions}
+        <ConsoleSection>
+          <p className="py-4 text-[13.5px] text-ink-700">{t('settings.vc_config.unavailable')}</p>
+        </ConsoleSection>
+      </>
     );
   }
   const formatDate: FormatDate = (iso) =>
@@ -154,6 +175,7 @@ export async function VcConfigTab({
   const counts = active ? configCounts(active, itemType) : undefined;
   return (
     <>
+      {versions}
       {active && counts ? (
         <>
           <ConsoleSection
@@ -244,6 +266,7 @@ export async function VcConfigTab({
               path={VC_SETTINGS_PATH}
               keep={{ tab: VC_CONFIG_TYPE, type: profileType.domain }}
               columns={CONFIG_COLUMNS}
+              showItemTypes={false}
               only={(attribute) => configAttributeRole(active, attribute.key) !== 'none'}
               showSummary={false}
               extraColumns={[

@@ -215,6 +215,13 @@ function settingsOf(state: ConfigEditorState): VcSettingsBody {
   };
 }
 
+/**
+ * The credential provider keys the instance allows. Empty when it has none.
+ * Null when the list could not be read: the settings of a config are then
+ * neither shown, checked nor sent, so the saved values stay.
+ */
+export type AllowedProviders = readonly string[] | null;
+
 /** The body of a create request. */
 export type CreateConfigBody = z.input<typeof CreateVerificationConfigInputSchema>;
 
@@ -227,17 +234,17 @@ export type UpdateConfigBody = z.input<typeof UpdateVerificationConfigInputSchem
  * @param scope - The profile type and schema version.
  * @param state - The editor's values.
  * @param schemaKeys - The attribute keys of the schema version, in display order.
- * @param providers - The credential provider keys the instance allows.
- * @returns The body. `settings` is sent only when the instance has providers and a value is set.
+ * @param providers - The credential provider keys the instance allows; null when they could not be read.
+ * @returns The body. `settings` is sent only when the provider list was read, the instance has providers and a value is set.
  */
 export function createBody(
   scope: ConfigScope,
   state: ConfigEditorState,
   schemaKeys: readonly string[],
-  providers: readonly string[],
+  providers: AllowedProviders,
 ): CreateConfigBody {
   const description = state.description.trim();
-  const settings = providers.length > 0 ? settingsOf(state) : {};
+  const settings = providers && providers.length > 0 ? settingsOf(state) : {};
   return {
     config_type: VC_CONFIG_TYPE,
     profile_type: scope.profileType,
@@ -265,25 +272,26 @@ function sameAttributes(
  * @param saved - The config as last read.
  * @param state - The editor's values.
  * @param schemaKeys - The attribute keys of the schema version, in display order.
- * @param providers - The credential provider keys the instance allows.
- * @returns The changed fields; empty when nothing changed. With no providers, `settings` is sent only to drop a saved provider, which the API refuses on every update; the saved template is kept.
+ * @param providers - The credential provider keys the instance allows; null when they could not be read.
+ * @returns The changed fields; empty when nothing changed. With no providers, `settings` is sent only to drop a saved provider, which the API refuses on every update; the saved template is kept. `settings` is never sent when the provider list could not be read.
  */
 export function updateBody(
   saved: VerificationConfig,
   state: ConfigEditorState,
   schemaKeys: readonly string[],
-  providers: readonly string[],
+  providers: AllowedProviders,
 ): UpdateConfigBody {
   const name = state.name.trim();
   const description = state.description.trim() || null;
   const attributes = attributesOf(state, schemaKeys);
   const settings =
-    providers.length > 0
+    providers && providers.length > 0
       ? settingsOf(state)
       : settingsOf({ ...state, provider: '', template: saved.credentialTemplate ?? '' });
   const settingsChanged =
-    (settings.credential_provider ?? null) !== saved.credentialProvider ||
-    (settings.credential_template ?? null) !== saved.credentialTemplate;
+    providers !== null &&
+    ((settings.credential_provider ?? null) !== saved.credentialProvider ||
+      (settings.credential_template ?? null) !== saved.credentialTemplate);
   return {
     ...(name === saved.name ? {} : { name }),
     ...(description === saved.description ? {} : { description }),
@@ -374,14 +382,14 @@ const SHAPE_FIELDS = ['name', 'description', 'attributes'] as const;
  * @param scope - The profile type and schema version.
  * @param state - The editor's values.
  * @param schemaKeys - The attribute keys of the schema version, in display order.
- * @param providers - The credential provider keys the instance allows.
+ * @param providers - The credential provider keys the instance allows; null when they could not be read.
  * @returns The problems, placed on the editor; all parts are empty for a valid config.
  */
 export function checkEditorState(
   scope: ConfigScope,
   state: ConfigEditorState,
   schemaKeys: readonly string[],
-  providers: readonly string[],
+  providers: AllowedProviders,
 ): ConfigIssues {
   const body = createBody(scope, state, schemaKeys, providers);
   const issues = mapFieldErrors(
@@ -395,7 +403,7 @@ export function checkEditorState(
       },
       {
         profileTypes: { [scope.profileType]: { [scope.schemaVersion]: schemaKeys } },
-        credentialProviders: providers,
+        credentialProviders: providers ?? [],
       },
     ),
     body.attributes,

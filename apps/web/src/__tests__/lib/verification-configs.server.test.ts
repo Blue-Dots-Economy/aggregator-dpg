@@ -236,7 +236,15 @@ describe('readCredentialProviders', () => {
     expect(await readCredentialProviders()).toEqual(['ooru', 'x']);
   });
 
-  it('gives an empty list when the API does not send them or the read failed', async () => {
+  it('gives null when the read failed, so a failure is not taken for "no providers"', async () => {
+    expect(await readCredentialProviders()).toBeNull();
+    bodies.set('/v1/instance/settings', { verification: { credential_providers: ['ooru'] } });
+    failing.add('/v1/instance/settings');
+    expect(await readCredentialProviders()).toBeNull();
+  });
+
+  it('gives an empty list when the instance has none or the API does not send them', async () => {
+    bodies.set('/v1/instance/settings', { verification: { credential_providers: [] } });
     expect(await readCredentialProviders()).toEqual([]);
     bodies.set('/v1/instance/settings', { onboarding: {} });
     expect(await readCredentialProviders()).toEqual([]);
@@ -305,6 +313,13 @@ describe('loadVcConfigEditor', () => {
       source: null,
       providers: ['ooru'],
     });
+  });
+
+  it('gives null providers when the settings read failed, and still loads the editor', async () => {
+    failing.add('/v1/instance/settings');
+    bodies.set(readPath(ID), record);
+    const data = await loadVcConfigEditor({ type: 'seeker', item: 'profile_1.0', config: ID });
+    expect(data).toMatchObject({ mode: 'edit', source: { id: ID }, providers: null });
   });
 
   it('loads the config to edit', async () => {

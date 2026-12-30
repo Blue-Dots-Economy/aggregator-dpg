@@ -33,6 +33,7 @@ export const ITEM_TYPE_PARAM = 'item';
  * @param props.extraColumns - Columns added after the base columns.
  * @param props.only - Keeps only the attributes it accepts; a section left empty is dropped.
  * @param props.showSummary - Shows the schema title and attribute counts. Defaults to true.
+ * @param props.showItemTypes - Shows the item type selector when there is more than one. Defaults to true; false for a page that renders its own.
  */
 export async function ProfileTypeAttributeView({
   profileType,
@@ -43,6 +44,7 @@ export async function ProfileTypeAttributeView({
   extraColumns,
   only,
   showSummary,
+  showItemTypes = true,
 }: Readonly<{
   profileType: ProfileType | undefined;
   item: string | undefined;
@@ -52,6 +54,7 @@ export async function ProfileTypeAttributeView({
   extraColumns?: readonly ExtraAttributeColumn[];
   only?: (attribute: ProfileAttribute) => boolean;
   showSummary?: boolean;
+  showItemTypes?: boolean;
 }>) {
   const t = await getTranslations('console');
   const itemType = profileType ? pick(profileType.itemTypes, (i) => i.itemType, item) : undefined;
@@ -60,7 +63,7 @@ export async function ProfileTypeAttributeView({
   }
   return (
     <div className="flex flex-col gap-4">
-      {profileType.itemTypes.length > 1 ? (
+      {showItemTypes && profileType.itemTypes.length > 1 ? (
         <SettingsTabs
           label={t('settings.attributes.item_type_label')}
           path={path}

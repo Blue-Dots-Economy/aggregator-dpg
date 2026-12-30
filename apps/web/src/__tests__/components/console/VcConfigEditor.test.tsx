@@ -64,7 +64,7 @@ const config: VerificationConfig = {
 interface EditorOptions {
   mode?: 'create' | 'edit' | 'copy';
   source?: VerificationConfig | null;
-  providers?: readonly string[];
+  providers?: readonly string[] | null;
 }
 
 function editor({ mode = 'create', source = null, providers = [] }: EditorOptions = {}) {
@@ -200,6 +200,52 @@ describe('<VcConfigEditor />', () => {
       renderEditor();
       expect(screen.queryByLabelText(copy.fields.provider)).not.toBeInTheDocument();
       expect(screen.queryByLabelText(copy.fields.template)).not.toBeInTheDocument();
+    });
+
+    it('shows no notice while the provider list was read', () => {
+      renderEditor();
+      expect(screen.queryByText(copy.editor.providers_unavailable)).not.toBeInTheDocument();
+    });
+
+    describe('when the provider list could not be read', () => {
+      const saved: VerificationConfig = {
+        ...config,
+        credentialProvider: 'ooru',
+        credentialTemplate: 'seeker-v1',
+      };
+
+      it('hides the fields and says the saved provider is kept', () => {
+        renderEditor({ mode: 'edit', source: saved, providers: null });
+        expect(screen.queryByLabelText(copy.fields.provider)).not.toBeInTheDocument();
+        expect(screen.queryByLabelText(copy.fields.template)).not.toBeInTheDocument();
+        expect(screen.getByText(copy.editor.providers_unavailable)).toBeInTheDocument();
+      });
+
+      it('sends nothing on Save without a change', async () => {
+        global.fetch = vi.fn();
+        renderEditor({ mode: 'edit', source: saved, providers: null });
+        fireEvent.click(save());
+        await waitFor(() => expect(push).toHaveBeenCalledWith(TAB));
+        expect(global.fetch).not.toHaveBeenCalled();
+      });
+
+      it('sends only the name when the name changed', async () => {
+        global.fetch = vi.fn(async () => json(record));
+        renderEditor({ mode: 'edit', source: saved, providers: null });
+        typeName('Renamed');
+        fireEvent.click(save());
+        await waitFor(() => expect(push).toHaveBeenCalledWith(TAB));
+        expect(sent().body).toEqual({ name: 'Renamed' });
+      });
+
+      it('creates without settings and shows the same notice', async () => {
+        global.fetch = vi.fn(async () => json(record, 201));
+        renderEditor({ mode: 'copy', source: saved, providers: null });
+        expect(screen.getByText(copy.editor.providers_unavailable)).toBeInTheDocument();
+        fireEvent.click(save());
+        await waitFor(() => expect(push).toHaveBeenCalledWith(TAB));
+        expect(sent().body).not.toHaveProperty('settings');
+      });
     });
 
     it('shows them when the instance has providers, and sends the chosen values', async () => {
