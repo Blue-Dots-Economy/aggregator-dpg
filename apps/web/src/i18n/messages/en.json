@@ -1399,7 +1399,240 @@
       "aggregated_body": "Your dashboard is coming soon.",
       "participants_body": "This works only if you have onboarded seekers and providers yourself."
     },
-    "acting_ended": "Your onboarding access is no longer available."
+    "acting_ended": "Your onboarding access is no longer available.",
+    "settings": {
+      "read_only": "Read-Only",
+      "read_only_note": "These values come from the instance configuration and are set at deployment.",
+      "coming_soon": "Coming Soon",
+      "yes": "Yes",
+      "no": "No",
+      "not_set": "—",
+      "nav": {
+        "section": "Settings",
+        "configuration": "Configuration",
+        "verification": "Verification"
+      },
+      "pages": {
+        "configuration": {
+          "title": "Configuration",
+          "subtitle": "How this Blue Dots instance is set up."
+        },
+        "instance": {
+          "title": "Instance",
+          "subtitle": "Identity and brand of this Blue Dots instance."
+        },
+        "profile-types": {
+          "title": "Profile Types",
+          "subtitle": "The profile types this instance serves and how they are read."
+        },
+        "onboarding": {
+          "title": "Onboarding",
+          "subtitle": "Rules and limits for bringing participants in."
+        },
+        "organisations": {
+          "title": "Organisations & Access",
+          "subtitle": "Organisation limits, roles and access control."
+        },
+        "communication": {
+          "title": "Communication",
+          "subtitle": "Support and campaign settings."
+        },
+        "integrations": {
+          "title": "Integrations",
+          "subtitle": "Services this instance is connected to."
+        },
+        "verification": {
+          "title": "Verification",
+          "subtitle": "Credential providers, and the verification and credential set-up of each profile type."
+        }
+      },
+      "cards": {
+        "identity": "Identity",
+        "brand": "Brand",
+        "languages": "Languages",
+        "profile_type": "Profile Type: {name}",
+        "dashboard_buckets": "Dashboard Buckets",
+        "bulk_upload": "Bulk Upload",
+        "registration_mode": "Registration Mode: {name}",
+        "public_registration": "Public Registration",
+        "invites": "Invites",
+        "phone_numbers": "Phone Numbers",
+        "hierarchy": "Hierarchy Limits",
+        "roles": "Roles",
+        "access_control": "Access Control",
+        "network_admin": "Network Admin",
+        "support": "Support",
+        "campaign": "Campaign: {name}",
+        "signals": "Signals",
+        "storage": "Object Storage"
+      },
+      "fields": {
+        "instance_name": "Instance Name",
+        "legal_name": "Legal Name",
+        "contact_email": "Contact Email",
+        "network_id": "Network ID",
+        "network_name": "Network Name",
+        "description": "Description",
+        "short_name": "Short Name",
+        "long_name": "Long Name",
+        "tagline": "Tagline",
+        "url_slug": "URL Slug",
+        "primary_color": "Primary Colour",
+        "accent_color": "Accent Colour",
+        "attribution": "Attribution",
+        "enabled_languages": "Enabled Languages",
+        "domain_id": "ID",
+        "singular_label": "Singular Label",
+        "plural_label": "Plural Label",
+        "item_type": "Item Type",
+        "name_field": "Name Field",
+        "phone_field": "Phone Field",
+        "email_field": "Email Field",
+        "guardian_consent_required": "Guardian Consent Required",
+        "go_live_required": "Required to Go Live",
+        "verification_enabled": "Verification Enabled",
+        "by_status": "By Status",
+        "by_initiated_action_status": "By Initiated Action",
+        "by_received_action_status": "By Received Action",
+        "bulk_max_mb": "Maximum File Size (MB)",
+        "csv_array_delimiter": "List Separator",
+        "presume_consent": "Presume Consent",
+        "submission_shape": "Form Collects",
+        "signals_cta": "Signals Hand-Off",
+        "submit_max": "Submissions per Window",
+        "submit_window_seconds": "Window (Seconds)",
+        "signals_ui_urls": "Signals Sign-In URLs",
+        "invite_max_recipients": "Maximum Recipients per Send",
+        "pending_kept_hours": "Pending Registration Kept (Hours)",
+        "phone_countries": "Allowed Countries",
+        "max_depth": "Maximum Depth",
+        "max_children": "Maximum Child Organisations",
+        "max_total_orgs": "Maximum Organisations",
+        "total_orgs": "Organisations Now",
+        "invite_role_label": "Organisation Invite Role",
+        "custom_roles": "Custom Roles",
+        "owner_self_add": "Owner Joins Own Team",
+        "rbac_mode": "Access Control Mode",
+        "network_admin_email": "Email Address",
+        "support_enabled": "Support Form Enabled",
+        "support_email": "Support Address",
+        "attachment_max_files": "Maximum Attachments",
+        "attachment_max_mb": "Maximum Total Attachment Size (MB)",
+        "max_items": "Maximum Participants per Campaign",
+        "max_active_per_org": "Active Campaigns per Organisation",
+        "configured": "Configured",
+        "base_url": "Base URL",
+        "auth_mode": "Sign-In Method",
+        "item_network": "Network",
+        "acting_org_id": "Acting Organisation ID",
+        "storage_provider": "Provider",
+        "storage_bucket": "Bucket",
+        "storage_region": "Region"
+      },
+      "verification": {
+        "tab_label": "Verification settings",
+        "for_profile_type": "{tab}: {profileType}",
+        "tabs": {
+          "providers": {
+            "title": "Credential Providers",
+            "body": "The credential providers this instance works with will be set up here."
+          },
+          "verification": {
+            "title": "Verification Config",
+            "body": "The attributes of each profile type that verification uses, and which of them must be verified."
+          },
+          "vc": {
+            "title": "VC Config",
+            "body": "The attributes of each profile type that go into a credential, and which of them are required."
+          }
+        },
+        "status": {
+          "on": "Enabled",
+          "off": "Off"
+        },
+        "fields": {
+          "level": "Level",
+          "bulk_upload_confirmation": "Bulk Upload Confirmation",
+          "attributes": "Attributes in Config",
+          "required": "Required"
+        },
+        "of_total": "{count} of {total}",
+        "of_included": "{count} of {total}",
+        "columns": {
+          "verification": {
+            "required": "Required for Verification"
+          },
+          "vc": {
+            "required": "Required for VC"
+          }
+        },
+        "required": "Required",
+        "optional": "Optional",
+        "unknown_attributes": "The config names attributes this profile type does not have: {keys}",
+        "note_source": "These values come from the instance config file and are set at deployment.",
+        "no_config": {
+          "verification": "No Verification Config for {profileType}",
+          "vc": "No VC Config for {profileType}",
+          "verification_body": "The instance config file has no verification set-up for this profile type.",
+          "vc_body": "Credentials are not set up for this profile type."
+        },
+        "no_attributes": "The config lists no attributes for this profile type."
+      },
+      "configuration_tab_label": "Configuration settings",
+      "unavailable": "These settings are not available right now. Please try again later.",
+      "partly_unavailable": "Some settings could not be loaded, so they are not shown.",
+      "attributes": {
+        "heading": "Attributes",
+        "columns": {
+          "attribute": "Attribute",
+          "key": "Key",
+          "type": "Type",
+          "required": "Required",
+          "private": "Private",
+          "rules": "Rules",
+          "values": "Allowed Values"
+        },
+        "types": {
+          "text": "Text",
+          "number": "Number",
+          "whole_number": "Whole Number",
+          "yes_no": "Yes / No",
+          "choice": "Choice",
+          "date": "Date",
+          "email": "Email",
+          "link": "Link",
+          "group": "Group",
+          "other": "Other"
+        },
+        "list_of": "{type} (List)",
+        "rules": {
+          "range": "{min} to {max}",
+          "min": "Minimum {value}",
+          "max": "Maximum {value}",
+          "length_range": "Length {min} to {max}",
+          "min_length": "Minimum length {value}",
+          "max_length": "Maximum length {value}",
+          "items_range": "{min} to {max} entries",
+          "min_items": "Minimum entries: {value}",
+          "max_items": "Maximum entries: {value}",
+          "format": "Format: {value}",
+          "pattern": "Pattern",
+          "unique": "No repeated values"
+        },
+        "required": "Required",
+        "private": "Private",
+        "conditional": "Conditional",
+        "more_values": "+{count} more",
+        "count_total": "{count, plural, one {# Attribute} other {# Attributes}}",
+        "count_required": "{count} Required",
+        "count_private": "{count} Private",
+        "other_section": "Other",
+        "none": "This profile type has no attributes.",
+        "unavailable": "The attributes could not be loaded. Please try again later.",
+        "profile_type_label": "Profile type",
+        "item_type_label": "Item type"
+      }
+    }
   },
   "page_error": {
     "title": "This page couldn't load",
