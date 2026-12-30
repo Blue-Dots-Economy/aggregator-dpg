@@ -271,8 +271,15 @@ export const InviteReadResponseSchema = z.object({
 export type InviteReadResponse = z.infer<typeof InviteReadResponseSchema>;
 
 export const UserInviteResponseSchema = z.object({
+  /** New invites whose email was sent, or got no answer and may have been sent. */
   sent: z.number().int(),
+  /** Refreshed invites whose email was sent, or got no answer and may have been sent. */
   resent: z.number().int(),
+  /**
+   * Invites created or refreshed whose email was refused or skipped, so never
+   * sent; send them again. This API always sends it; a reply without it means none.
+   */
+  not_emailed: z.number().int().optional(),
   invalid: z.array(z.object({ email: z.string(), reason: z.string() })),
   /** Addresses already in this org, or owning an org directly under it (nothing mailed). */
   existing: z.array(z.object({ email: z.string(), status: z.string() })),

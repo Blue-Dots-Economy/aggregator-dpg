@@ -1216,6 +1216,22 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(mailer.outbox.at(-1)?.html).toContain('/register/coordinator?invite=');
     });
 
+    it('reports an invite whose email failed under not_emailed', async () => {
+      mailer.failOnce({ code: 'TRANSPORT_FAILED', message: 'smtp down' });
+      const res = await post('/v1/user/invite', 'a', {
+        org_id: ORG_A,
+        recipients: [{ email: 'drop@x.org' }, { email: 'new@x.org' }],
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({
+        sent: 1,
+        resent: 0,
+        not_emailed: 1,
+        invalid: [],
+        existing: [],
+      });
+    });
+
     it('answers 404 for an org out of reach', async () => {
       const res = await post('/v1/user/invite', 'a', {
         org_id: ORG_B,
@@ -1257,6 +1273,17 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(body.sent).toBe(1);
       expect(body.invalid).toEqual([expect.objectContaining({ reason: 'invalid_email' })]);
       expect(mailer.outbox.at(-1)?.html).toContain('/register/owner?invite=');
+    });
+
+    it('reports an org invite whose email failed under not_emailed', async () => {
+      useHierarchy();
+      mailer.failOnce({ code: 'TRANSPORT_FAILED', message: 'smtp down' });
+      const res = await post('/v1/org/invite', 'a', {
+        parent_id: ORG_A,
+        recipients: [{ email: 'child@x.org' }],
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ sent: 0, resent: 0, not_emailed: 1 });
     });
 
     it('lets the network admin invite top-level organisations under the root', async () => {

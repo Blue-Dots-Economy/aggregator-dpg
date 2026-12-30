@@ -28,6 +28,7 @@ import { initRbac, stopRbacRefresh } from './services/authz/index.js';
 import { startTokenRolesRepair, stopTokenRolesRepair } from './services/authz/token-roles-sweep.js';
 import { setEmailBrand } from './services/email-templates/shared.js';
 import { assertNetworkCampaignConfig } from './campaign/auth.js';
+import { assertEmailTransportConfig } from './services/notify/transport.js';
 import {
   loadEmailMessageOverrides,
   assertMessagesComplete,
@@ -51,6 +52,15 @@ async function main(): Promise<void> {
   } catch (err) {
     logger.error(
       { err, operation: 'config.checkNetworkCampaign', status: 'failure' },
+      'invalid config',
+    );
+    process.exit(1);
+  }
+  try {
+    assertEmailTransportConfig();
+  } catch (err) {
+    logger.error(
+      { err, operation: 'config.checkEmailTransport', status: 'failure' },
       'invalid config',
     );
     process.exit(1);

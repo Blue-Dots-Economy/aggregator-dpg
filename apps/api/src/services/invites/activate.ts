@@ -10,7 +10,6 @@
  */
 
 import type { FastifyBaseLogger } from 'fastify';
-import { getMailer } from '@aggregator-dpg/mailer';
 import { getIdpAdmin, KC_ATTR, type IdpUser } from '../idp-admin/index.js';
 import { getUserStore, type Coordinator } from '../user-store/index.js';
 import { getOrganisationStore, type Organisation } from '../organisation-store/index.js';
@@ -19,6 +18,8 @@ import { approveOrg, grantOwnerAccess, type OwnerAccessResult } from '../decisio
 import { renderCoordinatorJoined, renderOrgJoined } from '../email-templates/index.js';
 import { config } from '../../config.js';
 import { approveOwnerTeamAccount } from '../registration/owner-self-add.js';
+import { emailTo, getEmailTransport, type PortalEmail } from '../notify/transport.js';
+import { coordinatorJoinedContent, orgJoinedContent } from '../notify/values.js';
 
 /** Which account an activation is about. */
 export type ActivatedAccount = 'coordinator' | 'org_owner';
@@ -79,16 +80,16 @@ function refused(
 
 /** Mails the inviting org's owner; a failed send is logged, not raised. */
 async function mailInviter(
-  to: string,
-  mail: { subject: string; html: string; text: string },
+  email: PortalEmail,
   log: FastifyBaseLogger,
+  requestId: string,
 ): Promise<void> {
-  const sent = await getMailer().send({ to, ...mail });
-  if (!sent.ok) {
+  const sent = await getEmailTransport().send(email, { log, requestId });
+  if (!sent.success) {
     log.warn({
       status: 'failure',
-      sub_operation: 'mailer.send.inviteJoined',
-      code: sent.error.code,
+      sub_operation: 'email.send.inviteJoined',
+      code: sent.error.reason,
     });
   }
 }
@@ -98,6 +99,7 @@ async function activateCoordinator(
   row: Coordinator,
   kc: IdpUser,
   log: FastifyBaseLogger,
+  requestId: string,
 ): Promise<ActivateOutcome> {
   if (row.status === 'active') return { kind: 'already_active', account: 'coordinator' };
   if (row.status !== 'pending' || !row.parentOrgId) return { kind: 'not_invited' };
@@ -135,14 +137,19 @@ async function activateCoordinator(
       return outcome;
   }
   await mailInviter(
-    org.ownerEmail,
-    renderCoordinatorJoined({
-      joinerName: row.contact.name ?? row.contact.email,
-      joinerEmail: row.contact.email,
-      orgName: org.displayName,
-      consoleUrl: consoleUrl(),
-    }),
+    emailTo(
+      org.ownerEmail,
+      {
+        joinerName: row.contact.name ?? row.contact.email,
+        joinerEmail: row.contact.email,
+        orgName: org.displayName,
+        consoleUrl: consoleUrl(),
+      },
+      renderCoordinatorJoined,
+      coordinatorJoinedContent,
+    ),
     log,
+    requestId,
   );
   return { kind: 'activated', account: 'coordinator' };
 }
@@ -189,6 +196,7 @@ async function activateOrg(
   org: Organisation,
   kc: IdpUser,
   log: FastifyBaseLogger,
+  requestId: string,
 ): Promise<ActivateOutcome> {
   if (org.status === 'active') return repairOwnerAccess(org, kc, log);
   if (org.status !== 'pending' || !org.parentId) return { kind: 'not_invited' };
@@ -224,14 +232,19 @@ async function activateOrg(
   }
   await stampApproved(kc, log);
   await mailInviter(
-    parent.ownerEmail,
-    renderOrgJoined({
-      orgName: org.displayName,
-      ownerEmail: org.ownerEmail,
-      parentName: parent.displayName,
-      consoleUrl: consoleUrl(),
-    }),
+    emailTo(
+      parent.ownerEmail,
+      {
+        orgName: org.displayName,
+        ownerEmail: org.ownerEmail,
+        parentName: parent.displayName,
+        consoleUrl: consoleUrl(),
+      },
+      renderOrgJoined,
+      orgJoinedContent,
+    ),
     log,
+    requestId,
   );
   return { kind: 'activated', account: 'org_owner' };
 }
@@ -241,11 +254,13 @@ async function activateOrg(
  *
  * @param subject - The Keycloak user id of the signed-in caller (token `sub`).
  * @param log - Request logger.
+ * @param requestId - Propagated to notification-service.
  * @returns The outcome; never throws.
  */
 export async function activateInvitedAccount(
   subject: string,
   log: FastifyBaseLogger,
+  requestId: string,
 ): Promise<ActivateOutcome> {
   const scoped = log.child({ operation: 'invite.activate' });
   const kc = await getIdpAdmin().findById(subject);
@@ -275,7 +290,7 @@ export async function activateInvitedAccount(
         { reason: 'no_coordinator', aggregator_id: userId },
       );
     }
-    return activateCoordinator(row.value, kc.value, scoped);
+    return activateCoordinator(row.value, kc.value, scoped, requestId);
   }
 
   const owned = await getOrganisationStore().findByOwnerEmail(kc.value.email.toLowerCase());
@@ -289,7 +304,7 @@ export async function activateInvitedAccount(
   if (owned.value?.ownerKcSub !== subject) {
     return refused(scoped, { kind: 'not_found' }, { reason: 'no_owned_org' });
   }
-  const outcome = await activateOrg(owned.value, kc.value, scoped);
+  const outcome = await activateOrg(owned.value, kc.value, scoped, requestId);
   if (outcome.kind === 'activated' || outcome.kind === 'already_active') {
     await approveTeamAccount(owned.value, scoped);
   }
