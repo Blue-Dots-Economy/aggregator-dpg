@@ -1857,6 +1857,70 @@ describe('FileNetworkConfigLoader network labels (signals-dpg#809)', () => {
     ]);
   });
 
+  it('warns about a locale file that is not valid JSON', async () => {
+    const loader = new RealFileNetworkConfigLoader({
+      configPath,
+      fetchImpl: serve((lang) =>
+        lang === 'hi'
+          ? new Response('{ "schemas": ', { status: 200 })
+          : new Response('not found', { status: 404 }),
+      ),
+    });
+    const result = await loader.load();
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.value.warnings).toEqual([
+      expect.objectContaining({
+        path: 'locales/hi.json',
+        code: 'LOCALE_FILE_DROPPED',
+        reason: expect.stringContaining('not valid JSON'),
+      }),
+    ]);
+  });
+
+  it('retries a transient failure once, then warns when there is no cached copy', async () => {
+    const calls: Record<string, number> = {};
+    const loader = new RealFileNetworkConfigLoader({
+      configPath,
+      fetchImpl: serve((lang) => {
+        calls[lang] = (calls[lang] ?? 0) + 1;
+        if (lang === 'hi' && calls[lang] === 1) return new Response('busy', { status: 503 });
+        if (lang === 'hi') return new Response(JSON.stringify(HINDI), { status: 200 });
+        return new Response('down', { status: 502 });
+      }),
+    });
+    const result = await loader.load();
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(calls).toEqual({ hi: 2, kn: 2 });
+    expect(Object.keys(result.value.labels ?? {})).toEqual(['en', 'hi']);
+    expect(result.value.warnings).toEqual([
+      expect.objectContaining({
+        path: 'locales/kn.json',
+        code: 'LOCALE_FILE_DROPPED',
+        reason: 'unreachable, and no cached copy',
+      }),
+    ]);
+  });
+
+  it("keys the network.json text by the network's own language", async () => {
+    const loader = new RealFileNetworkConfigLoader({
+      configPath,
+      fetchImpl: serve(
+        (lang) =>
+          lang === 'en'
+            ? new Response(JSON.stringify({}), { status: 200 })
+            : new Response('not found', { status: 404 }),
+        { ...BLUE_DOT_NETWORK, languages: { default: 'hi', supported: ['hi', 'en'] } },
+      ),
+    });
+    const result = await loader.load();
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.value.labelsDefaultLocale).toBe('hi');
+    expect(Object.keys(result.value.labels ?? {}).sort()).toEqual(['en', 'hi']);
+  });
+
   it('uses the cached locale file when the fetch fails', async () => {
     const cacheDir = path.join(tmpDir, '.cache');
     const network = withTitles(NETWORK_WITH_LANGUAGES as typeof BLUE_DOT_NETWORK);

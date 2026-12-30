@@ -32,6 +32,7 @@ export const NetworkLanguagesSchema = z
     message: 'languages.default must be one of languages.supported',
     path: ['default'],
   });
+/** A parsed `languages` block. */
 export type NetworkLanguages = z.infer<typeof NetworkLanguagesSchema>;
 
 /** Validates a {@link LabelTree}. */
@@ -43,6 +44,7 @@ export const LabelTreeSchema: z.ZodType<LabelTree> = z.lazy(() =>
 export const NetworkLocaleFileSchema = z
   .object({ _review: z.object({ pending: z.array(z.string()) }).optional() })
   .catchall(LabelTreeSchema);
+/** A parsed `locales/<lang>.json` file. */
 export type NetworkLocaleFile = z.infer<typeof NetworkLocaleFileSchema>;
 
 type JsonObject = Record<string, unknown>;
@@ -238,15 +240,17 @@ export function mergeLabels(base: LabelTree, over: LabelTree): LabelTree {
  * Picks the label language for a request.
  *
  * Takes the first `Accept-Language` tag whose language (`hi` in `hi-IN`) has
- * labels, honouring `q` weights; else English.
+ * labels, honouring `q` weights; else `fallback`.
  *
  * @param acceptLanguage - The `Accept-Language` header, if any.
  * @param available - Languages that have labels.
+ * @param fallback - Language to use when none matches; the network's own language.
  * @returns The language to use.
  */
 export function pickLabelLocale(
   acceptLanguage: string | undefined,
   available: readonly string[],
+  fallback = 'en',
 ): string {
   const tags = (acceptLanguage ?? '')
     .split(',')
@@ -258,7 +262,7 @@ export function pickLabelLocale(
     })
     .filter((t) => t.lang !== '' && Number.isFinite(t.weight) && t.weight > 0)
     .sort((a, b) => b.weight - a.weight || a.index - b.index);
-  return tags.find((t) => available.includes(t.lang))?.lang ?? 'en';
+  return tags.find((t) => available.includes(t.lang))?.lang ?? fallback;
 }
 
 /**

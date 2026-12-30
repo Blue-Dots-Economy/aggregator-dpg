@@ -111,6 +111,10 @@ describe('pickLabelLocale', () => {
     expect(pickLabelLocale('fr;q=1, kn;q=0.5, hi;q=0.8', available)).toBe('hi');
   });
 
+  it("falls back to the given language, the network's own", () => {
+    expect(pickLabelLocale('fr', available, 'hi')).toBe('hi');
+  });
+
   it('falls back to English with no header or no match', () => {
     expect(pickLabelLocale(undefined, available)).toBe('en');
     expect(pickLabelLocale('mr', available)).toBe('en');

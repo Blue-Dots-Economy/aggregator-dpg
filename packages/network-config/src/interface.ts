@@ -757,6 +757,8 @@ export interface ResolvedNetworkConfig {
    * laid over English. Undefined only in configs built without the loader.
    */
   labels?: Record<string, LabelTree>;
+  /** The language `network.json` is written in (`languages.default`, else `en`): the key of the untranslated labels. */
+  labelsDefaultLocale?: string;
   /**
    * Parts of `network.json` the loader dropped as malformed.
    *

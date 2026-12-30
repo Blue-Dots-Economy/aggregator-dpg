@@ -39,7 +39,10 @@ const SCHEMA = {
   },
 };
 
-function renderView(enumLabels?: Record<string, Record<string, string>>) {
+function renderView(
+  enumLabels?: Record<string, Record<string, string>>,
+  uiSchema: Record<string, unknown> = {},
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -50,7 +53,7 @@ function renderView(enumLabels?: Record<string, Record<string, string>>) {
           domain="seeker"
           context={{ title: 'Winter Drive', org_name: 'Acme' }}
           schema={SCHEMA}
-          uiSchema={{}}
+          uiSchema={uiSchema}
           enumLabels={enumLabels}
           identity={{ name: 'name', phone: 'phone' }}
           submissionShape="account_and_profile"
@@ -93,6 +96,16 @@ describe('<PublicRegistrationView /> network labels (signals-dpg#809)', () => {
     const body = String(init.body);
     expect(body).toContain('"Hindi"');
     expect(body).not.toContain('हिंदी');
+  });
+
+  it("keeps the translated options when the deployment's UI file sets the field", async () => {
+    renderView(
+      { languages: { Hindi: 'हिंदी', Kannada: 'कन्नड़' } },
+      { languages: { 'ui:widget': 'checkboxes', items: { 'ui:enumNames': ['Hindi', 'Kannada'] } } },
+    );
+    fireEvent.click(document.getElementById('root_languages')!);
+    expect(await screen.findByRole('button', { name: 'हिंदी' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hindi' })).toBeNull();
   });
 
   it('shows the stored values when there are no translations', async () => {

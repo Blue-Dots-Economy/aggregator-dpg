@@ -146,13 +146,26 @@ describe('GET /public/v1/aggregators/:org/links/:slug labels', () => {
     expect(r.headers['vary']).toContain('Accept-Language');
   });
 
-  it('falls back to English for a language without labels, or no header', async () => {
+  it("falls back to the network's own language, sending no labels, for a language without labels or no header", async () => {
     app = await bootApp(configWithLabels());
-    for (const header of ['mr', undefined]) {
+    for (const header of ['mr', 'en-GB,en;q=0.9,hi;q=0.5', undefined]) {
       const body = (await resolve('form', header)).json();
       expect(body.locale).toBe('en');
-      expect(body.labels.properties.gender.title).toBe('Gender');
+      expect(body.labels).toBeNull();
     }
+  });
+
+  it('falls back to a network written in Hindi, and translates to English', async () => {
+    const cfg = configWithLabels();
+    app = await bootApp({
+      ...cfg,
+      labelsDefaultLocale: 'hi',
+      labels: { hi: cfg.labels!['hi']!, en: cfg.labels!['en']! },
+    });
+    expect((await resolve('form', 'fr')).json()).toMatchObject({ locale: 'hi', labels: null });
+    const en = (await resolve('form', 'en')).json();
+    expect(en.locale).toBe('en');
+    expect(en.labels.properties.gender.title).toBe('Gender');
   });
 
   it('sends no labels for an account-only link', async () => {

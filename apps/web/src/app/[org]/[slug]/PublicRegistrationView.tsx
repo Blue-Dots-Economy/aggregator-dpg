@@ -570,19 +570,6 @@ export function PublicRegistrationView({
         // Schema markers override the type-based widget above.
         const marker = resolveMarkerUiSchema(def, type);
         if (marker) defaults[field] = marker;
-
-        // Translated option labels; the stored values stay the same.
-        const names = enumLabels?.[field];
-        if (names) {
-          const fieldUi = readJsonObject(defaults[field]) ?? {};
-          defaults[field] =
-            type === 'array'
-              ? {
-                  ...fieldUi,
-                  items: { ...readJsonObject(fieldUi['items']), 'ui:enumNames': names },
-                }
-              : { ...fieldUi, 'ui:enumNames': names };
-        }
       }
     }
     // When the schema declares `x-form-layout` sections, use their field order.
@@ -592,12 +579,23 @@ export function PublicRegistrationView({
         ?.sections ?? []
     ).flatMap((section) => section.fields ?? []);
 
-    return {
+    const merged: Record<string, unknown> = {
       'ui:order': layoutOrder.length > 0 ? [...layoutOrder, '*'] : [...order, ...tail, '*'],
       ...defaults,
       ...uiSchema,
       participant_id: { 'ui:widget': 'hidden' },
     };
+    // Translated option labels go on last, so a deployment's UI file for the
+    // field keeps its widget and still shows the options translated. The
+    // stored values stay the same.
+    for (const [field, names] of Object.entries(enumLabels ?? {})) {
+      const fieldUi = readJsonObject(merged[field]) ?? {};
+      merged[field] =
+        props?.[field]?.['type'] === 'array'
+          ? { ...fieldUi, items: { ...readJsonObject(fieldUi['items']), 'ui:enumNames': names } }
+          : { ...fieldUi, 'ui:enumNames': names };
+    }
+    return merged;
   }, [schema, uiSchema, enumLabels]);
 
   /**

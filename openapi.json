@@ -33707,13 +33707,13 @@
                     },
                     "labels": {
                       "nullable": true,
-                      "description": "The schema's text (titles, sections, hints, option labels) in `locale`, keyed like the schema (signals-dpg#809). Null for account_only links.",
+                      "description": "The schema's text (titles, sections, hints, option labels) in `locale`, keyed like the schema (signals-dpg#809). Null for account_only links and when `locale` is the language network.json is written in.",
                       "type": "object",
                       "additionalProperties": {}
                     },
                     "locale": {
                       "type": "string",
-                      "description": "Language of `labels`: the first Accept-Language tag the network has labels for, else `en`."
+                      "description": "Language of the page: the first Accept-Language tag the network has labels for, else the language network.json is written in (then `labels` is null)."
                     },
                     "expires_at": {
                       "nullable": true,

@@ -47,7 +47,6 @@ import {
   localeFileLabels,
   mergeLabels,
   type LabelTree,
-  type NetworkLocaleFile,
 } from './labels.js';
 import { resolveConsentSourceOverride, resolveNetworkSourceOverride } from './paths.js';
 
@@ -181,6 +180,7 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
     // a missing or bad translation falls back to English.
     const labels = await this.loadLabels(source, network.value.network);
     resolved.value.labels = labels.labels;
+    resolved.value.labelsDefaultLocale = labels.defaultLocale;
     if (labels.warnings.length > 0) {
       resolved.value.warnings = [...(resolved.value.warnings ?? []), ...labels.warnings];
     }
@@ -428,85 +428,135 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
   // ─── network labels (locales/<lang>.json) ──────────────────────────────────
 
   /**
-   * Builds the network's labels: English from `network.json`, and each
-   * language in its `languages` block laid over English from
-   * `locales/<lang>.json` beside `network.json` (signals-dpg#809).
+   * Builds the network's labels: its own language (`languages.default`, `en`
+   * when there is no block) from `network.json`, and each other language in
+   * `languages.supported` laid over it from `locales/<lang>.json` beside
+   * `network.json` (signals-dpg#809). The files are fetched in parallel.
    *
-   * Never fails boot: a missing file means English for that language, an
-   * unreachable one falls back to its cached copy, and an invalid one is
-   * skipped with a warning.
+   * Never fails boot: a missing file means that language shows the default
+   * text, an unreachable one falls back to its cached copy, and an invalid or
+   * unreachable-without-cache one is skipped with a warning.
    *
    * @param source - The `network.json` URL.
    * @param network - The parsed `network.json`.
-   * @returns Labels per language (always including `en`) and any warnings.
+   * @returns Labels per language, the network's own language, and any warnings.
    */
   private async loadLabels(
     source: string,
     network: SignalstackNetwork,
-  ): Promise<{ labels: Record<string, LabelTree>; warnings: NetworkConfigWarning[] }> {
-    const english = buildEnglishLabels(network);
-    const labels: Record<string, LabelTree> = { en: english };
+  ): Promise<{
+    labels: Record<string, LabelTree>;
+    defaultLocale: string;
+    warnings: NetworkConfigWarning[];
+  }> {
     const warnings: NetworkConfigWarning[] = [];
     const block = network['languages'];
-    if (block === undefined) return { labels, warnings };
-    const languages = NetworkLanguagesSchema.safeParse(block);
-    if (!languages.success) {
+    const parsed = block === undefined ? undefined : NetworkLanguagesSchema.safeParse(block);
+    if (parsed && !parsed.success) {
       warnings.push({
         path: 'languages',
         code: 'MALFORMED_BLOCK_DROPPED',
-        reason: languages.error.issues[0]?.message ?? 'invalid',
+        reason: parsed.error.issues[0]?.message ?? 'invalid',
       });
-      return { labels, warnings };
     }
-    for (const locale of languages.data.supported) {
-      if (locale === 'en') continue;
-      const file = await this.fetchLocale(new URL(`locales/${locale}.json`, source).toString());
-      if (file.kind === 'invalid') {
+    const languages = parsed?.success ? parsed.data : { default: 'en', supported: ['en'] };
+    // network.json is written in the network's own language.
+    const base = buildEnglishLabels(network);
+    const labels: Record<string, LabelTree> = { [languages.default]: base };
+    const others = languages.supported.filter((locale) => locale !== languages.default);
+    const files = await Promise.all(
+      others.map(async (locale) => ({
+        locale,
+        file: await this.fetchLocale(
+          new URL(`locales/${locale}.json`, source).toString(),
+          NetworkLocaleFileSchema,
+        ),
+      })),
+    );
+    for (const { locale, file } of files) {
+      if (file.kind === 'found') {
+        labels[locale] = mergeLabels(base, localeFileLabels(file.file));
+      } else if (file.kind !== 'missing') {
         warnings.push({
           path: `locales/${locale}.json`,
           code: 'LOCALE_FILE_DROPPED',
-          reason: file.reason,
+          reason: file.kind === 'invalid' ? file.reason : 'unreachable, and no cached copy',
         });
-      } else if (file.kind === 'found') {
-        labels[locale] = mergeLabels(english, localeFileLabels(file.file));
       }
     }
-    return { labels, warnings };
+    return { labels, defaultLocale: languages.default, warnings };
   }
 
   /**
-   * Fetches and validates one `locales/<lang>.json`, with timeout and cache.
+   * Fetches and validates one locale file, with timeout, one retry and cache.
    *
    * @param url - The locale file URL.
-   * @returns The file; `missing` on 404 or when unreachable with no cached copy; `invalid` with the reason when malformed.
+   * @param schema - The file's schema.
+   * @returns `found`; `missing` on 404; `invalid` with the reason when it is not valid JSON or not the schema's shape; `unreachable` when it cannot be fetched and there is no cached copy.
    */
-  private async fetchLocale(url: string): Promise<LocaleFetch> {
-    const fetchImpl = this.opts.fetchImpl ?? fetch;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.opts.fetchTimeoutMs);
+  private async fetchLocale<T>(url: string, schema: z.ZodType<T>): Promise<LocaleFetch<T>> {
+    const res = await this.fetchLocaleBody(url);
+    if (res?.status === 404) return { kind: 'missing' };
+    if (!res || res.status < 200 || res.status >= 300) {
+      return this.recoverLocaleFromCache(url, schema);
+    }
     let payload: unknown;
     try {
-      const res = await fetchImpl(url, { signal: controller.signal });
-      if (res.status === 404) return { kind: 'missing' };
-      if (!res.ok) return this.recoverLocaleFromCache(url);
-      payload = await res.json();
-    } catch {
-      return this.recoverLocaleFromCache(url);
-    } finally {
-      clearTimeout(timer);
+      payload = JSON.parse(res.body);
+    } catch (e) {
+      return { kind: 'invalid', reason: `not valid JSON: ${errorMessage(e)}` };
     }
-    const checked = checkLocaleFile(payload);
+    const checked = checkLocaleFile(payload, schema);
     if (checked.kind === 'found') await this.writeCacheFile(url, 'locale', payload);
     return checked;
   }
 
-  private async recoverLocaleFromCache(url: string): Promise<LocaleFetch> {
+  /**
+   * GETs a locale file, retrying once with a short backoff on a timeout, a
+   * network error, a 429 or a 5xx.
+   *
+   * @param url - The locale file URL.
+   * @returns The status and body, or null when every attempt failed to connect.
+   */
+  private async fetchLocaleBody(url: string): Promise<{ status: number; body: string } | null> {
+    const fetchImpl = this.opts.fetchImpl ?? fetch;
+    for (let attempt = 1; attempt <= LOCALE_FETCH_ATTEMPTS; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.opts.fetchTimeoutMs);
+      try {
+        const res = await fetchImpl(url, { signal: controller.signal });
+        const transient = res.status === 429 || res.status >= 500;
+        if (!transient || attempt === LOCALE_FETCH_ATTEMPTS) {
+          return { status: res.status, body: await res.text() };
+        }
+      } catch {
+        // A timeout or connection error: try again, then the caller uses the cache.
+        if (attempt === LOCALE_FETCH_ATTEMPTS) return null;
+      } finally {
+        clearTimeout(timer);
+      }
+      await new Promise((resolve) => setTimeout(resolve, LOCALE_RETRY_BACKOFF_MS * attempt));
+    }
+    return null;
+  }
+
+  private async recoverLocaleFromCache<T>(
+    url: string,
+    schema: z.ZodType<T>,
+  ): Promise<LocaleFetch<T>> {
     const cachePath = this.cachePath(url, 'locale');
-    if (!cachePath) return { kind: 'missing' };
+    if (!cachePath) return { kind: 'unreachable' };
+    let cached: string;
     try {
-      return checkLocaleFile(JSON.parse(await fs.readFile(cachePath, 'utf8')));
+      cached = await fs.readFile(cachePath, 'utf8');
     } catch {
-      return { kind: 'missing' };
+      // No cached copy yet: the caller warns that the file was unreachable.
+      return { kind: 'unreachable' };
+    }
+    try {
+      return checkLocaleFile(JSON.parse(cached), schema);
+    } catch (e) {
+      return { kind: 'invalid', reason: `cached copy is not valid JSON: ${errorMessage(e)}` };
     }
   }
 
@@ -557,19 +607,26 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
 /** Which fetched file a cache entry holds. */
 type CacheKind = 'network' | 'consent' | 'config' | 'locale';
 
-/** Outcome of fetching one `locales/<lang>.json`. */
-type LocaleFetch =
-  | { kind: 'found'; file: NetworkLocaleFile }
+/** How many times a locale file is requested before falling back to the cache. */
+const LOCALE_FETCH_ATTEMPTS = 2;
+/** Wait before a locale fetch retry, multiplied by the attempt number. */
+const LOCALE_RETRY_BACKOFF_MS = 250;
+
+/** Outcome of fetching one locale file. */
+type LocaleFetch<T> =
+  | { kind: 'found'; file: T }
   | { kind: 'missing' }
+  | { kind: 'unreachable' }
   | { kind: 'invalid'; reason: string };
 
 /**
- * Checks a `locales/<lang>.json` payload against {@link NetworkLocaleFileSchema}.
+ * Checks a locale file payload against its schema.
  *
  * @param payload - The parsed JSON body.
+ * @param schema - The file's schema.
  */
-function checkLocaleFile(payload: unknown): LocaleFetch {
-  const parsed = NetworkLocaleFileSchema.safeParse(payload);
+function checkLocaleFile<T>(payload: unknown, schema: z.ZodType<T>): LocaleFetch<T> {
+  const parsed = schema.safeParse(payload);
   if (parsed.success) return { kind: 'found', file: parsed.data };
   const issue = parsed.error.issues[0];
   return {

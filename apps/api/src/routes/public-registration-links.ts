@@ -87,12 +87,12 @@ const ResolveLinkResponseSchema = z
       .record(z.string(), z.unknown())
       .nullable()
       .describe(
-        "The schema's text (titles, sections, hints, option labels) in `locale`, keyed like the schema (signals-dpg#809). Null for account_only links.",
+        "The schema's text (titles, sections, hints, option labels) in `locale`, keyed like the schema (signals-dpg#809). Null for account_only links and when `locale` is the language network.json is written in.",
       ),
     locale: z
       .string()
       .describe(
-        'Language of `labels`: the first Accept-Language tag the network has labels for, else `en`.',
+        'Language of the page: the first Accept-Language tag the network has labels for, else the language network.json is written in (then `labels` is null).',
       ),
     expires_at: z.string().nullable(),
     offers: z
@@ -255,15 +255,19 @@ export function registerPublicRegistrationLinkRoutes(base: FastifyInstance): voi
 
       // The form's text in the visitor's language. The schema itself, and so
       // every stored value and server-side check, stays as network.json has it.
+      // No labels when the visitor's language is the one network.json is
+      // written in: the schema already shows it.
+      const defaultLocale = networkCfg.labelsDefaultLocale ?? 'en';
+      const allLabels = networkCfg.labels ?? {};
       const locale = pickLabelLocale(
         req.headers['accept-language'],
-        Object.keys(networkCfg.labels ?? {}),
+        Object.keys(allLabels),
+        defaultLocale,
       );
-      const schemaLabels = schemaLabelsFor(
-        networkCfg.labels,
-        locale,
-        `${link.domain}/${linkDomainCfg.itemType}`,
-      );
+      const schemaLabels =
+        locale === defaultLocale
+          ? undefined
+          : schemaLabelsFor(allLabels, locale, `${link.domain}/${linkDomainCfg.itemType}`);
 
       void reply.header('Vary', 'Accept-Language');
       return reply.send({
