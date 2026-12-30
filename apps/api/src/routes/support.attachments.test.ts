@@ -6,7 +6,8 @@ process.env.SUPPORT_EMAIL = 'support@org.com';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
-import { FakeMailer, _setMailer } from '@aggregator-dpg/mailer';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import {
   ActorResolverFake,
@@ -46,7 +47,7 @@ function seedCoordinator(): void {
 
 describe('POST /v1/support — attachments', () => {
   let app: FastifyInstance;
-  let mailer: FakeMailer;
+  let notify: NotificationClientFake;
 
   const post = (payloadBody: Record<string, unknown>) =>
     app.inject({
@@ -70,15 +71,15 @@ describe('POST /v1/support — attachments', () => {
     // isn't about rate limiting should be unaffected by it.
     _setSupportRateChecker(async () => ({ allowed: true, retryAfterSeconds: 0 }));
 
-    mailer = new FakeMailer();
-    _setMailer(mailer);
+    notify = new NotificationClientFake();
+    _setEmailTransport(new NotifyEmailTransport(notify, 15_000));
     seedCoordinator();
     app = await buildApp();
   });
 
   afterEach(async () => {
     await app?.close();
-    _setMailer(null);
+    _setEmailTransport(null);
     _setAccessTokenVerifier(null);
     _setActorResolver(null);
     _setSupportRateChecker(null);
@@ -86,32 +87,33 @@ describe('POST /v1/support — attachments', () => {
     delete process.env.SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES;
   });
 
-  it('attaches the decoded file to the outgoing mail and lists it in the body', async () => {
+  it('attaches the file as base64 and lists it in the email', async () => {
     const res = await post(validBody({ attachments: [png(1024)] }));
     expect(res.statusCode).toBe(201);
 
-    const sent = mailer.outbox[0]!;
+    const sent = notify.sent[0]!;
     expect(sent.attachments).toHaveLength(1);
     expect(sent.attachments![0]!.filename).toBe('evidence.png');
     expect(sent.attachments![0]!.contentType).toBe('image/png');
-    // Decoded, not the base64 string — the transports expect bytes.
-    expect(sent.attachments![0]!.content.byteLength).toBe(1024);
-    expect(sent.html).toContain('Attachments (1)');
-    expect(sent.html).toContain('evidence.png');
-    expect(sent.text).toContain('evidence.png');
+    expect(Buffer.from(sent.attachments![0]!.data, 'base64').byteLength).toBe(1024);
+    expect(sent.event_type).toBe('aggregator.support.request.with_attachments');
+    expect(sent.variables).toMatchObject({
+      attachmentCount: '1',
+      attachmentList: 'evidence.png (1.0 KB)',
+    });
   });
 
   it('omits attachments entirely when none are submitted', async () => {
     const res = await post(validBody());
     expect(res.statusCode).toBe(201);
-    expect(mailer.outbox[0]!.attachments).toBeUndefined();
-    expect(mailer.outbox[0]!.html).not.toContain('Attachments (');
+    expect(notify.sent[0]!.attachments).toBeUndefined();
+    expect(notify.sent[0]!.event_type).toBe('aggregator.support.request');
   });
 
   it('sanitises a path out of the submitted filename', async () => {
     const res = await post(validBody({ attachments: [png(64, { filename: '../../secret.png' })] }));
     expect(res.statusCode).toBe(201);
-    expect(mailer.outbox[0]!.attachments![0]!.filename).toBe('secret.png');
+    expect(notify.sent[0]!.attachments![0]!.filename).toBe('secret.png');
   });
 
   it('carries several files at once', async () => {
@@ -125,8 +127,8 @@ describe('POST /v1/support — attachments', () => {
       }),
     );
     expect(res.statusCode).toBe(201);
-    expect(mailer.outbox[0]!.attachments).toHaveLength(3);
-    expect(mailer.outbox[0]!.html).toContain('Attachments (3)');
+    expect(notify.sent[0]!.attachments).toHaveLength(3);
+    expect(notify.sent[0]!.variables.attachmentCount).toBe('3');
   });
 
   it('rejects more files than SUPPORT_ATTACHMENT_MAX_FILES with its own code', async () => {
@@ -134,7 +136,7 @@ describe('POST /v1/support — attachments', () => {
     const res = await post(validBody({ attachments: [png(16), png(16), png(16)] }));
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: { code: 'ATTACHMENT_COUNT_EXCEEDED' } });
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('rejects a total over SUPPORT_ATTACHMENT_MAX_TOTAL_BYTES, naming the limit', async () => {
@@ -143,7 +145,7 @@ describe('POST /v1/support — attachments', () => {
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: { code: 'ATTACHMENT_TOO_LARGE' } });
     expect(JSON.stringify(res.json())).toContain('4.0 KB');
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('rejects a content type outside the allowlist, naming the file', async () => {
@@ -157,7 +159,7 @@ describe('POST /v1/support — attachments', () => {
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: { code: 'ATTACHMENT_TYPE_NOT_ALLOWED' } });
     expect(JSON.stringify(res.json())).toContain('run.exe');
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('rejects a body past the derived limit with a 413', async () => {
@@ -173,7 +175,7 @@ describe('POST /v1/support — attachments', () => {
       });
       expect(res.statusCode).toBe(413);
       expect(res.json()).toMatchObject({ error: { code: 'PAYLOAD_TOO_LARGE' } });
-      expect(mailer.outbox).toHaveLength(0);
+      expect(notify.sent).toHaveLength(0);
     } finally {
       await over.close();
     }
@@ -182,7 +184,7 @@ describe('POST /v1/support — attachments', () => {
   it('still rejects unknown body keys (the schema stays strict)', async () => {
     const res = await post(validBody({ attachment: [png(16)] }));
     expect(res.statusCode).toBe(400);
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('counts an invalid submission against the quota, not just accepted ones', async () => {
@@ -216,7 +218,7 @@ describe('POST /v1/support — attachments', () => {
       }),
     );
     expect(res.statusCode).toBe(429);
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('accepts a request exactly at the budget without a 413', async () => {
@@ -239,13 +241,13 @@ describe('POST /v1/support — attachments', () => {
     );
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: { code: 'ATTACHMENT_INVALID_ENCODING' } });
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 });
 
 describe('POST /v1/support — rate limit', () => {
   let app: FastifyInstance;
-  let mailer: FakeMailer;
+  let notify: NotificationClientFake;
 
   beforeEach(async () => {
     _resetJwks();
@@ -256,15 +258,15 @@ describe('POST /v1/support — rate limit', () => {
       user_id: 'agg-9',
       email: 'asha@example.com',
     }));
-    mailer = new FakeMailer();
-    _setMailer(mailer);
+    notify = new NotificationClientFake();
+    _setEmailTransport(new NotifyEmailTransport(notify, 15_000));
     seedCoordinator();
     app = await buildApp();
   });
 
   afterEach(async () => {
     await app?.close();
-    _setMailer(null);
+    _setEmailTransport(null);
     _setAccessTokenVerifier(null);
     _setActorResolver(null);
     _setSupportRateChecker(null);
@@ -281,7 +283,7 @@ describe('POST /v1/support — rate limit', () => {
     expect(res.statusCode).toBe(429);
     expect(res.json()).toMatchObject({ error: { code: 'RATE_LIMITED' } });
     expect(JSON.stringify(res.json())).toContain('120');
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('keys the bucket on the authenticated user', async () => {

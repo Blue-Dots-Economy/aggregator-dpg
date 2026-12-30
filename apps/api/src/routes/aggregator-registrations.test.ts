@@ -8,7 +8,8 @@ import {
   _setOrganisationStore,
   buildOrganisation,
 } from '../services/organisation-store/index.js';
-import { FakeMailer, _setMailer } from '@aggregator-dpg/mailer';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import { ConsentLedgerFake } from '@aggregator-dpg/consent-ledger/testing';
 import { _setConsentLedger } from '../services/consent-ledger/index.js';
@@ -40,7 +41,7 @@ describe('POST /v1/user/invite/accept', () => {
   let app: FastifyInstance;
   let userStore: UserStoreFake;
   let idp: IdpAdminFake;
-  let mailer: FakeMailer;
+  let notify: NotificationClientFake;
   let invites: RegistrationInvitesStoreFake;
 
   /** Accepts a coordinator invite for the body's email into the inviting org. */
@@ -83,7 +84,7 @@ describe('POST /v1/user/invite/accept', () => {
 
     userStore = new UserStoreFake();
     idp = new IdpAdminFake();
-    mailer = new FakeMailer();
+    notify = new NotificationClientFake();
     consentLedger = new ConsentLedgerFake();
 
     loadConsentConfigMock.mockReset();
@@ -113,7 +114,7 @@ describe('POST /v1/user/invite/accept', () => {
     invites = new RegistrationInvitesStoreFake();
     _setRegistrationInvitesStore(invites);
     _setIdpAdmin(idp);
-    _setMailer(mailer);
+    _setEmailTransport(new NotifyEmailTransport(notify, 15_000));
     _setConsentLedger(consentLedger);
     _setAccessTokenVerifier(async (token) => {
       if (token === SERVICE_BEARER) {
@@ -132,7 +133,7 @@ describe('POST /v1/user/invite/accept', () => {
     _setUserStore(null);
     _setOrganisationStore(null);
     _setIdpAdmin(null);
-    _setMailer(null);
+    _setEmailTransport(null);
     _setConsentLedger(null);
     _setAccessTokenVerifier(null);
   });
@@ -182,7 +183,7 @@ describe('POST /v1/user/invite/accept', () => {
       expect(kcUser.value.attributes?.association).toBeUndefined();
     }
 
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
 
     // Consent ledger should have one row for the aggregator
     const ledgerRows = consentLedger.list();
@@ -614,6 +615,6 @@ describe('POST /v1/user/invite/accept', () => {
     // Throttled before any provisioning — no KC user and no mail.
     const kcUser = await idp.findByEmail(validBody.contact.email);
     expect(kcUser.ok && kcUser.value).toBeNull();
-    expect(mailer.outbox.length).toBe(0);
+    expect(notify.sent.length).toBe(0);
   });
 });

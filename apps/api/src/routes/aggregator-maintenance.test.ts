@@ -7,7 +7,8 @@ import {
   OrganisationStoreFake,
   _setOrganisationStore,
 } from '../services/organisation-store/index.js';
-import { FakeMailer, _setMailer } from '@aggregator-dpg/mailer';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 
 const SERVICE_BEARER = 'service-token';
@@ -17,7 +18,7 @@ describe('POST /admin/v1/aggregator-registrations/cleanup-stale', () => {
   let app: FastifyInstance;
   let userStore: UserStoreFake;
   let idp: IdpAdminFake;
-  let mailer: FakeMailer;
+  let notify: NotificationClientFake;
 
   beforeEach(async () => {
     _resetJwks();
@@ -26,13 +27,13 @@ describe('POST /admin/v1/aggregator-registrations/cleanup-stale', () => {
 
     userStore = new UserStoreFake();
     idp = new IdpAdminFake();
-    mailer = new FakeMailer();
+    notify = new NotificationClientFake();
 
     _setUserStore(userStore);
     // The stale-org prune always runs since 0028; no stale orgs here.
     _setOrganisationStore(new OrganisationStoreFake());
     _setIdpAdmin(idp);
-    _setMailer(mailer);
+    _setEmailTransport(new NotifyEmailTransport(notify, 15_000));
     _setAccessTokenVerifier(async (token) => {
       if (token === SERVICE_BEARER) {
         return {
@@ -52,7 +53,7 @@ describe('POST /admin/v1/aggregator-registrations/cleanup-stale', () => {
     _setUserStore(null);
     _setOrganisationStore(null);
     _setIdpAdmin(null);
-    _setMailer(null);
+    _setEmailTransport(null);
     _setAccessTokenVerifier(null);
   });
 

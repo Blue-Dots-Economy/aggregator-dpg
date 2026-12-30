@@ -8,4 +8,6 @@ POST /v1/participants/{itemId}/verify added the new `pending` enum value to the 
 POST /v1/participants/{itemId}/verify added the required property `signed` to the response with the `200` status
 POST /v1/participants/{itemId}/verify added the required property `signed_at` to the response with the `200` status
 POST /v1/participants/{itemId}/verify added the required property `verified_fields` to the response with the `200` status
+POST /v1/org/invite added the optional property `not_emailed` to the response with the `200` status
+POST /v1/user/invite added the optional property `not_emailed` to the response with the `200` status
 GET /v1/instance/settings added the required property `verification` to the response with the `200` status

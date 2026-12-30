@@ -40,7 +40,8 @@ export function ResendInviteButton({
       UserInviteResponseSchema,
       body,
     );
-    if (!r.ok) {
+    // A 200 with `not_emailed` means the invite was refreshed but its email did not go out.
+    if (!r.ok || (r.data.not_emailed ?? 0) > 0) {
       setPhase('failed');
       return;
     }

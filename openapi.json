@@ -6592,7 +6592,7 @@
         "tags": [
           "console"
         ],
-        "description": "Mints and mails a 14-day invite per address (the invitee registers and consents themselves). An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent.",
+        "description": "Mints and mails a 14-day invite per address (the invitee registers and consents themselves). An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent. An invite whose email was refused, or skipped after an earlier email in the request got no answer, is still created and counted under `not_emailed` instead of `sent` or `resent`; send it again.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6652,6 +6652,11 @@
                       "maximum": 9007199254740991
                     },
                     "resent": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "not_emailed": {
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -14937,7 +14942,7 @@
         "tags": [
           "console"
         ],
-        "description": "Mints and mails a 14-day invite per address to register an organisation under `parent_id`: the root for the network admin, else an active organisation the caller owns. The invitee registers, then verifies the invited email with a one-time code; there is no approval step. 409 ORG_DEPTH_LIMIT, ORG_CHILD_LIMIT or ORG_TOTAL_LIMIT when the parent cannot take another organisation. An address that already has an account is mailed a sign-in note and counted as sent.",
+        "description": "Mints and mails a 14-day invite per address to register an organisation under `parent_id`: the root for the network admin, else an active organisation the caller owns. The invitee registers, then verifies the invited email with a one-time code; there is no approval step. 409 ORG_DEPTH_LIMIT, ORG_CHILD_LIMIT or ORG_TOTAL_LIMIT when the parent cannot take another organisation. An address that already has an account is mailed a sign-in note and counted as sent. An invite whose email was refused, or skipped after an earlier email in the request got no answer, is still created and counted under `not_emailed` instead of `sent` or `resent`; send it again.",
         "requestBody": {
           "required": true,
           "content": {
@@ -14997,6 +15002,11 @@
                       "maximum": 9007199254740991
                     },
                     "resent": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "not_emailed": {
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -45121,7 +45131,7 @@
         "tags": [
           "support"
         ],
-        "description": "Reports whether SUPPORT_EMAIL is configured on this instance, plus the attachment limits and accepted content types. The web app hides the \"Contact support\" entry point when disabled, and validates files against these limits before uploading them.",
+        "description": "Reports whether the contact-support form is enabled on this instance: SUPPORT_EMAIL is configured and the instance sends email through notification-service. Also reports the attachment limits and accepted content types. The web app hides the \"Contact support\" entry point when disabled, and validates files against these limits before uploading them.",
         "security": [
           {
             "bearerAuth": []
@@ -45388,7 +45398,7 @@
         "tags": [
           "support"
         ],
-        "description": "Emails the submitted complaint/support request to SUPPORT_EMAIL (and SUPPORT_CC_EMAIL when set), with Reply-To set to the submitter email so support can reply directly. Each submission carries a SUP-YYYYMMDD-XXXXXX reference.",
+        "description": "Emails the submitted complaint/support request to SUPPORT_EMAIL (and SUPPORT_CC_EMAIL when set), with Reply-To set to the submitter email so support can reply directly. Each submission carries a SUP-YYYYMMDD-XXXXXX reference. Answers 503 SUPPORT_NOT_CONFIGURED when SUPPORT_EMAIL is unset or the instance sends no email.",
         "requestBody": {
           "required": true,
           "content": {

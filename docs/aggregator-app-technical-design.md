@@ -839,7 +839,7 @@ Everything below is required before the first product story can be built and run
 - `ci.yml` — runs on every PR: lint (ESLint/Prettier), typecheck (`tsc --noEmit`), unit tests (Jest), schema validation (every schema in `config/schemas/` parses as Draft 2020-12), API contract tests against an in-memory Postgres.
 - `build.yml` — on merge to `main`: builds Docker images for the web app, the API service, and the worker; tags with the short SHA and `dev`; pushes to an OCI-compliant container registry (GitHub Container Registry by default; any registry behind the cluster works).
 - `deploy-dev.yml` — on successful `build.yml`: applies the dev-environment Helm release, runs DB migrations, runs smoke tests against the dev URL.
-- Required secrets: `REGISTRY_TOKEN`, `KEYCLOAK_ADMIN_PASSWORD`, `DB_PASSWORD`, `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`, `SMTP_PASSWORD`, `SMS_GATEWAY_KEY`. Stored in GitHub Actions environment-scoped secrets.
+- Required secrets: `REGISTRY_TOKEN`, `KEYCLOAK_ADMIN_PASSWORD`, `DB_PASSWORD`, `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`, `NOTIFY_CLIENT_SECRET`, `SMS_GATEWAY_KEY`. Stored in GitHub Actions environment-scoped secrets.
 
 **Container images**
 

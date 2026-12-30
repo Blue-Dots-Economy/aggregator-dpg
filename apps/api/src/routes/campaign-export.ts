@@ -56,6 +56,8 @@ export function registerCampaignExportRoutes(base: FastifyInstance): void {
         submitMax: config.CAMPAIGN_EXPORT_SUBMIT_MAX,
         maxActivePerOrg: config.CAMPAIGN_EXPORT_MAX_ACTIVE_PER_ORG,
         attempts: config.CAMPAIGN_EXPORT_ATTEMPTS,
+        // The export ends with an email, so it waits out a notification-service restart too.
+        backoffMs: config.CAMPAIGN_EMAIL_BACKOFF_MS,
         enqueueFailedErrorCode: 'EXPORT_ENQUEUE_FAILED',
         enqueueFailedFallbackMessage: 'failed to enqueue export',
         logOperation: 'campaignExport.enqueue',
