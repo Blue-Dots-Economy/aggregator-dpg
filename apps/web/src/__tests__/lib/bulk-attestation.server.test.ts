@@ -1,9 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const loadConsentConfigMock = vi.fn();
+const loadConsentTranslationMock = vi.fn();
 vi.mock('@aggregator-dpg/config-loader/fs', () => ({
   loadConsentConfig: loadConsentConfigMock,
+  loadConsentTranslation: loadConsentTranslationMock,
 }));
+const getLocaleMock = vi.fn();
+vi.mock('next-intl/server', () => ({ getLocale: getLocaleMock }));
 
 const { loadBulkAttestation, loadBulkVerificationStatement } =
   await import('@/lib/bulk-attestation.server');
@@ -32,7 +36,30 @@ function cfgWithAttestation(overrides: Record<string, unknown> = {}) {
 describe('loadBulkAttestation', () => {
   beforeEach(() => {
     loadConsentConfigMock.mockReset();
+    loadConsentTranslationMock.mockReset().mockResolvedValue(null);
+    getLocaleMock.mockReset().mockResolvedValue('en');
     for (const k of ENV_KEYS) delete process.env[k];
+  });
+
+  it('shows the attestation in the UI language for the current version (signals-dpg#1277)', async () => {
+    loadConsentConfigMock.mockResolvedValue({
+      audiences: { org: { documents: {} }, ...cfgWithAttestation().audiences },
+    });
+    getLocaleMock.mockResolvedValue('hi');
+    loadConsentTranslationMock.mockResolvedValue({
+      audiences: {
+        aggregator: {
+          documents: {
+            bulk_upload_attestation: { '2': { title: 'अनुमति', content: 'मैं पुष्टि करता हूँ' } },
+          },
+        },
+      },
+    });
+    expect(await loadBulkAttestation()).toEqual({
+      version: 2,
+      title: 'अनुमति',
+      content: 'मैं पुष्टि करता हूँ',
+    });
   });
 
   afterEach(() => {
