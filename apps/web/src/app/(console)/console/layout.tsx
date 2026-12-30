@@ -63,6 +63,7 @@ export default async function ConsoleLayout({ children }: Readonly<{ children: R
           teamHref={teamHrefOf(me)}
           showProfile={ownProfileOrgId(me) !== null}
           ownCoordinatorAccountId={me.own_coordinator_account_id ?? null}
+          showSettings={me.is_network_admin}
           account={{
             title: name,
             subtitle: me.is_network_admin ? t('nav.network_admin') : t('nav.org_owner'),

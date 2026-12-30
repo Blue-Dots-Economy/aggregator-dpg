@@ -88,6 +88,15 @@ describe('<ConsoleSidebar />', () => {
     expect(within(aside()).getByRole('link', { name: 'nav.my_team' })).toBeInTheDocument();
   });
 
+  it('gives the network admin the Settings group, and nobody else', () => {
+    render(<ConsoleSidebar teamHref={null} showProfile={false} account={account} showSettings />);
+    expect(within(aside()).getByText('settings.nav.section')).toBeInTheDocument();
+    expect(links().slice(2)).toEqual([
+      ['settings.nav.configuration', '/console/settings/configuration'],
+      ['settings.nav.verification', '/console/settings/verification'],
+    ]);
+  });
+
   it('gives the network admin no My Team and no Profile, and never roles and permissions', () => {
     render(<ConsoleSidebar teamHref={null} showProfile={false} account={account} />);
     expect(links()).toEqual([

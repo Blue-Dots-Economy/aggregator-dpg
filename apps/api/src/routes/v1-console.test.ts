@@ -29,8 +29,12 @@ import { IdpAdminFake, _setIdpAdmin, KC_ATTR } from '../services/idp-admin/index
 import { FakeMailer, _setMailer } from '@aggregator-dpg/mailer';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import { getIdentityStore } from '../services/identity-store/index.js';
+import { z } from 'zod';
 import { _setNetworkConfig } from '../services/network-config.js';
+import { PLACEHOLDER_OWNER_EMAIL } from '../services/organisation-root.js';
+import { _setSignalStackWriter } from '../services/signalstack.js';
 import { buildBlueDotConfig } from '@aggregator-dpg/network-config/testing';
+import { InstanceProfileTypesResponseSchema } from './v1-instance.js';
 import { _setConsoleWriteRateChecker } from '../services/console-rate.js';
 import {
   RegistrationInvitesStoreFake,
@@ -38,6 +42,26 @@ import {
 } from '../services/registration-invites-store/index.js';
 import { ConsentLedgerFake } from '@aggregator-dpg/consent-ledger/testing';
 import { _setConsentLedger } from '../services/consent-ledger/index.js';
+
+/**
+ * Lists the field paths of a JSON value, with `[]` for array items.
+ *
+ * @param value - The parsed JSON.
+ * @param prefix - The path so far.
+ * @returns One path per leaf field.
+ */
+function fieldPaths(value: unknown, prefix = ''): string[] {
+  if (Array.isArray(value)) {
+    const paths = value.flatMap((item) => fieldPaths(item, `${prefix}[]`));
+    return paths.length > 0 ? [...new Set(paths)] : [`${prefix}[]`];
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.entries(value).flatMap(([key, child]) =>
+      fieldPaths(child, prefix ? `${prefix}.${key}` : key),
+    );
+  }
+  return [prefix];
+}
 
 /** A store `err` result (the aggregator / org fakes use `{ ok, ... }`). */
 // A forced store failure for any store method. The concrete error unions differ
@@ -2155,6 +2179,270 @@ describe('console routes /v1/user, /v1/org', () => {
       expect((await get(`/v1/org/read/${ORG_A}`, 'na')).statusCode).toBe(503);
       vi.spyOn(orgs, 'childCounts').mockResolvedValueOnce(storeErr());
       expect((await post('/v1/org/search', 'na', {})).statusCode).toBe(503);
+    });
+  });
+
+  describe('GET /v1/instance/settings', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('gives the network admin the grouped settings, without secrets', async () => {
+      const res = await get('/v1/instance/settings', 'na');
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as {
+        profile_types: { domain: string; identity_fields: { name: string } }[];
+        onboarding: {
+          registration_pending_kept_ms: number;
+          phone_countries: { country: string; code: string }[];
+        };
+        access: { rbac_mode: string; network_admin_email: string | null };
+        integrations: { storage: { bucket: string } };
+      };
+      expect(body.profile_types.map((p) => p.domain)).toEqual(buildBlueDotConfig().domainIds);
+      expect(body.profile_types[0]?.identity_fields.name).toBeTruthy();
+      // The worker applies its own row limit, so this response does not report one.
+      expect(body.onboarding).not.toHaveProperty('bulk_max_rows');
+      expect(body.onboarding.phone_countries[0]).toEqual({ country: 'IN', code: '+91' });
+      expect(body.onboarding.registration_pending_kept_ms).toBe(
+        config.APPROVAL_TOKEN_TTL_SECONDS * 1000 + config.REGISTRATION_PENDING_GRACE_MS,
+      );
+      expect(body.access.rbac_mode).toBe(config.RBAC_MODE);
+      // The owner of the root organisation, not the configured address list.
+      expect(body.access.network_admin_email).toBe('na@net.org');
+      expect(body.access).not.toHaveProperty('admin_emails');
+      expect(body.integrations.storage.bucket).toBe(config.S3_BUCKET);
+      expect(res.body).not.toMatch(/secret|password|admin_key|access_key/i);
+    });
+
+    it('returns exactly the documented fields', async () => {
+      const res = await get('/v1/instance/settings', 'na');
+      expect(fieldPaths(res.json()).sort()).toMatchInlineSnapshot(`
+        [
+          "access.network_admin_email",
+          "access.rbac_mode",
+          "communication.campaigns.email.max_active_per_org",
+          "communication.campaigns.email.max_items",
+          "communication.campaigns.email.submit_max",
+          "communication.campaigns.email.submit_window_seconds",
+          "communication.campaigns.export.max_active_per_org",
+          "communication.campaigns.export.max_items",
+          "communication.campaigns.export.submit_max",
+          "communication.campaigns.export.submit_window_seconds",
+          "communication.campaigns.voice.max_active_per_org",
+          "communication.campaigns.voice.max_items",
+          "communication.campaigns.voice.submit_max",
+          "communication.campaigns.voice.submit_window_seconds",
+          "communication.support.attachment_max_files",
+          "communication.support.attachment_max_total_bytes",
+          "communication.support.email",
+          "communication.support.enabled",
+          "instance.description",
+          "instance.environment",
+          "instance.portal_url",
+          "instance.public_link_base_url",
+          "integrations.signals.acting_org_id",
+          "integrations.signals.auth_mode",
+          "integrations.signals.base_url",
+          "integrations.signals.configured",
+          "integrations.signals.item_network",
+          "integrations.storage.bucket",
+          "integrations.storage.provider",
+          "integrations.storage.region",
+          "onboarding.csv_array_delimiter",
+          "onboarding.invite_max_recipients",
+          "onboarding.phone_countries[].code",
+          "onboarding.phone_countries[].country",
+          "onboarding.presume_consent",
+          "onboarding.public_submit_rate.max",
+          "onboarding.public_submit_rate.window_seconds",
+          "onboarding.registration_pending_kept_ms",
+          "profile_types[].domain",
+          "profile_types[].identity_fields.email",
+          "profile_types[].identity_fields.name",
+          "profile_types[].identity_fields.phone",
+          "profile_types[].item_type",
+        ]
+      `);
+    });
+
+    it('reports Signals as not configured when the URL is set and the key is missing', async () => {
+      const saved = { url: config.SIGNALSTACK_BASE_URL, key: config.SIGNALSTACK_ADMIN_KEY };
+      const signals = async () => {
+        const body = z
+          .object({ integrations: z.object({ signals: z.object({ configured: z.boolean() }) }) })
+          .parse((await get('/v1/instance/settings', 'na')).json());
+        return body.integrations.signals.configured;
+      };
+      try {
+        config.SIGNALSTACK_BASE_URL = 'http://signals.test';
+        config.SIGNALSTACK_ADMIN_KEY = undefined;
+        _setSignalStackWriter(undefined);
+        expect(await signals()).toBe(false);
+
+        config.SIGNALSTACK_ADMIN_KEY = 'test-key';
+        _setSignalStackWriter(undefined);
+        expect(await signals()).toBe(true);
+      } finally {
+        config.SIGNALSTACK_BASE_URL = saved.url;
+        config.SIGNALSTACK_ADMIN_KEY = saved.key;
+        _setSignalStackWriter(null);
+      }
+    });
+
+    it('answers 503 when the root organisation cannot be read', async () => {
+      vi.spyOn(orgs, 'findRoot').mockResolvedValue(storeErr());
+      expect((await get('/v1/instance/settings', 'na')).statusCode).toBe(503);
+    });
+
+    it('answers 503 when only the network admin read fails', async () => {
+      const real = orgs.findRoot.bind(orgs);
+      // The route reads the root last, after the caller check has read it.
+      const counting = vi.spyOn(orgs, 'findRoot');
+      expect((await get('/v1/instance/settings', 'na')).statusCode).toBe(200);
+      const readsPerRequest = counting.mock.calls.length;
+      let reads = 0;
+      counting.mockImplementation(() => {
+        reads += 1;
+        return reads === readsPerRequest ? Promise.resolve(storeErr()) : real();
+      });
+      const res = await get('/v1/instance/settings', 'na');
+      expect(res.statusCode).toBe(503);
+      expect(reads).toBe(readsPerRequest);
+    });
+
+    it('gives no network admin while the root still has the placeholder owner', async () => {
+      const root = await orgs.findRoot();
+      if (!root.ok || !root.value) throw new Error('fixture has no root');
+      vi.spyOn(orgs, 'findRoot').mockResolvedValue({
+        ok: true,
+        value: { ...root.value, ownerEmail: PLACEHOLDER_OWNER_EMAIL },
+      });
+      const res = await get('/v1/instance/settings', 'na');
+      expect(res.statusCode).toBe(200);
+      const body = z
+        .object({ access: z.object({ network_admin_email: z.string().nullable() }) })
+        .parse(res.json());
+      expect(body.access.network_admin_email).toBeNull();
+    });
+
+    it('refuses an org owner and a coordinator with 403', async () => {
+      expect((await get('/v1/instance/settings', 'a')).statusCode).toBe(403);
+      expect((await get('/v1/instance/settings', 'coord')).statusCode).toBe(403);
+    });
+  });
+
+  describe('GET /v1/instance/profile-types', () => {
+    it('gives the network admin the attributes of each profile type', async () => {
+      const base = buildBlueDotConfig();
+      const firstId = base.domainIds[0] ?? '';
+      const first = base.domains[firstId];
+      if (!first) throw new Error('fixture has no profile type');
+      const schema = {
+        title: 'Seeker Profile',
+        required: ['name'],
+        'x-form-layout': { sections: [{ title: 'Personal', fields: ['name'] }] },
+        properties: {
+          name: { type: 'string', title: 'Full Name', private: true },
+          age: { type: 'integer', minimum: 14 },
+        },
+      };
+      _setNetworkConfig({
+        ...base,
+        domains: { ...base.domains, [firstId]: { ...first, schema } },
+        features: {
+          domains: {
+            [firstId]: {
+              verification: {
+                enabled: true,
+                level: 'verification',
+                bulk_upload_confirmation: 'optional',
+                fields: { required: ['name'], optional: ['age'] },
+              },
+            },
+          },
+        },
+      });
+
+      const res = await get('/v1/instance/profile-types', 'na');
+      expect(res.statusCode).toBe(200);
+      const body = InstanceProfileTypesResponseSchema.parse(res.json());
+      expect(body.profile_types.map((p) => p.domain)).toEqual(base.domainIds);
+      expect(body.profile_types[0]?.verification).toEqual({
+        configured: true,
+        enabled: true,
+        level: 'verification',
+        bulk_upload_confirmation: 'optional',
+        required: ['name'],
+        optional: ['age'],
+      });
+      expect(body.profile_types[0]).not.toHaveProperty('vc');
+      expect(body.profile_types[1]?.verification.configured).toBe(false);
+      expect(body.profile_types[0]?.item_types).toEqual([
+        {
+          item_type: first.itemType,
+          default: true,
+          title: 'Seeker Profile',
+          attribute_count: 2,
+          sections: [
+            {
+              title: 'Personal',
+              attributes: [
+                {
+                  key: 'name',
+                  label: 'Full Name',
+                  type: 'text',
+                  list: false,
+                  required: true,
+                  private: true,
+                  conditional: false,
+                  rules: [],
+                },
+              ],
+            },
+            {
+              title: null,
+              attributes: [
+                {
+                  key: 'age',
+                  label: 'age',
+                  type: 'whole_number',
+                  list: false,
+                  required: false,
+                  private: false,
+                  conditional: false,
+                  rules: [{ rule: 'min', value: '14' }],
+                },
+              ],
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('gives the same answer on a repeat call, and a new one for a replaced config', async () => {
+      const base = buildBlueDotConfig();
+      const firstId = base.domainIds[0] ?? '';
+      const first = base.domains[firstId];
+      if (!first) throw new Error('fixture has no profile type');
+      const withTitle = (title: string) => ({
+        ...base,
+        domains: { ...base.domains, [firstId]: { ...first, schema: { title, properties: {} } } },
+      });
+      const titleOf = async () =>
+        InstanceProfileTypesResponseSchema.parse(
+          (await get('/v1/instance/profile-types', 'na')).json(),
+        ).profile_types[0]?.item_types[0]?.title;
+
+      _setNetworkConfig(withTitle('First'));
+      expect(await titleOf()).toBe('First');
+      expect(await titleOf()).toBe('First');
+
+      _setNetworkConfig(withTitle('Second'));
+      expect(await titleOf()).toBe('Second');
+    });
+
+    it('refuses an org owner and a coordinator with 403', async () => {
+      expect((await get('/v1/instance/profile-types', 'a')).statusCode).toBe(403);
+      expect((await get('/v1/instance/profile-types', 'coord')).statusCode).toBe(403);
     });
   });
 

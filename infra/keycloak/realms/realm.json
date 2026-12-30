@@ -31,7 +31,7 @@
   "accountTheme": "keycloak.v3",
   "adminTheme": "keycloak.v2",
   "internationalizationEnabled": true,
-  "supportedLocales": ["en"],
+  "supportedLocales": ["en", "hi", "mr", "kn", "te", "or"],
   "defaultLocale": "en",
   "attributes": {
     "phoneDefaultRegion": "IN",
@@ -949,6 +949,24 @@
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
       "protocolMappers": []
+    },
+    {
+      "clientId": "aggregator-notify",
+      "name": "Aggregator notifications (service account)",
+      "description": "Confidential client for the aggregator api and worker to send email through the notification service. Its service account holds only notification-service notify:send.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "__AGGREGATOR_NOTIFY_SECRET__",
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "authorizationServicesEnabled": false,
+      "attributes": {
+        "use.refresh.tokens": "false"
+      },
+      "protocolMappers": []
     }
   ],
   "users": [
@@ -966,6 +984,14 @@
       "serviceAccountClientId": "signals-api",
       "clientRoles": {
         "realm-management": ["view-users", "manage-users", "query-users", "manage-realm"],
+        "notification-service": ["notify:send"]
+      }
+    },
+    {
+      "username": "service-account-aggregator-notify",
+      "enabled": true,
+      "serviceAccountClientId": "aggregator-notify",
+      "clientRoles": {
         "notification-service": ["notify:send"]
       }
     }
