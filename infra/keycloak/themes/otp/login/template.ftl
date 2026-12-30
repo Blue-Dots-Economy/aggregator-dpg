@@ -19,10 +19,10 @@
     `showBack` — render the Back arrow. Pages where going back reopens a form
     Keycloak has already used (the error page) turn it off.
 -->
-<#-- Panel lines are theme properties, which Keycloak never translates: outside English,
-     a non-blank line uses its message key when the theme or realm translates it. -->
+<#-- Panel lines are untranslated theme properties: outside English, use the key's translation
+     only when `<key>Source` says it was made for this exact English value. -->
 <#function panelText key value>
-    <#if value?has_content && (locale.currentLanguageTag!'en') != 'en'>
+    <#if value?has_content && (locale.currentLanguageTag!'en') != 'en' && msg(key + "Source") == value>
         <#local translated = msg(key)>
         <#if translated != key><#return translated></#if>
     </#if>
