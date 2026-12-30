@@ -4,11 +4,25 @@
  * @module @aggregator-dpg/worker
  */
 import { describe, expect, it } from 'vitest';
+import { NotifyNotConfiguredError } from '@aggregator-dpg/notification-client';
+import { config } from '../config.js';
 import { parseWorkerRoles } from '../worker-roles.js';
-import { assertEmailTransportConfig, type EmailTransportConfig } from './notify.js';
+import {
+  assertEmailTransportConfig,
+  getNotifyChannel,
+  type EmailTransportConfig,
+} from './notify.js';
+
+/** A boot log that discards the warning. */
+const silent = { warn: () => undefined };
+
+/** A boot log that keeps what it is given. */
+function capturingLog() {
+  const entries: Array<{ obj: object; msg: string }> = [];
+  return { log: { warn: (obj: object, msg: string) => entries.push({ obj, msg }) }, entries };
+}
 
 const nsConfig: EmailTransportConfig = {
-  EMAIL_TRANSPORT: 'ns',
   NOTIFICATION_SERVICE_ENDPOINT: 'http://notification-service.local:3000',
   NOTIFY_CLIENT_ID: 'aggregator-notify',
   NOTIFY_CLIENT_SECRET: 'not-a-real-secret',
@@ -31,27 +45,55 @@ const incomplete: EmailTransportConfig = {
 const allRoles = parseWorkerRoles();
 
 describe('assertEmailTransportConfig', () => {
-  it('accepts a complete ns setup', () => {
-    expect(() => assertEmailTransportConfig(nsConfig, allRoles)).not.toThrow();
-  });
-
-  it('checks nothing with the mailer', () => {
-    expect(() =>
-      assertEmailTransportConfig({ ...incomplete, EMAIL_TRANSPORT: 'mailer' }, allRoles),
-    ).not.toThrow();
+  it('accepts a complete setup', () => {
+    expect(() => assertEmailTransportConfig(nsConfig, allRoles, silent)).not.toThrow();
   });
 
   it('checks nothing when this process does not run the campaign role', () => {
+    const captured = capturingLog();
     expect(() =>
-      assertEmailTransportConfig(incomplete, parseWorkerRoles('file,row,finalise,cron')),
+      assertEmailTransportConfig(
+        incomplete,
+        parseWorkerRoles('file,row,finalise,cron'),
+        captured.log,
+      ),
     ).not.toThrow();
-    expect(() => assertEmailTransportConfig(incomplete, parseWorkerRoles('campaign'))).toThrow();
+    expect(captured.entries).toEqual([]);
   });
 
-  it('names every missing connection setting', () => {
-    expect(() => assertEmailTransportConfig(incomplete, allRoles)).toThrow(
-      'EMAIL_TRANSPORT=ns: NOTIFICATION_SERVICE_ENDPOINT is not set; NOTIFY_CLIENT_SECRET is not set; KEYCLOAK_URL is not set; KEYCLOAK_REALM is not set',
-    );
+  it('refuses to boot the campaign role without the notification-service settings', () => {
+    expect(() =>
+      assertEmailTransportConfig(incomplete, parseWorkerRoles('campaign'), silent),
+    ).toThrow(/Set them, or set EMAIL_DISABLED=true/);
+  });
+
+  it('skips the export check with EMAIL_DISABLED, warning once and naming no address', () => {
+    const captured = capturingLog();
+    expect(() =>
+      assertEmailTransportConfig(
+        {
+          ...incomplete,
+          CAMPAIGN_EXPORT_RECIPIENT: 'network_admin',
+          EXPORT_NETWORK_ADMIN_EMAIL: 'not-an-address',
+          EMAIL_DISABLED: true,
+        },
+        parseWorkerRoles('campaign'),
+        captured.log,
+      ),
+    ).not.toThrow();
+    expect(captured.entries).toHaveLength(1);
+    expect(captured.entries[0]?.msg).toBe('email disabled: EMAIL_DISABLED is true');
+    expect(JSON.stringify(captured.entries)).not.toContain('not-an-address');
+  });
+
+  it('ignores a partial setup when this process does not run the campaign role', () => {
+    expect(() =>
+      assertEmailTransportConfig(
+        { ...nsConfig, NOTIFY_CLIENT_SECRET: undefined },
+        parseWorkerRoles('file,row,finalise,cron'),
+        silent,
+      ),
+    ).not.toThrow();
   });
 
   it.each([
@@ -65,10 +107,10 @@ describe('assertEmailTransportConfig', () => {
         CAMPAIGN_EXPORT_RECIPIENT: 'network_admin',
         EXPORT_NETWORK_ADMIN_EMAIL: address,
       };
-      expect(() => assertEmailTransportConfig(c, allRoles)).toThrow(
+      expect(() => assertEmailTransportConfig(c, allRoles, silent)).toThrow(
         'EXPORT_NETWORK_ADMIN_EMAIL is not a valid address',
       );
-      expect(() => assertEmailTransportConfig(c, allRoles)).not.toThrow(/not-an-address/);
+      expect(() => assertEmailTransportConfig(c, allRoles, silent)).not.toThrow(/not-an-address/);
     },
   );
 
@@ -81,10 +123,27 @@ describe('assertEmailTransportConfig', () => {
           EXPORT_NETWORK_ADMIN_EMAIL: 'admin@network.example',
         },
         allRoles,
+        silent,
       ),
     ).not.toThrow();
     expect(() =>
-      assertEmailTransportConfig({ ...nsConfig, EXPORT_NETWORK_ADMIN_EMAIL: 'bad' }, allRoles),
+      assertEmailTransportConfig(
+        { ...nsConfig, EXPORT_NETWORK_ADMIN_EMAIL: 'bad' },
+        allRoles,
+        silent,
+      ),
     ).not.toThrow();
+  });
+});
+
+describe('getNotifyChannel', () => {
+  it('refuses every send as not configured, with no network call, when the settings are unset', async () => {
+    expect(config.NOTIFICATION_SERVICE_ENDPOINT).toBeUndefined();
+    const sent = await getNotifyChannel().client.send({
+      event_type: 'aggregator.export.ready',
+      to: { email: 'admin@network.example' },
+      variables: {},
+    });
+    expect(sent.success ? null : sent.error).toBeInstanceOf(NotifyNotConfiguredError);
   });
 });

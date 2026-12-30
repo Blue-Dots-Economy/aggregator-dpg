@@ -150,7 +150,6 @@ describe('BatchEmailTransport', () => {
 
 describe('assertEmailTransportConfig', () => {
   const nsConfig: EmailTransportConfig = {
-    EMAIL_TRANSPORT: 'ns',
     NOTIFICATION_SERVICE_ENDPOINT: 'http://notification-service.local:3000',
     NOTIFY_CLIENT_ID: 'aggregator-notify',
     NOTIFY_CLIENT_SECRET: 'not-a-real-secret',

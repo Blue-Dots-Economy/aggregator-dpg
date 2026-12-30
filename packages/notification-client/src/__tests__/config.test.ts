@@ -12,9 +12,8 @@ import {
 const schema = z.object(notifyConfigFields);
 
 describe('notifyConfigFields', () => {
-  it('defaults to the mailer with the documented limits', () => {
+  it('defaults to the documented client and limits', () => {
     expect(schema.parse({})).toEqual({
-      EMAIL_TRANSPORT: 'mailer',
       NOTIFY_CLIENT_ID: 'aggregator-notify',
       NOTIFY_TIMEOUT_MS: 5_000,
       NOTIFY_SEND_BUDGET_MS: 15_000,
@@ -34,15 +33,13 @@ describe('notifyConfigFields', () => {
     expect(parsed.NOTIFY_CLIENT_SECRET).toBeUndefined();
   });
 
-  it('rejects an unknown transport and a malformed endpoint', () => {
-    expect(schema.safeParse({ EMAIL_TRANSPORT: 'smtp' }).success).toBe(false);
+  it('rejects a malformed endpoint', () => {
     expect(schema.safeParse({ NOTIFICATION_SERVICE_ENDPOINT: 'not a url' }).success).toBe(false);
   });
 });
 
 const complete = {
   ...schema.parse({
-    EMAIL_TRANSPORT: 'ns',
     NOTIFICATION_SERVICE_ENDPOINT: 'http://notification-service.local:3000',
     NOTIFY_CLIENT_SECRET: 'not-a-real-secret',
   }),

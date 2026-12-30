@@ -7,7 +7,7 @@
  *
  * The export channel lives here (decrypt, CSV, private storage, email a signed
  * link). Voice and email live in `./voice.ts` and `./email.ts`. Emails go
- * through the aggregator mailer or notification-service, as `EMAIL_TRANSPORT` picks.
+ * through notification-service.
  *
  * Transient failures re-throw so BullMQ retries; the job stays `processing`
  * until the last attempt, which marks it `failed`.
@@ -23,7 +23,6 @@ import type {
   SignalStackDecryptedProfiles,
   SignalStackDecryptedProfileRow,
 } from '@aggregator-dpg/signalstack-writer/interface';
-import type { SendInput, SendOk, MailerResult } from '@aggregator-dpg/mailer/interface';
 import {
   notifyLogFields,
   sendNotification,
@@ -61,7 +60,7 @@ export interface CampaignJobClient {
     itemId: string,
     status: CampaignJobItemStatus,
     reason?: string,
-    /** External id this item produced (email: the mailer's message id). */
+    /** External id this item produced (email: notification-service's event id). */
     providerRef?: string,
   ): Promise<void>;
   heartbeat(jobId: string): Promise<void>;
@@ -89,21 +88,18 @@ export interface NotifyChannel {
   budgetMs: number;
 }
 
-/** How a channel sends email: the aggregator mailer, or notification-service. */
-export type EmailSender =
-  { sendMail: (input: SendInput) => Promise<MailerResult<SendOk>> } | { notify: NotifyChannel };
-
 /** The fields a send may log, from `notifyLogFields`. */
 export type NotifyLogFields = ReturnType<typeof notifyLogFields>;
 
 /** Export collaborators (decrypt, storage, mail). */
-export type ExportCollaborators = EmailSender & {
+export interface ExportCollaborators {
+  notify: NotifyChannel;
   fetchDecryptedProfiles: (
     q: SignalStackFetchDecryptedProfilesQuery,
   ) => Promise<Result<SignalStackDecryptedProfiles, BaseError>>;
   putObject: (key: string, body: Buffer, contentType: string) => Promise<void>;
   signDownloadUrl: (key: string) => Promise<DownloadUrl>;
-};
+}
 
 export interface CampaignJobConfig {
   /** Items per decrypt chunk. */
@@ -541,13 +537,13 @@ async function runExportForJob(job: RunnableJob, deps: CampaignJobDeps): Promise
 const EXPORT_EVENT_TYPE: AggregatorEventType = 'aggregator.export.ready';
 
 /**
- * Emails the export link through the job's sender.
+ * Emails the export link through notification-service.
  *
  * A failed send throws so BullMQ retries the job; decrypt and upload run again
  * against the same storage key. notification-service gets the same key on every
  * retry, so it replays an email it already accepted instead of sending it again.
  *
- * @returns The notification-service fields to log, or nothing with the mailer.
+ * @returns The notification-service fields to log.
  * @throws {Error} When the email was not accepted.
  */
 async function sendExportEmail(
@@ -556,22 +552,8 @@ async function sendExportEmail(
   base: Record<string, unknown>,
   to: string,
   input: ExportEmailInput,
-): Promise<NotifyLogFields | undefined> {
-  const sender = deps.export;
-  if ('sendMail' in sender) {
-    const email = renderExportEmail(input);
-    const sent = await sender.sendMail({
-      to,
-      subject: email.subject,
-      html: email.html,
-      text: email.text,
-    });
-    if (!sent.ok) {
-      throw new Error(`campaign export email failed: ${sent.error.code}: ${sent.error.message}`);
-    }
-    return undefined;
-  }
-
+): Promise<NotifyLogFields> {
+  const { notify } = deps.export;
   const start = Date.now();
   const outcome = await sendNotification(
     {
@@ -589,7 +571,7 @@ async function sendExportEmail(
       idempotency_key: `aggregator:export:${job.id}`,
       ...(job.requestId ? { correlation_id: job.requestId } : {}),
     },
-    { client: sender.notify.client, budgetMs: sender.notify.budgetMs },
+    { client: notify.client, budgetMs: notify.budgetMs },
   );
   const fields = notifyLogFields(EXPORT_EVENT_TYPE, outcome);
   if (outcome.result !== 'accepted') {
@@ -614,11 +596,6 @@ interface ExportEmailInput {
   expiresAt: string;
 }
 
-/** Escapes the few HTML metacharacters that can appear in org id / purpose. */
-function esc(value: string): string {
-  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-}
-
 /**
  * Formats an ISO-8601 timestamp as `13 Aug 2026, 06:13 UTC`.
  *
@@ -637,36 +614,4 @@ function formatExpiry(iso: string): string {
     timeZone: 'UTC',
   }).format(when);
   return `${formatted} UTC`;
-}
-
-/** Renders the export-ready email. It holds the link only, never PII. */
-function renderExportEmail(i: ExportEmailInput): { subject: string; html: string; text: string } {
-  const subject = `PII export ready — ${i.exported} records`;
-  const text = [
-    'A participant PII export is ready.',
-    '',
-    `Requested by org: ${i.orgId}`,
-    `Purpose: ${i.purpose}`,
-    `Records exported: ${i.exported}`,
-    `Skipped (not found / not owned): ${i.skipped}`,
-    '',
-    `Download it before ${formatExpiry(i.expiresAt)}:`,
-    i.url,
-    '',
-    'After that the link stops working and the file is permanently deleted from storage — so download it now. The file contains personal data; do not forward this link.',
-  ].join('\n');
-  const html = [
-    '<div style="font-family:sans-serif;font-size:14px;line-height:1.5">',
-    '<p>A participant PII export is ready.</p>',
-    '<ul>',
-    `<li>Requested by org: <strong>${esc(i.orgId)}</strong></li>`,
-    `<li>Purpose: ${esc(i.purpose)}</li>`,
-    `<li>Records exported: <strong>${i.exported}</strong></li>`,
-    `<li>Skipped (not found / not owned): <strong>${i.skipped}</strong></li>`,
-    '</ul>',
-    `<p><a href="${esc(i.url)}">Download the export</a> before <strong>${formatExpiry(i.expiresAt)}</strong>.</p>`,
-    '<p style="color:#a00">After that the link stops working and the file is <strong>permanently deleted</strong> from storage — so download it now. The file contains personal data; do not forward this link.</p>',
-    '</div>',
-  ].join('');
-  return { subject, html, text };
 }
