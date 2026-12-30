@@ -47,7 +47,7 @@ describe('GET /public/v1/aggregators/:orgSlug/lookup', () => {
         orgSlug: 'acme',
         name: 'Acme Aggregator',
         status: 'active',
-        signalstackOrgId: ORG_ID,
+        parentOrgId: ORG_ID,
       }),
     ]);
     _setUserStore(userStore);

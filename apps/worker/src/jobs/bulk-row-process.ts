@@ -562,20 +562,20 @@ export async function pushToSignalStack(
   if (!resolved.value) return { success: true, itemId: null, signer: null };
   const ss = resolved.value.writer;
 
-  // The worker has no JWT, so read the aggregator's Signals org id and its organisation from the DB.
+  // Signals stores the profile under the uploading coordinator and their organisation.
   const { userId } = job;
   const orgIdRow = await getDb()
     .select({
-      signalstackOrgId: schema.users.signalstackOrgId,
+      coordinatorId: schema.users.id,
       orgId: schema.users.orgId,
       orgName: schema.organisations.name,
     })
     .from(schema.users)
-    .leftJoin(schema.organisations, eq(schema.organisations.id, schema.users.orgId))
+    .innerJoin(schema.organisations, eq(schema.organisations.id, schema.users.orgId))
     .where(eq(schema.users.id, userId))
     .limit(1);
-  const signalstackOrgId = orgIdRow[0]?.signalstackOrgId ?? null;
-  if (!signalstackOrgId) {
+  const signer = orgIdRow[0];
+  if (!signer) {
     log.error({
       status: 'failure',
       sub: 'signalstack.push',
@@ -585,8 +585,7 @@ export async function pushToSignalStack(
     return {
       success: false,
       code: 'SIGNALSTACK_ORG_NOT_REGISTERED',
-      message:
-        'aggregator has no signalstack_org_id on file; ask the aggregator owner to sign into the portal once so the backfill records it',
+      message: 'the coordinator who uploaded this file no longer exists',
     };
   }
 
@@ -620,7 +619,8 @@ export async function pushToSignalStack(
   // minors server-to-server (U18_NOT_ALLOWED).
   const { ageNum, compliance } = deriveAgeAndConsent(job.payload, presumeConsent);
   const result = await ss.onboard({
-    actingOrgId: signalstackOrgId,
+    actingOrgId: signer.orgId,
+    coordinatorId: signer.coordinatorId,
     // One key per row, so a retried row returns the first result.
     idempotencyKey: `bulk-row:${job.uploadId}:${job.rowIndex}`,
     name,
@@ -656,15 +656,7 @@ export async function pushToSignalStack(
     profile_item_id: result.value.profile_item_id,
     onboarded_at: result.value.onboarded_at,
   });
-  const org = orgIdRow[0];
-  return {
-    success: true,
-    itemId: result.value.profile_item_id || null,
-    signer:
-      org?.orgId && org.orgName
-        ? { signalstackOrgId, orgId: org.orgId, orgName: org.orgName }
-        : null,
-  };
+  return { success: true, itemId: result.value.profile_item_id || null, signer };
 }
 
 /**

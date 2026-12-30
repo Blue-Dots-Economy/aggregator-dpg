@@ -65,6 +65,7 @@ class TrackingRegistrationLinksStore extends RegistrationLinksStoreBase {
     const row: RegistrationLink = {
       id: `link-${this.idCounter}`,
       userId: input.userId,
+      orgId: ORG_ID,
       slug: input.slug,
       domain: input.domain,
       context: input.context,
@@ -139,7 +140,6 @@ async function bootApp(): Promise<{ app: FastifyInstance; store: TrackingRegistr
       orgSlug: ORG_SLUG,
       name: 'Acme',
       status: 'active',
-      signalstackOrgId: ORG_ID,
     }),
   ]);
   _setUserStore(aggStore);
@@ -224,7 +224,6 @@ describe('POST /v1/links/create — registration_mode', () => {
         orgSlug: ORG_SLUG,
         name: 'Acme',
         status: 'active',
-        signalstackOrgId: ORG_ID,
         serves: ['seeker'],
         parentOrgId: ORG,
       }),
@@ -399,6 +398,7 @@ function buildLink(overrides: Partial<RegistrationLink> = {}): RegistrationLink 
   return {
     id: 'link-fixed',
     userId: AGG_ID,
+    orgId: ORG_ID,
     slug: 'my-slug',
     domain: 'seeker',
     context: {},
@@ -458,6 +458,7 @@ class FullRegistrationLinksStore extends RegistrationLinksStoreBase {
     const row: RegistrationLink = {
       id: `link-${this.seq}`,
       userId: input.userId,
+      orgId: ORG_ID,
       slug: input.slug,
       domain: input.domain,
       context: input.context,
@@ -645,7 +646,6 @@ async function bootFullApp(opts: {
           orgSlug: ORG_SLUG,
           name: 'Acme',
           status: 'active',
-          signalstackOrgId: ORG_ID,
         }),
       ]);
       return s;
@@ -722,7 +722,6 @@ describe('POST /v1/links/create — full lifecycle', () => {
         orgSlug: ORG_SLUG,
         name: 'Acme',
         status: 'active',
-        signalstackOrgId: ORG_ID,
         serves,
       }),
     ]);

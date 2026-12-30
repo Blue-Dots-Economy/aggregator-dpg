@@ -264,6 +264,7 @@ function toDomain(row: RegistrationLinkRow): RegistrationLink {
   return {
     id: row.id,
     userId: row.userId,
+    orgId: row.orgId,
     slug: row.slug,
     domain: row.domain,
     context: row.context,

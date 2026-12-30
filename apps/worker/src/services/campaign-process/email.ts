@@ -256,6 +256,7 @@ async function decryptEmailItems(
   for (const chunk of chunkArray(openItemIds, deps.config.decryptChunk)) {
     const query: SignalStackFetchDecryptedProfilesQuery = {
       actingOrgId: job.signalstackOrgId,
+      coordinatorId: null,
       itemIds: chunk,
       // Contact fields only, no item_state.
       fields: [],

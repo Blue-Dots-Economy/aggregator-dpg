@@ -329,6 +329,7 @@ async function decryptVoiceItems(
   for (const chunk of chunkArray(openItemIds, deps.config.decryptChunk)) {
     const query: SignalStackFetchDecryptedProfilesQuery = {
       actingOrgId: job.signalstackOrgId,
+      coordinatorId: null,
       itemIds: chunk,
       contact: ['name', 'phone'],
       ...(fields ? { fields } : {}),
