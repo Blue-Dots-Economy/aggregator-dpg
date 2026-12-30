@@ -3,7 +3,7 @@
 #   1. Declare the phoneNumber/phoneNumberVerified user attributes, enable
 #      Unmanaged Attributes, and relax `required` on email/firstName/lastName
 #      so aggregator's other custom attributes (user_id, aggregator_type,
-#      decision_made, signalstack_org_id, etc.) and signals' phone-only /
+#      decision_made, org_id, etc.) and signals' phone-only /
 #      one-word-name users all persist and can log in.
 #   2. org_owner realm role + manage-realm grant (org hierarchy), the user_id
 #      claim mapper on aggregator-portal and campaign-manager, the roles claim
@@ -63,7 +63,7 @@ fi
 #    on the unmanaged policy alone) makes them first-class/searchable — the
 #    migration's collision check depends on that. The unmanaged policy is the
 #    belt-and-braces for everything else (aggregator_type, decision_made,
-#    signalstack_org_id, ...).
+#    org_id, ...).
 #
 #    Relaxing `required` on email/firstName/lastName: Keycloak's default
 #    profile marks all three required for the `user` role, which matches
@@ -134,18 +134,19 @@ UPDATED=$(printf '%s' "$PROFILE" | jq --arg policy "$POLICY" --argjson keepAgg "
   .unmanagedAttributePolicy = $policy
   | .attributes = (
       # The aggregator identity attributes drive the portal gate and the token
-      # claims apps act on (user_id, aggregator_type, signalstack_org_id,
+      # claims apps act on (user_id, aggregator_type, org_id, signalstack_org_id,
       # signals_acting_orgs, roles); only the API'"'"'s service account writes
       # them, so they are declared admin-only. Forced: any earlier declaration
       # is replaced. `aggregator_id` stays declared only while $keepAgg.
       # `roles` is the user'"'"'s live role keys for the edge check
       # (docs/rbac/rbac-edge-enforcement.md §3.2), one value per role.
-      ([(.attributes // [])[] | select(.name as $n | ["aggregator_id", "user_id", "decision_made", "aggregator_type", "signalstack_org_id", "roles"] | index($n) | not)]
+      ([(.attributes // [])[] | select(.name as $n | ["aggregator_id", "user_id", "decision_made", "aggregator_type", "org_id", "signalstack_org_id", "roles"] | index($n) | not)]
       + (if $keepAgg then [{ name: "aggregator_id", displayName: "Aggregator id", permissions: { view: ["admin"], edit: ["admin"] }, multivalued: false }] else [] end)
       + [
         { name: "user_id", displayName: "User id", permissions: { view: ["admin"], edit: ["admin"] }, multivalued: false },
         { name: "decision_made", displayName: "Registration decision", permissions: { view: ["admin"], edit: ["admin"] }, multivalued: false },
         { name: "aggregator_type", displayName: "Profile types", permissions: { view: ["admin"], edit: ["admin"] }, multivalued: true },
+        { name: "org_id", displayName: "Organisation id", permissions: { view: ["admin"], edit: ["admin"] }, multivalued: false },
         { name: "signalstack_org_id", displayName: "Signals organisation id", permissions: { view: ["admin"], edit: ["admin"] }, multivalued: false },
         { name: "roles", displayName: "Roles", permissions: { view: ["admin"], edit: ["admin"] }, multivalued: true },
         {
@@ -187,9 +188,9 @@ STILL_REQUIRED=$(printf '%s' "$VERIFY" | jq -r '[.attributes[]? | select(.name =
 
 echo "[kc-init] unmanagedAttributePolicy=${GOT_POLICY} phoneNumber declared=${HAS_PHONE}"
 
-ADMIN_ONLY=$(printf '%s' "$VERIFY" | jq -r '[.attributes[]? | select(.name as $n | ["user_id", "decision_made", "aggregator_type", "signalstack_org_id", "roles"] | index($n)) | select(.permissions.edit == ["admin"])] | length')
-if [ "${ADMIN_ONLY:-0}" -lt 5 ]; then
-  echo "[kc-init] user_id / decision_made / aggregator_type / signalstack_org_id / roles are not all declared admin-only"
+ADMIN_ONLY=$(printf '%s' "$VERIFY" | jq -r '[.attributes[]? | select(.name as $n | ["user_id", "decision_made", "aggregator_type", "org_id", "signalstack_org_id", "roles"] | index($n)) | select(.permissions.edit == ["admin"])] | length')
+if [ "${ADMIN_ONLY:-0}" -lt 6 ]; then
+  echo "[kc-init] user_id / decision_made / aggregator_type / org_id / signalstack_org_id / roles are not all declared admin-only"
   exit 1
 fi
 if [ "$KEEP_AGGREGATOR_ID" = "true" ] && [ "$(printf '%s' "$VERIFY" | jq -r '[.attributes[]? | select(.name == "aggregator_id") | select(.permissions.edit == ["admin"])] | length')" -lt 1 ]; then
@@ -384,6 +385,157 @@ remove_aggregator_id_mapper() {
 
 remove_aggregator_id_mapper aggregator-portal
 remove_aggregator_id_mapper campaign-manager
+
+# ────────────────────────────────────────────────────────────────────────────
+# 1d) Acting-org claim mappers (§5.1 of signals' migration design; merged in
+#    from signals-dpg's own apply-user-profile.sh, Phase B)
+#
+# Same reason as everything above: the realm JSON is only consulted on FIRST
+# import, so a realm that already exists in Keycloak's database never picks up
+# newly-added protocol mappers. Re-applied here idempotently.
+#
+# The claim is `signals_acting_orgs`: the organisation ids a caller may name in
+# `x-acting-org-id`. `signals-api` deliberately gets none: it is the
+# admin/provisioning client, not an acting-org caller.
+# Placed before the SMTP early-exit so it always runs.
+# ────────────────────────────────────────────────────────────────────────────
+
+ensure_acting_org_mapper() {
+  target_client="$1"
+  mapper_json="$2"
+
+  client_uuid=$(curl -fsS "${KC_URL}/admin/realms/${REALM}/clients?clientId=${target_client}" \
+    -H "Authorization: Bearer ${TOKEN}" | jq -r '.[0].id // empty')
+
+  if [ -z "$client_uuid" ]; then
+    echo "[kc-init] client '${target_client}' not found — skipping acting-org mapper"
+    return 0
+  fi
+
+  # Matched by the mapper's own name, so the same helper adds the
+  # signals-api audience mapper too. A mapper whose config differs is updated.
+  mapper_name=$(printf '%s' "$mapper_json" | jq -r '.name')
+  mappers=$(curl -fsS \
+    "${KC_URL}/admin/realms/${REALM}/clients/${client_uuid}/protocol-mappers/models" \
+    -H "Authorization: Bearer ${TOKEN}") || {
+    echo "[kc-init] ${target_client}: mapper lookup FAILED — ${mapper_name} mapper not checked"
+    return 1
+  }
+  existing=$(printf '%s' "$mappers" | jq -c --arg n "$mapper_name" '[.[] | select(.name == $n)][0] // empty')
+
+  if [ -n "$existing" ]; then
+    updated=$(printf '%s' "$existing" | jq -c --argjson want "$mapper_json" '
+      . as $have
+      | ($have + $want + { config: ($have.config + $want.config) })
+      | if . == $have then empty else . end')
+    if [ -z "$updated" ]; then
+      echo "[kc-init] ${target_client}: ${mapper_name} mapper up to date — skip"
+      return 0
+    fi
+    mapper_id=$(printf '%s' "$existing" | jq -r '.id')
+    http=$(curl -s -o /tmp/kc-mapper-resp.json -w "%{http_code}" -X PUT \
+      "${KC_URL}/admin/realms/${REALM}/clients/${client_uuid}/protocol-mappers/models/${mapper_id}" \
+      -H "Authorization: Bearer ${TOKEN}" \
+      -H "Content-Type: application/json" \
+      --data "${updated}")
+    if [ "$http" = "204" ]; then
+      echo "[kc-init] ${target_client}: ${mapper_name} mapper updated"
+      return 0
+    fi
+    echo "[kc-init] ${target_client}: ${mapper_name} mapper update FAILED: HTTP ${http}"
+    cat /tmp/kc-mapper-resp.json || true
+    return 1
+  fi
+
+  http=$(curl -s -o /tmp/kc-mapper-resp.json -w "%{http_code}" -X POST \
+    "${KC_URL}/admin/realms/${REALM}/clients/${client_uuid}/protocol-mappers/models" \
+    -H "Authorization: Bearer ${TOKEN}" \
+    -H "Content-Type: application/json" \
+    --data "${mapper_json}")
+
+  if [ "$http" = "201" ]; then
+    echo "[kc-init] ${target_client}: ${mapper_name} mapper created"
+  else
+    echo "[kc-init] ${target_client}: mapper create FAILED: HTTP ${http}"
+    cat /tmp/kc-mapper-resp.json || true
+    return 1
+  fi
+}
+
+# Human tokens: the coordinator's organisation (`organisations.id`), which the
+# aggregator API writes to the `org_id` user attribute. A Signals participant has
+# no such attribute, so the claim is omitted.
+ensure_acting_org_mapper signals-ui '{
+  "name": "signals_acting_orgs",
+  "protocol": "openid-connect",
+  "protocolMapper": "oidc-usermodel-attribute-mapper",
+  "consentRequired": false,
+  "config": {
+    "user.attribute": "org_id",
+    "claim.name": "signals_acting_orgs",
+    "jsonType.label": "String",
+    "id.token.claim": "false",
+    "access.token.claim": "true",
+    "userinfo.token.claim": "false",
+    "multivalued": "false",
+    "aggregate.attrs": "false"
+  }
+}'
+
+# Service clients: a wildcard grant, preserving today's platform-wide reach for
+# the integrating DPGs as an explicit, auditable grant. TODO(§5.1, Phase D):
+# replace with an enumerated org list once the set each DPG legitimately
+# serves is known.
+for svc in aggregator-dpg voice-dpg; do
+  ensure_acting_org_mapper "$svc" '{
+    "name": "signals_acting_orgs",
+    "protocol": "openid-connect",
+    "protocolMapper": "oidc-hardcoded-claim-mapper",
+    "consentRequired": false,
+    "config": {
+      "claim.name": "signals_acting_orgs",
+      "claim.value": "*",
+      "jsonType.label": "String",
+      "id.token.claim": "false",
+      "access.token.claim": "true",
+      "access.tokenResponse.claim": "false"
+    }
+  }'
+done
+
+# aggregator-portal: aggregator-dpg forwards the coordinator's portal token to
+# Signals, which needs `signals-api` in `aud` and the coordinator's single org
+# in `signals_acting_orgs` (aggregator-dpg#1279). Same source attribute as
+# signals-ui above.
+ensure_acting_org_mapper aggregator-portal '{
+  "name": "signals-api-audience",
+  "protocol": "openid-connect",
+  "protocolMapper": "oidc-audience-mapper",
+  "consentRequired": false,
+  "config": {
+    "included.client.audience": "signals-api",
+    "id.token.claim": "false",
+    "access.token.claim": "true"
+  }
+}'
+ensure_acting_org_mapper aggregator-portal '{
+  "name": "signals_acting_orgs",
+  "protocol": "openid-connect",
+  "protocolMapper": "oidc-usermodel-attribute-mapper",
+  "consentRequired": false,
+  "config": {
+    "user.attribute": "org_id",
+    "claim.name": "signals_acting_orgs",
+    "jsonType.label": "String",
+    "id.token.claim": "false",
+    "access.token.claim": "true",
+    "userinfo.token.claim": "false",
+    "multivalued": "false",
+    "aggregate.attrs": "false"
+  }
+}'
+
+echo "[kc-init] acting-org claim mappers ready."
 
 # ────────────────────────────────────────────────────────────
 # 2) SMTP server config
@@ -592,134 +744,6 @@ EOF
   ensure_mapper "aggregator_type" "aggregator_type" "aggregator_type" "false" "true"
   ensure_mapper_multivalued "aggregator_type"
 fi
-
-# ────────────────────────────────────────────────────────────────────────────
-# 5) Acting-org claim mappers (§5.1 of signals' migration design; merged in
-#    from signals-dpg's own apply-user-profile.sh, Phase B)
-#
-# Same reason as everything above: the realm JSON is only consulted on FIRST
-# import, so a realm that already exists in Keycloak's database never picks up
-# newly-added protocol mappers. Re-applied here idempotently.
-#
-# The claim is `signals_acting_orgs` — the set of signals org ids a caller may
-# assert via `x-acting-org-id`. `signals-api` deliberately gets none: it is the
-# admin/provisioning client, not an acting-org caller.
-# ────────────────────────────────────────────────────────────────────────────
-
-ensure_acting_org_mapper() {
-  target_client="$1"
-  mapper_json="$2"
-
-  client_uuid=$(curl -fsS "${KC_URL}/admin/realms/${REALM}/clients?clientId=${target_client}" \
-    -H "Authorization: Bearer ${TOKEN}" | jq -r '.[0].id // empty')
-
-  if [ -z "$client_uuid" ]; then
-    echo "[kc-init] client '${target_client}' not found — skipping acting-org mapper"
-    return 0
-  fi
-
-  # Matched by the mapper's own name, so the same helper adds the
-  # signals-api audience mapper too.
-  mapper_name=$(printf '%s' "$mapper_json" | jq -r '.name')
-  existing=$(curl -fsS \
-    "${KC_URL}/admin/realms/${REALM}/clients/${client_uuid}/protocol-mappers/models" \
-    -H "Authorization: Bearer ${TOKEN}" \
-    | jq -r --arg n "$mapper_name" '[.[] | select(.name == $n)] | length')
-
-  if [ "${existing:-0}" -gt 0 ]; then
-    echo "[kc-init] ${target_client}: ${mapper_name} mapper already present — skip"
-    return 0
-  fi
-
-  http=$(curl -s -o /tmp/kc-mapper-resp.json -w "%{http_code}" -X POST \
-    "${KC_URL}/admin/realms/${REALM}/clients/${client_uuid}/protocol-mappers/models" \
-    -H "Authorization: Bearer ${TOKEN}" \
-    -H "Content-Type: application/json" \
-    --data "${mapper_json}")
-
-  if [ "$http" = "201" ]; then
-    echo "[kc-init] ${target_client}: ${mapper_name} mapper created"
-  else
-    echo "[kc-init] ${target_client}: mapper create FAILED: HTTP ${http}"
-    cat /tmp/kc-mapper-resp.json || true
-    return 1
-  fi
-}
-
-# Human tokens: read the org from the same `signalstack_org_id` user attribute
-# aggregator's approval flow already populates. Inert for a signals participant,
-# who has no such attribute — the claim is simply omitted.
-ensure_acting_org_mapper signals-ui '{
-  "name": "signals_acting_orgs",
-  "protocol": "openid-connect",
-  "protocolMapper": "oidc-usermodel-attribute-mapper",
-  "consentRequired": false,
-  "config": {
-    "user.attribute": "signalstack_org_id",
-    "claim.name": "signals_acting_orgs",
-    "jsonType.label": "String",
-    "id.token.claim": "false",
-    "access.token.claim": "true",
-    "userinfo.token.claim": "false",
-    "multivalued": "false",
-    "aggregate.attrs": "false"
-  }
-}'
-
-# Service clients: a wildcard grant, preserving today's platform-wide reach for
-# the integrating DPGs as an explicit, auditable grant. TODO(§5.1, Phase D):
-# replace with an enumerated org list once the set each DPG legitimately
-# serves is known.
-for svc in aggregator-dpg voice-dpg; do
-  ensure_acting_org_mapper "$svc" '{
-    "name": "signals_acting_orgs",
-    "protocol": "openid-connect",
-    "protocolMapper": "oidc-hardcoded-claim-mapper",
-    "consentRequired": false,
-    "config": {
-      "claim.name": "signals_acting_orgs",
-      "claim.value": "*",
-      "jsonType.label": "String",
-      "id.token.claim": "false",
-      "access.token.claim": "true",
-      "access.tokenResponse.claim": "false"
-    }
-  }'
-done
-
-# aggregator-portal: aggregator-dpg forwards the coordinator's portal token to
-# Signals, which needs `signals-api` in `aud` and the coordinator's single org
-# in `signals_acting_orgs` (aggregator-dpg#1279). Same source attribute as
-# signals-ui above.
-ensure_acting_org_mapper aggregator-portal '{
-  "name": "signals-api-audience",
-  "protocol": "openid-connect",
-  "protocolMapper": "oidc-audience-mapper",
-  "consentRequired": false,
-  "config": {
-    "included.client.audience": "signals-api",
-    "id.token.claim": "false",
-    "access.token.claim": "true"
-  }
-}'
-ensure_acting_org_mapper aggregator-portal '{
-  "name": "signals_acting_orgs",
-  "protocol": "openid-connect",
-  "protocolMapper": "oidc-usermodel-attribute-mapper",
-  "consentRequired": false,
-  "config": {
-    "user.attribute": "signalstack_org_id",
-    "claim.name": "signals_acting_orgs",
-    "jsonType.label": "String",
-    "id.token.claim": "false",
-    "access.token.claim": "true",
-    "userinfo.token.claim": "false",
-    "multivalued": "false",
-    "aggregate.attrs": "false"
-  }
-}'
-
-echo "[kc-init] acting-org claim mappers ready."
 
 # ---------------------------------------------------------------------------
 # Offline sessions (aggregator-dpg#1278): a coordinator's offline token is
