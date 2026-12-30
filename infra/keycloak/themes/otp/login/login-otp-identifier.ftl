@@ -31,7 +31,7 @@
                            value="${(identifier!'')}"
                            placeholder="${msg('otpIdentifierPlaceholder')}"
                            aria-describedby="bd-id-hint"/>
-                    <button type="button" class="bd-id-clear" id="bd-id-clear" aria-label="Clear" tabindex="-1" hidden>
+                    <button type="button" class="bd-id-clear" id="bd-id-clear" aria-label="${msg("doClear")}" tabindex="-1" hidden>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>
                 </div>
