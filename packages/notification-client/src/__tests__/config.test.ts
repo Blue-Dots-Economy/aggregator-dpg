@@ -16,7 +16,14 @@ describe('notifyConfigFields', () => {
       NOTIFY_CLIENT_ID: 'aggregator-notify',
       NOTIFY_TIMEOUT_MS: 5_000,
       NOTIFY_SEND_BUDGET_MS: 15_000,
+      EMAIL_DISABLED: false,
     });
+  });
+
+  it('reads EMAIL_DISABLED as true only when it says so', () => {
+    expect(schema.parse({ EMAIL_DISABLED: 'true' }).EMAIL_DISABLED).toBe(true);
+    expect(schema.parse({ EMAIL_DISABLED: 'false' }).EMAIL_DISABLED).toBe(false);
+    expect(schema.safeParse({ EMAIL_DISABLED: 'yes' }).success).toBe(false);
   });
 
   it('treats an empty endpoint or secret as unset', () => {

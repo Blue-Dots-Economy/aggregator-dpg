@@ -1,8 +1,10 @@
 /**
  * How the API sends its emails (`@aggregator-dpg/api`): each email is an event
- * to notification-service. Without the notification-service settings every
- * send is refused as a configuration problem. {@link assertEmailTransportConfig}
- * checks the settings at boot and refuses a partial setup.
+ * to notification-service. With `EMAIL_DISABLED` and no notification-service
+ * settings every send is refused as a configuration problem.
+ * {@link assertEmailTransportConfig} checks the settings at boot: it refuses a
+ * missing setup unless email is explicitly disabled, and always refuses a
+ * partial one.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -226,25 +228,39 @@ export interface BootLog {
 
 /**
  * Checks the email settings at boot. Without the notification-service
- * settings it logs that email is disabled and checks nothing else. With only
- * some of them it refuses to boot. With all of them, it checks that the
- * support addresses and attachment limits are ones notification-service accepts.
+ * settings it refuses to boot, unless `EMAIL_DISABLED` is set: then it logs
+ * that email is disabled and checks nothing else. `EMAIL_DISABLED` with a
+ * notification-service setting set, or only some of the settings, also
+ * refuses to boot. With all of them, it checks that the support addresses and
+ * attachment limits are ones notification-service accepts.
  *
  * @param log - Receives the warning that email is disabled. It names settings, never values.
- * @throws {ConfigError} Naming the missing settings, or the support settings NS would refuse.
+ * @throws {ConfigError} Naming the missing or conflicting settings, or the support settings NS would refuse.
  */
 export function assertEmailTransportConfig(log: BootLog, c: EmailTransportConfig = config): void {
   const client = notifyClient(c);
+  if (c.EMAIL_DISABLED && client.state !== 'disabled') {
+    throw new ConfigError(
+      'notification-service email: EMAIL_DISABLED is true but a notification-service setting is set. Unset EMAIL_DISABLED to send email, or unset NOTIFICATION_SERVICE_ENDPOINT and NOTIFY_CLIENT_SECRET',
+      { code: 'NOTIFY_CONFIG_CONFLICT' },
+    );
+  }
   if (client.state === 'disabled') {
+    if (!c.EMAIL_DISABLED) {
+      throw new ConfigError(
+        `notification-service email: ${client.missing.join(', ')} not set. Set them, or set EMAIL_DISABLED=true to run with no email`,
+        { code: 'NOTIFY_CONFIG_MISSING' },
+      );
+    }
     log.warn(
       { operation: 'config.checkEmailTransport', status: 'skipped', missing: client.missing },
-      'email disabled: the notification-service settings are not set',
+      'email disabled: EMAIL_DISABLED is true',
     );
     return;
   }
   if (client.state === 'incomplete') {
     throw new ConfigError(
-      `notification-service email: ${client.missing.join(', ')} not set. Set them, or unset NOTIFICATION_SERVICE_ENDPOINT and NOTIFY_CLIENT_SECRET to send no email`,
+      `notification-service email: ${client.missing.join(', ')} not set. Set them, or unset NOTIFICATION_SERVICE_ENDPOINT and NOTIFY_CLIENT_SECRET and set EMAIL_DISABLED=true to run with no email`,
       { code: 'NOTIFY_CONFIG_INCOMPLETE' },
     );
   }

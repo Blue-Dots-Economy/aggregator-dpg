@@ -148,6 +148,16 @@ describe('BatchEmailTransport', () => {
   });
 });
 
+/** The `code` of the error `fn` throws. */
+function thrownCode(fn: () => void): unknown {
+  try {
+    fn();
+  } catch (e) {
+    return (e as { code?: unknown }).code;
+  }
+  return undefined;
+}
+
 describe('assertEmailTransportConfig', () => {
   const nsConfig: EmailTransportConfig = {
     EMAIL_TRANSPORT: 'ns',
@@ -158,6 +168,7 @@ describe('assertEmailTransportConfig', () => {
     NOTIFY_SEND_BUDGET_MS: 15_000,
     NOTIFY_ATTACHMENT_MAX_FILES: 3,
     NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES: 5 * 1024 * 1024,
+    EMAIL_DISABLED: false,
   };
 
   beforeEach(() => {
@@ -177,7 +188,23 @@ describe('assertEmailTransportConfig', () => {
     expect(() => assertEmailTransportConfig(silent, nsConfig)).not.toThrow();
   });
 
-  it('boots without the notification-service settings and warns once, naming no value', () => {
+  it('refuses to boot without the notification-service settings, naming them and no value', () => {
+    vi.stubEnv('KEYCLOAK_URL', undefined);
+    const captured = capturingLog();
+    const check = () =>
+      assertEmailTransportConfig(captured.log, {
+        ...nsConfig,
+        NOTIFICATION_SERVICE_ENDPOINT: undefined,
+        NOTIFY_CLIENT_SECRET: '',
+      });
+    expect(check).toThrow(
+      /NOTIFICATION_SERVICE_ENDPOINT, NOTIFY_CLIENT_SECRET, KEYCLOAK_URL not set\. Set them, or set EMAIL_DISABLED=true/,
+    );
+    expect(thrownCode(check)).toBe('NOTIFY_CONFIG_MISSING');
+    expect(captured.entries()).toEqual([]);
+  });
+
+  it('boots with EMAIL_DISABLED and no notification-service settings, warning once and naming no value', () => {
     vi.stubEnv('KEYCLOAK_URL', undefined);
     vi.stubEnv('SUPPORT_CC_EMAIL', 'not-an-address');
     const captured = capturingLog();
@@ -186,6 +213,7 @@ describe('assertEmailTransportConfig', () => {
         ...nsConfig,
         NOTIFICATION_SERVICE_ENDPOINT: undefined,
         NOTIFY_CLIENT_SECRET: '',
+        EMAIL_DISABLED: true,
       }),
     ).not.toThrow();
     const entries = captured.entries();
@@ -194,12 +222,26 @@ describe('assertEmailTransportConfig', () => {
       level: 40,
       operation: 'config.checkEmailTransport',
       status: 'skipped',
-      msg: 'email disabled: the notification-service settings are not set',
+      msg: 'email disabled: EMAIL_DISABLED is true',
       missing: ['NOTIFICATION_SERVICE_ENDPOINT', 'NOTIFY_CLIENT_SECRET', 'KEYCLOAK_URL'],
     });
     const logged = JSON.stringify(entries);
     expect(logged).not.toContain('not-an-address');
     expect(logged).not.toContain('support@org.com');
+  });
+
+  it.each([
+    ['a complete setup', {}],
+    ['only the endpoint', { NOTIFY_CLIENT_SECRET: undefined }],
+    ['only the secret', { NOTIFICATION_SERVICE_ENDPOINT: undefined }],
+  ])('refuses EMAIL_DISABLED together with %s, naming no value', (_case, over) => {
+    const captured = capturingLog();
+    const check = () =>
+      assertEmailTransportConfig(captured.log, { ...nsConfig, ...over, EMAIL_DISABLED: true });
+    expect(check).toThrow(/EMAIL_DISABLED is true but a notification-service setting is set/);
+    expect(thrownCode(check)).toBe('NOTIFY_CONFIG_CONFLICT');
+    expect(check).not.toThrow(/not-a-real-secret|notification-service\.local/);
+    expect(captured.entries()).toEqual([]);
   });
 
   it.each([

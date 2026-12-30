@@ -17,8 +17,8 @@ export const notifyConfigFields = {
   EMAIL_TRANSPORT: z.enum(['mailer', 'ns']).default('mailer'),
   /**
    * notification-service base URL. With `NOTIFY_CLIENT_SECRET` also unset, the
-   * process sends no email; see {@link notifySettingsState}. An empty value
-   * counts as unset.
+   * process sends no email, which it allows only with `EMAIL_DISABLED`; see
+   * {@link notifySettingsState}. An empty value counts as unset.
    */
   NOTIFICATION_SERVICE_ENDPOINT: z.preprocess(
     (v) => (v === '' ? undefined : v),
@@ -28,8 +28,8 @@ export const notifyConfigFields = {
   NOTIFY_CLIENT_ID: z.string().min(1).default('aggregator-notify'),
   /**
    * Secret of `NOTIFY_CLIENT_ID`. With `NOTIFICATION_SERVICE_ENDPOINT` also
-   * unset, the process sends no email; see {@link notifySettingsState}. An
-   * empty value counts as unset.
+   * unset, the process sends no email, which it allows only with
+   * `EMAIL_DISABLED`; see {@link notifySettingsState}. An empty value counts as unset.
    */
   NOTIFY_CLIENT_SECRET: z
     .string()
@@ -39,6 +39,16 @@ export const notifyConfigFields = {
   NOTIFY_TIMEOUT_MS: z.coerce.number().int().positive().default(DEFAULT_NOTIFY_TIMEOUT_MS),
   /** Overall time limit of one email send, retries included. */
   NOTIFY_SEND_BUDGET_MS: z.coerce.number().int().positive().default(DEFAULT_SEND_BUDGET_MS),
+  /**
+   * `true` runs the process with no email: allowed only when neither
+   * notification-service setting is set. Without it, a process missing those
+   * settings refuses to boot, so a deployment cannot go live unable to send
+   * invites. For local stacks that run without notification-service.
+   */
+  EMAIL_DISABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 } as const;
 
 export type NotifyConfig = z.infer<z.ZodObject<typeof notifyConfigFields>>;
