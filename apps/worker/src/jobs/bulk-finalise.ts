@@ -17,9 +17,11 @@ import Papa from 'papaparse';
 import { z } from 'zod';
 import { buildKey, getObjectStorage } from '@aggregator-dpg/object-storage';
 import { type BulkFinaliseJob, bulkRedisKeys } from '@aggregator-dpg/queue';
+import { bulkTokenKey } from '@aggregator-dpg/queue/job-token';
 import { errorMessage, errorType } from '@aggregator-dpg/shared-primitives/errors';
 import { schema, getDb } from '../db.js';
 import { getRedis } from '../services/redis.js';
+import { dropCachedJobWriter } from '../services/job-writer.js';
 import { logger } from '../logger.js';
 import { CSV_FIELD_DELIMITER } from './bulk-file-stream.js';
 import {
@@ -201,8 +203,10 @@ export async function finaliseBulk(job: BulkFinaliseJob): Promise<FinaliseOutcom
     }
   });
 
-  // 7. Delete Redis keys after the DB writes succeed.
+  // 7. Delete Redis keys after the DB writes succeed (the job token is one of
+  // them), and drop this process's cached writer holding the decrypted token.
   await redis.del(...bulkRedisKeys(job.uploadId));
+  dropCachedJobWriter(bulkTokenKey(job.uploadId));
 
   log.info({
     status: 'success',

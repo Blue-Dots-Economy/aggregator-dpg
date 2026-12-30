@@ -3,10 +3,7 @@ import { ok, err, type Result } from '@aggregator-dpg/shared-primitives/result';
 import { UpstreamError, type BaseError } from '@aggregator-dpg/shared-primitives/errors';
 import { CampaignAuditWriterFake } from '@aggregator-dpg/campaign-audit/testing';
 import type { CampaignAuditWriterBase } from '@aggregator-dpg/campaign-audit';
-import type {
-  SignalStackDecryptedProfileRow,
-  SignalStackFetchDecryptedProfilesQuery,
-} from '@aggregator-dpg/signalstack-writer/interface';
+import type { SignalStackDecryptedProfileRow } from '@aggregator-dpg/signalstack-writer/interface';
 import type { SendInput, SendOk, MailerResult } from '@aggregator-dpg/mailer/interface';
 import {
   VoiceProviderBase,
@@ -76,8 +73,8 @@ function job(over: Partial<ProcessingJob> = {}): ProcessingJob {
     id: 'job-1',
     channel: 'export',
     status: 'queued',
+    userId: 'user-1',
     orgId: 'org-1',
-    requester: { userId: 'user-1', userType: 'coordinator', active: true },
     metadata: [{ key: 'purpose', value: 'audit' }],
     content: {},
     requestedBy: 'user@org.example',
@@ -780,51 +777,5 @@ describe('runCampaignJob retry safety', () => {
     expect(h.mails).toHaveLength(0);
     expect(h.notified()).toBe(0);
     expect(h.jobStatuses.at(-1)).toBe('completed');
-  });
-});
-
-describe('runCampaignJob — who the reads are made for', () => {
-  const reads = () => {
-    const queries: SignalStackFetchDecryptedProfilesQuery[] = [];
-    return {
-      queries,
-      over: {
-        fetchDecryptedProfiles: async (q: SignalStackFetchDecryptedProfilesQuery) => {
-          queries.push(q);
-          return ok({ profiles: [], skipped: q.itemIds });
-        },
-      },
-    };
-  };
-  const admin = { userId: 'admin-1', userType: 'admin', active: true } as const;
-
-  it("names the coordinator and the job's organisation", async () => {
-    const { queries, over } = reads();
-    await runCampaignJob('job-1', harness(job(), over).deps);
-    expect(queries[0]).toMatchObject({ actingOrgId: 'org-1', coordinatorId: 'user-1' });
-  });
-
-  it("names the network's Signals org and no coordinator for a network admin", async () => {
-    const { queries, over } = reads();
-    const h = harness(job({ requester: admin }), over, { networkSignalsOrgId: 'net-org' });
-    await runCampaignJob('job-1', h.deps);
-    expect(queries[0]).toMatchObject({ actingOrgId: 'net-org', coordinatorId: null });
-  });
-
-  it.each([
-    [
-      'the coordinator is no longer active',
-      { userId: 'user-1', userType: 'coordinator', active: false } as const,
-      'no longer active',
-    ],
-    ['the network Signals org is not set', admin, 'SIGNALSTACK_ACTING_ORG_ID'],
-  ])('fails the job without a retry or a read when %s', async (_case, requester, reason) => {
-    const { queries, over } = reads();
-    const h = harness(job({ requester }), over, {}, { attempt: 1, maxAttempts: 3 });
-    await runCampaignJob('job-1', h.deps);
-    expect(queries).toHaveLength(0);
-    expect(h.jobStatuses).toEqual(['failed']);
-    expect(h.statusReasons[0]).toContain(reason);
-    expect(h.pendingFails).toEqual(['job_failed']);
   });
 });

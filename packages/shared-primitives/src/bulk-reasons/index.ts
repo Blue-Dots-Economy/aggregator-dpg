@@ -15,6 +15,7 @@ export const BULK_UPLOAD_FAILURE_REASONS = [
   'row_size_exceeded',
   'schema_unavailable',
   'coordinator_access_ended',
+  'coordinator_token_missing',
   'system_error',
   'upload_abandoned',
   'processing_stuck',

@@ -126,8 +126,8 @@ function job(over: Partial<ProcessingJob> = {}): ProcessingJob {
     id: 'job-1',
     channel: 'voice',
     status: 'queued',
+    userId: 'user-1',
     orgId: 'org-1',
-    requester: { userId: 'user-1', userType: 'coordinator', active: true },
     metadata: [],
     content: { agent_id: 'agent-1' },
     requestedBy: 'user@org.example',
@@ -302,15 +302,13 @@ describe('runVoiceForJob (via runCampaignJob)', () => {
     expect(h.fetchQueries[0]!.fields).toEqual(['role']);
   });
 
-  it("I6: the decrypt query is scoped to the job's own organisation (cross-org guard)", async () => {
+  it("I6: the decrypt query is scoped to the job's own orgId (cross-org guard)", async () => {
     const h = harness(job({ orgId: 'org-owning-this-job' }));
     await runCampaignJob('job-1', h.deps);
 
     expect(h.fetchQueries).toHaveLength(1);
-    expect(h.fetchQueries[0]).toMatchObject({
-      actingOrgId: 'org-owning-this-job',
-      coordinatorId: 'user-1',
-    });
+    expect(h.fetchQueries[0]!.actingOrgId).toBe('org-owning-this-job');
+    expect(h.fetchQueries[0]!.coordinatorId).toBe('user-1');
   });
 
   it('omits the fields key (full item_state) when content.variables is unset', async () => {

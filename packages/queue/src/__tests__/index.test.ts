@@ -73,7 +73,7 @@ describe('DEFAULT_JOB_OPTS', () => {
 });
 
 describe('bulkRedisKeys', () => {
-  it('returns the six namespaced keys for an upload id', () => {
+  it('returns the seven namespaced keys for an upload id', () => {
     expect(bulkRedisKeys('up-1')).toEqual([
       'bu:up-1:processed',
       'bu:up-1:counters',
@@ -81,6 +81,7 @@ describe('bulkRedisKeys', () => {
       'bu:up-1:error_rows',
       'bu:up-1:meta',
       'bu:up-1:lines',
+      'bu:up-1:token',
     ]);
   });
 

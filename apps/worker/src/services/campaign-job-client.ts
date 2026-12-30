@@ -11,7 +11,6 @@ import { and, count, eq, lt, sql } from 'drizzle-orm';
 import {
   campaignJob,
   campaignJobItem,
-  users,
   type CampaignMetadataPair,
 } from '@aggregator-dpg/db-schema/schema';
 import { getDb } from '../db.js';
@@ -79,21 +78,14 @@ export interface MarkSubmittedArgs {
   providerRef?: string;
 }
 
-/** The account that submitted a job. */
-export interface JobRequester {
-  userId: string;
-  userType: 'coordinator' | 'admin';
-  /** False for a coordinator whose account is no longer active. Admin accounts have no status. */
-  active: boolean;
-}
-
 export interface ProcessingJob {
   id: string;
   channel: CampaignChannel;
   status: CampaignJobStatus;
+  /** The coordinator who submitted the job. */
+  userId: string;
   /** The organisation the job runs for. */
   orgId: string;
-  requester: JobRequester;
   metadata: CampaignMetadataPair[];
   content: Record<string, unknown>;
   requestedBy: string;
@@ -135,15 +127,9 @@ export function deriveJobStatus(c: JobStatusCounts): CampaignJobStatus {
 
 /** Loads a job and its items. Not org-scoped; the jobId comes from the queue. */
 export async function getJobForProcessing(jobId: string): Promise<ProcessingJob | null> {
-  const rows = await getDb()
-    .select({ job: campaignJob, userType: users.userType, userStatus: users.status })
-    .from(campaignJob)
-    .innerJoin(users, eq(users.id, campaignJob.userId))
-    .where(eq(campaignJob.id, jobId))
-    .limit(1);
-  const found = rows[0];
-  if (!found) return null;
-  const row = found.job;
+  const rows = await getDb().select().from(campaignJob).where(eq(campaignJob.id, jobId)).limit(1);
+  const row = rows[0];
+  if (!row) return null;
   const items = await getDb()
     .select()
     .from(campaignJobItem)
@@ -153,12 +139,8 @@ export async function getJobForProcessing(jobId: string): Promise<ProcessingJob 
     id: row.id,
     channel: row.channel,
     status: row.status,
+    userId: row.userId,
     orgId: row.orgId,
-    requester: {
-      userId: row.userId,
-      userType: found.userType,
-      active: found.userType === 'admin' || found.userStatus === 'active',
-    },
     metadata: row.metadata,
     content: row.content,
     requestedBy: row.requestedBy,
