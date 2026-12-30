@@ -103,8 +103,10 @@ services:
       - sd-postgres-data:/var/lib/postgresql/data
       # Creates the `signals` and `keycloak` databases on first boot.
       - ./infra/postgres-init:/docker-entrypoint-initdb.d:ro
+    # Over TCP: on a fresh volume the entrypoint first runs a socket-only
+    # server, which a socket check would pass before TCP is up.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dpg} -d ${AGGREGATOR_DB:-aggregator}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-dpg} -d ${AGGREGATOR_DB:-aggregator}"]
       interval: 5s
       timeout: 3s
       retries: 20
