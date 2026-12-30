@@ -5,6 +5,7 @@
  */
 
 import { z } from 'zod';
+import { ConfigError } from '@aggregator-dpg/shared-primitives/errors';
 import { KeycloakClientCredentialsTokenProvider } from '@aggregator-dpg/signalstack-writer/keycloak-token-provider';
 import { DEFAULT_NOTIFY_TIMEOUT_MS, NotificationClient } from './client.js';
 import { DEFAULT_SEND_BUDGET_MS } from './send-notification.js';
@@ -119,6 +120,53 @@ export function notifySettingsState(c: NotifyConfig & NotifyKeycloakSettings): N
   return isSet(endpoint) || isSet(clientSecret)
     ? { state: 'incomplete', missing }
     : { state: 'disabled', missing };
+}
+
+/** Where the boot check reports that email is disabled. */
+export interface NotifyBootLog {
+  warn(obj: object, msg: string): void;
+}
+
+/**
+ * Checks a process's notification-service settings at boot, the part the API
+ * and the worker share. Without the settings the process refuses to boot
+ * unless `EMAIL_DISABLED` is set, because there is no other way to send.
+ * `EMAIL_DISABLED` with a notification-service setting set, or only some of
+ * the settings, also refuses to boot.
+ *
+ * @param log - Receives the warning that email is disabled. It names settings, never values.
+ * @returns `configured` when every setting is set, `disabled` when email is explicitly off.
+ * @throws {ConfigError} Naming the missing or conflicting settings, never a value.
+ */
+export function assertNotifyBootSettings(
+  c: NotifyConfig & NotifyKeycloakSettings,
+  log: NotifyBootLog,
+): 'configured' | 'disabled' {
+  const decided = notifySettingsState(c);
+  if (c.EMAIL_DISABLED && decided.state !== 'disabled') {
+    throw new ConfigError(
+      'notification-service email: EMAIL_DISABLED is true but a notification-service setting is set. Unset EMAIL_DISABLED to send email, or unset NOTIFICATION_SERVICE_ENDPOINT and NOTIFY_CLIENT_SECRET',
+      { code: 'NOTIFY_CONFIG_CONFLICT' },
+    );
+  }
+  if (decided.state === 'configured') return 'configured';
+  if (decided.state === 'incomplete') {
+    throw new ConfigError(
+      `notification-service email: ${decided.missing.join(', ')} not set. Set them, or unset NOTIFICATION_SERVICE_ENDPOINT and NOTIFY_CLIENT_SECRET and set EMAIL_DISABLED=true to run with no email`,
+      { code: 'NOTIFY_CONFIG_INCOMPLETE' },
+    );
+  }
+  if (!c.EMAIL_DISABLED) {
+    throw new ConfigError(
+      `notification-service email: ${decided.missing.join(', ')} not set. Set them, or set EMAIL_DISABLED=true to run with no email`,
+      { code: 'NOTIFY_CONFIG_MISSING' },
+    );
+  }
+  log.warn(
+    { operation: 'config.checkEmailTransport', status: 'skipped', missing: decided.missing },
+    'email disabled: EMAIL_DISABLED is true',
+  );
+  return 'disabled';
 }
 
 /** {@link NotifySettingsState} with the client built when the settings are complete. */

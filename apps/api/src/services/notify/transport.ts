@@ -18,9 +18,12 @@ import {
   type SendNotificationEvent,
 } from '@aggregator-dpg/notification-client';
 import {
+  assertNotifyBootSettings,
   notificationClientFromConfig,
+  type NotifyBootLog,
   type NotifyClientState,
   type NotifyConfig,
+  type NotifyKeycloakSettings,
 } from '@aggregator-dpg/notification-client/config';
 import { ConfigError, UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import { err, ok, type Result } from '@aggregator-dpg/shared-primitives/result';
@@ -185,13 +188,18 @@ const NS_MAX_CC = 10;
 export type EmailTransportConfig = NotifyConfig &
   Pick<Config, 'NOTIFY_ATTACHMENT_MAX_FILES' | 'NOTIFY_ATTACHMENT_MAX_TOTAL_BYTES'>;
 
-/** The notification-service client, or why there is none. */
-function notifyClient(c: EmailTransportConfig): NotifyClientState {
-  return notificationClientFromConfig({
+/** The settings with the Keycloak realm the API reads from the environment. */
+function withKeycloak(c: EmailTransportConfig): EmailTransportConfig & NotifyKeycloakSettings {
+  return {
     ...c,
     KEYCLOAK_URL: process.env.KEYCLOAK_URL,
     KEYCLOAK_REALM: process.env.KEYCLOAK_REALM,
-  });
+  };
+}
+
+/** The notification-service client, or why there is none. */
+function notifyClient(c: EmailTransportConfig): NotifyClientState {
+  return notificationClientFromConfig(withKeycloak(c));
 }
 
 /** Support settings that notification-service would refuse. Never names an address. */
@@ -222,9 +230,7 @@ function supportProblems(c: EmailTransportConfig): string[] {
 }
 
 /** Where the boot check reports that email is disabled. */
-export interface BootLog {
-  warn(obj: object, msg: string): void;
-}
+export type BootLog = NotifyBootLog;
 
 /**
  * Checks the email settings at boot. Without the notification-service
@@ -238,32 +244,7 @@ export interface BootLog {
  * @throws {ConfigError} Naming the missing or conflicting settings, or the support settings NS would refuse.
  */
 export function assertEmailTransportConfig(log: BootLog, c: EmailTransportConfig = config): void {
-  const client = notifyClient(c);
-  if (c.EMAIL_DISABLED && client.state !== 'disabled') {
-    throw new ConfigError(
-      'notification-service email: EMAIL_DISABLED is true but a notification-service setting is set. Unset EMAIL_DISABLED to send email, or unset NOTIFICATION_SERVICE_ENDPOINT and NOTIFY_CLIENT_SECRET',
-      { code: 'NOTIFY_CONFIG_CONFLICT' },
-    );
-  }
-  if (client.state === 'disabled') {
-    if (!c.EMAIL_DISABLED) {
-      throw new ConfigError(
-        `notification-service email: ${client.missing.join(', ')} not set. Set them, or set EMAIL_DISABLED=true to run with no email`,
-        { code: 'NOTIFY_CONFIG_MISSING' },
-      );
-    }
-    log.warn(
-      { operation: 'config.checkEmailTransport', status: 'skipped', missing: client.missing },
-      'email disabled: EMAIL_DISABLED is true',
-    );
-    return;
-  }
-  if (client.state === 'incomplete') {
-    throw new ConfigError(
-      `notification-service email: ${client.missing.join(', ')} not set. Set them, or unset NOTIFICATION_SERVICE_ENDPOINT and NOTIFY_CLIENT_SECRET and set EMAIL_DISABLED=true to run with no email`,
-      { code: 'NOTIFY_CONFIG_INCOMPLETE' },
-    );
-  }
+  if (assertNotifyBootSettings(withKeycloak(c), log) === 'disabled') return;
   const problems = supportProblems(c);
   if (problems.length > 0) {
     throw new ConfigError(`notification-service email: ${problems.join('; ')}`, {

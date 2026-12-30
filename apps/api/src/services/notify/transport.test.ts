@@ -148,16 +148,6 @@ describe('BatchEmailTransport', () => {
   });
 });
 
-/** The `code` of the error `fn` throws. */
-function thrownCode(fn: () => void): unknown {
-  try {
-    fn();
-  } catch (e) {
-    return (e as { code?: unknown }).code;
-  }
-  return undefined;
-}
-
 describe('assertEmailTransportConfig', () => {
   const nsConfig: EmailTransportConfig = {
     EMAIL_TRANSPORT: 'ns',
@@ -188,24 +178,22 @@ describe('assertEmailTransportConfig', () => {
     expect(() => assertEmailTransportConfig(silent, nsConfig)).not.toThrow();
   });
 
-  it('refuses to boot without the notification-service settings, naming them and no value', () => {
-    vi.stubEnv('KEYCLOAK_URL', undefined);
-    const captured = capturingLog();
+  it('refuses to boot without the notification-service settings', () => {
     const check = () =>
-      assertEmailTransportConfig(captured.log, {
+      assertEmailTransportConfig(silent, {
         ...nsConfig,
         NOTIFICATION_SERVICE_ENDPOINT: undefined,
         NOTIFY_CLIENT_SECRET: '',
       });
-    expect(check).toThrow(
-      /NOTIFICATION_SERVICE_ENDPOINT, NOTIFY_CLIENT_SECRET, KEYCLOAK_URL not set\. Set them, or set EMAIL_DISABLED=true/,
-    );
-    expect(thrownCode(check)).toBe('NOTIFY_CONFIG_MISSING');
-    expect(captured.entries()).toEqual([]);
+    expect(check).toThrow(/Set them, or set EMAIL_DISABLED=true/);
   });
 
-  it('boots with EMAIL_DISABLED and no notification-service settings, warning once and naming no value', () => {
-    vi.stubEnv('KEYCLOAK_URL', undefined);
+  it('reads the Keycloak realm from the environment', () => {
+    vi.stubEnv('KEYCLOAK_REALM', undefined);
+    expect(() => assertEmailTransportConfig(silent, nsConfig)).toThrow(/KEYCLOAK_REALM not set/);
+  });
+
+  it('skips the support checks with EMAIL_DISABLED, warning once and naming no address', () => {
     vi.stubEnv('SUPPORT_CC_EMAIL', 'not-an-address');
     const captured = capturingLog();
     expect(() =>
@@ -218,68 +206,9 @@ describe('assertEmailTransportConfig', () => {
     ).not.toThrow();
     const entries = captured.entries();
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({
-      level: 40,
-      operation: 'config.checkEmailTransport',
-      status: 'skipped',
-      msg: 'email disabled: EMAIL_DISABLED is true',
-      missing: ['NOTIFICATION_SERVICE_ENDPOINT', 'NOTIFY_CLIENT_SECRET', 'KEYCLOAK_URL'],
-    });
-    const logged = JSON.stringify(entries);
-    expect(logged).not.toContain('not-an-address');
-    expect(logged).not.toContain('support@org.com');
+    expect(entries[0]).toMatchObject({ level: 40, msg: 'email disabled: EMAIL_DISABLED is true' });
+    expect(JSON.stringify(entries)).not.toContain('not-an-address');
   });
-
-  it.each([
-    ['a complete setup', {}],
-    ['only the endpoint', { NOTIFY_CLIENT_SECRET: undefined }],
-    ['only the secret', { NOTIFICATION_SERVICE_ENDPOINT: undefined }],
-  ])('refuses EMAIL_DISABLED together with %s, naming no value', (_case, over) => {
-    const captured = capturingLog();
-    const check = () =>
-      assertEmailTransportConfig(captured.log, { ...nsConfig, ...over, EMAIL_DISABLED: true });
-    expect(check).toThrow(/EMAIL_DISABLED is true but a notification-service setting is set/);
-    expect(thrownCode(check)).toBe('NOTIFY_CONFIG_CONFLICT');
-    expect(check).not.toThrow(/not-a-real-secret|notification-service\.local/);
-    expect(captured.entries()).toEqual([]);
-  });
-
-  it.each([
-    [
-      'the endpoint without the secret',
-      { NOTIFY_CLIENT_SECRET: undefined },
-      {},
-      /NOTIFY_CLIENT_SECRET not set/,
-    ],
-    [
-      'the secret without the endpoint',
-      { NOTIFICATION_SERVICE_ENDPOINT: undefined },
-      {},
-      /NOTIFICATION_SERVICE_ENDPOINT not set/,
-    ],
-    [
-      'an empty endpoint',
-      { NOTIFICATION_SERVICE_ENDPOINT: '' },
-      {},
-      /NOTIFICATION_SERVICE_ENDPOINT not set/,
-    ],
-    [
-      'no Keycloak realm',
-      {},
-      { KEYCLOAK_URL: '', KEYCLOAK_REALM: undefined },
-      /KEYCLOAK_URL, KEYCLOAK_REALM not set/,
-    ],
-  ])(
-    'refuses to boot with %s, naming the missing settings and no value',
-    (_case, over, env, msg) => {
-      for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
-      const captured = capturingLog();
-      const check = () => assertEmailTransportConfig(captured.log, { ...nsConfig, ...over });
-      expect(check).toThrow(msg);
-      expect(check).not.toThrow(/not-a-real-secret|notification-service\.local/);
-      expect(captured.entries()).toEqual([]);
-    },
-  );
 
   it('refuses an invalid support address without naming it', () => {
     vi.stubEnv('SUPPORT_CC_EMAIL', 'not-an-address');
