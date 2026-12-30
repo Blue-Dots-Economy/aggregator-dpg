@@ -552,3 +552,11 @@ describe('<InviteForm target org />', () => {
     );
   });
 });
+
+describe('InviteForm org picker label', () => {
+  it('labels the picker with text, never a raw message key, when there are several orgs', () => {
+    renderForm();
+    expect(screen.getByText(messages.console.invite.inviting_to)).toBeInTheDocument();
+    expect(screen.queryByText('console.invite.org')).toBeNull();
+  });
+});
