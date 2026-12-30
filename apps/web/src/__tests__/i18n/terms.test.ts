@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { applyTerms, fillTerms } from '@/i18n/terms';
+import terms from '@/i18n/terms.json';
 
 // Read the files from disk: a plain import would already have the terms filled.
 const rawMessages = (locale: string): unknown =>
@@ -46,6 +47,18 @@ describe('fillTerms', () => {
   });
 });
 
+describe('terms.json', () => {
+  it.each(['mr', 'te', 'or'])(
+    '%s defines every English term, so none falls back to English',
+    (locale) => {
+      const all: Record<string, Record<string, string>> = terms;
+      expect(Object.keys(all[locale] ?? {})).toEqual(
+        expect.arrayContaining(Object.keys(all.en ?? {})),
+      );
+    },
+  );
+});
+
 describe('applyTerms', () => {
   it('fills nested strings and keeps other values', () => {
     expect(applyTerms({ a: { b: '[[Org]]' }, c: ['[[user]]'], d: 3, e: null }, 'en')).toEqual({
@@ -56,10 +69,13 @@ describe('applyTerms', () => {
     });
   });
 
-  it.each(['en', 'hi', 'kn'])('resolves every placeholder in %s.json', (locale) => {
-    const left = collectStrings(applyTerms(rawMessages(locale), locale)).filter((s) =>
-      /\[\[\w+\]\]/.test(s),
-    );
-    expect(left).toEqual([]);
-  });
+  it.each(['en', 'hi', 'kn', 'mr', 'te', 'or'])(
+    'resolves every placeholder in %s.json',
+    (locale) => {
+      const left = collectStrings(applyTerms(rawMessages(locale), locale)).filter((s) =>
+        /\[\[\w+\]\]/.test(s),
+      );
+      expect(left).toEqual([]);
+    },
+  );
 });

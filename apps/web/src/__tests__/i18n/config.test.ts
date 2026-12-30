@@ -17,9 +17,21 @@ afterEach(() => {
 });
 
 describe('i18n config', () => {
-  it('supports en, kn, hi with en as default', () => {
-    expect(SUPPORTED_LOCALES).toEqual(['en', 'kn', 'hi']);
+  it('supports en, kn, hi, mr, te, or with en as default', () => {
+    expect(SUPPORTED_LOCALES).toEqual(['en', 'kn', 'hi', 'mr', 'te', 'or']);
     expect(DEFAULT_LOCALE).toBe('en');
+  });
+
+  it('offers mr, te and or only when ENABLED_LANGUAGES lists them', () => {
+    expect(getEnabledLocales()).not.toContain('mr');
+    process.env[ENV_KEY] = 'en,mr,te,or';
+    expect(getEnabledLocales()).toEqual(['en', 'mr', 'te', 'or']);
+  });
+
+  it('resolveLocale ignores a locale the deployment does not offer', () => {
+    expect(resolveLocale('mr', 'mr-IN,mr;q=0.9')).toBe('en');
+    process.env[ENV_KEY] = 'en,mr';
+    expect(resolveLocale('mr', null)).toBe('mr');
   });
 
   it('isSupportedLocale guards unknown/empty values', () => {
@@ -29,7 +41,7 @@ describe('i18n config', () => {
     expect(isSupportedLocale('')).toBe(false);
   });
 
-  it('getEnabledLocales returns all supported when env unset', () => {
+  it('getEnabledLocales returns en, kn, hi when env unset', () => {
     expect(getEnabledLocales()).toEqual(['en', 'kn', 'hi']);
   });
 
@@ -49,7 +61,7 @@ describe('i18n config', () => {
     expect(getEnabledLocales()).toEqual(['en', 'hi']);
   });
 
-  it('getEnabledLocales returns all supported when the env var is empty', () => {
+  it('getEnabledLocales returns en, kn, hi when the env var is empty', () => {
     process.env[ENV_KEY] = '';
     expect(getEnabledLocales()).toEqual(['en', 'kn', 'hi']);
   });
