@@ -63,7 +63,11 @@ export default tseslint.config(
         createTypeScriptImportResolver({
           alwaysTryTypes: true,
           noWarnOnMultipleProjects: true,
-          project: [`${root}/apps/*/tsconfig.json`, `${root}/packages/*/tsconfig.json`],
+          project: [
+            `${root}/apps/*/tsconfig.json`,
+            `${root}/packages/*/tsconfig.json`,
+            `${root}/tools/*/tsconfig.json`,
+          ],
         }),
       ],
       // import-x parses a dependency only when its extension and parser are
