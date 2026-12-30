@@ -29,7 +29,7 @@ describe('activateInvitedAccount logging', () => {
     idp.findById = async () => ({ ok: false, error: { code: 'BAD_REQUEST', message: 'x' } });
     const { log, warn } = recordingLog();
 
-    const outcome = await activateInvitedAccount('sub-1', log);
+    const outcome = await activateInvitedAccount('sub-1', log, 'req-1');
 
     expect(outcome).toEqual({ kind: 'unavailable', dependency: 'idp' });
     expect(warn).toHaveBeenCalledWith(
@@ -53,7 +53,7 @@ describe('activateInvitedAccount logging', () => {
     if (!created.ok) throw new Error('seed');
     const { log, warn } = recordingLog();
 
-    const outcome = await activateInvitedAccount(created.value.id, log);
+    const outcome = await activateInvitedAccount(created.value.id, log, 'req-1');
 
     expect(outcome).toEqual({ kind: 'not_found' });
     const [fields] = warn.mock.calls[0] as [Record<string, unknown>];
@@ -64,7 +64,7 @@ describe('activateInvitedAccount logging', () => {
   it('logs a subject that has no Keycloak user', async () => {
     const { log, warn } = recordingLog();
 
-    const outcome = await activateInvitedAccount('nobody', log);
+    const outcome = await activateInvitedAccount('nobody', log, 'req-1');
 
     expect(outcome).toEqual({ kind: 'not_found' });
     expect(warn).toHaveBeenCalledWith(

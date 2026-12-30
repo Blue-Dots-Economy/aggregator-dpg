@@ -15,7 +15,8 @@ import {
   type InviteRole,
 } from '../services/registration-invites-store/index.js';
 import { IdpAdminFake, _setIdpAdmin, KC_ATTR } from '../services/idp-admin/index.js';
-import { FakeMailer, _setMailer } from '@aggregator-dpg/mailer';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
 import { mintInviteToken, _resetInviteTokenKey } from '../services/invite-token.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import { _setSubmitRateChecker } from '../services/submit-rate.js';
@@ -36,7 +37,7 @@ describe('invite read and accept routes', () => {
   let orgStore: OrganisationStoreFake;
   let invites: RegistrationInvitesStoreFake;
   let idp: IdpAdminFake;
-  let mailer: FakeMailer;
+  let notify: NotificationClientFake;
 
   const coordinatorBody = {
     name: 'TRRAIN',
@@ -108,12 +109,12 @@ describe('invite read and accept routes', () => {
     orgStore = new OrganisationStoreFake();
     invites = new RegistrationInvitesStoreFake();
     idp = new IdpAdminFake();
-    mailer = new FakeMailer();
+    notify = new NotificationClientFake();
     _setUserStore(userStore);
     _setOrganisationStore(orgStore);
     _setRegistrationInvitesStore(invites);
     _setIdpAdmin(idp);
-    _setMailer(mailer);
+    _setEmailTransport(new NotifyEmailTransport(notify, 15_000));
     _setConsentLedger(new ConsentLedgerFake());
     useMaxDepth(3);
     _setAccessTokenVerifier(async (token) => {
@@ -151,7 +152,7 @@ describe('invite read and accept routes', () => {
     _setOrganisationStore(null);
     _setRegistrationInvitesStore(null);
     _setIdpAdmin(null);
-    _setMailer(null);
+    _setEmailTransport(null);
     _setAccessTokenVerifier(null);
     _setSubmitRateChecker(null);
     _setConsentLedger(null);
@@ -275,7 +276,7 @@ describe('invite read and accept routes', () => {
         attributes: expect.objectContaining({ [KC_ATTR.DECISION_MADE]: ['invited'] }),
       });
       expect(await inviteStatus('inv-coordinator')).toBe('consumed');
-      expect(mailer.outbox).toHaveLength(0);
+      expect(notify.sent).toHaveLength(0);
     });
 
     it('stores every profile type picked and writes them all to Keycloak', async () => {
@@ -501,7 +502,7 @@ describe('invite read and accept routes', () => {
         attributes: expect.objectContaining({ [KC_ATTR.DECISION_MADE]: ['invited'] }),
       });
       expect(await inviteStatus('inv-org_owner')).toBe('consumed');
-      expect(mailer.outbox).toHaveLength(0);
+      expect(notify.sent).toHaveLength(0);
     });
 
     it('places an org invited by the network admin directly under the root', async () => {

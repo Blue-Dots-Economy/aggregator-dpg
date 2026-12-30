@@ -25,13 +25,11 @@ describe('ResendInviteButton', () => {
   });
 
   it('re-invites a user into the org and refreshes the list', async () => {
-    const fetchMock = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(
-        new Response(JSON.stringify({ sent: 1, resent: 0, invalid: [], existing: [] }), {
-          status: 200,
-        }),
-      );
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ sent: 1, resent: 0, invalid: [], existing: [] }), {
+        status: 200,
+      }),
+    );
     show('user');
     fireEvent.click(screen.getByRole('button', { name: 'Resend the invite to late@x.org' }));
     await waitFor(() => expect(screen.getByText('Sent')).toBeInTheDocument());
@@ -45,13 +43,11 @@ describe('ResendInviteButton', () => {
   });
 
   it('re-invites an organisation under the parent', async () => {
-    const fetchMock = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(
-        new Response(JSON.stringify({ sent: 1, resent: 0, invalid: [], existing: [] }), {
-          status: 200,
-        }),
-      );
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ sent: 1, resent: 0, invalid: [], existing: [] }), {
+        status: 200,
+      }),
+    );
     show('org');
     fireEvent.click(screen.getByRole('button', { name: /Resend/ }));
     await waitFor(() => expect(screen.getByText('Sent')).toBeInTheDocument());
@@ -61,6 +57,23 @@ describe('ResendInviteButton', () => {
       parent_id: ORG,
       recipients: [{ email: 'late@x.org' }],
     });
+  });
+
+  it('shows the failed state when the invite was kept but its email was not sent', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({ sent: 0, resent: 0, not_emailed: 1, invalid: [], existing: [] }),
+        { status: 200 },
+      ),
+    );
+    show('user');
+    fireEvent.click(screen.getByRole('button', { name: /Resend/ }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent("Couldn't resend. Try again."),
+    );
+    expect(screen.queryByText('Sent')).toBeNull();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Resend/ })).toBeInTheDocument();
   });
 
   it('says so when the resend fails, and keeps the button', async () => {
