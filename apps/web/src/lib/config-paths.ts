@@ -62,3 +62,17 @@ export function aggregatorSchemaRelPaths(file: string): string[] {
     path.join(...prefix, 'schemas', 'aggregator', file);
   return brand ? [relPath(net, brand), relPath(net), relPath()] : [relPath(net), relPath()];
 }
+
+/**
+ * Config roots to look for aggregator schema files in, for cwd `apps/web`
+ * (dev) and `/app/apps/web` (Docker).
+ *
+ * @returns Absolute candidate `config/` directories.
+ */
+export function aggregatorConfigRoots(): string[] {
+  return [
+    path.resolve(process.cwd(), '../../config'),
+    path.resolve(process.cwd(), '../config'),
+    path.resolve(process.cwd(), 'config'),
+  ];
+}

@@ -1,0 +1,28 @@
+{
+  "_review": {
+    "pending": ["/text"]
+  },
+  "text": {
+    "+91 98765 43210": "+91 98765 43210",
+    "Address": "ଠିକଣା",
+    "Aggregator Type": "ଏଗ୍ରିଗେଟର ପ୍ରକାର",
+    "Contact Name": "ଯୋଗାଯୋଗ ନାମ",
+    "Coordinator Registration": "ଦଳ ସଦସ୍ୟ ପଞ୍ଜୀକରଣ",
+    "Email": "ଇମେଲ୍",
+    "Full name of the primary contact": "ମୁଖ୍ୟ ଯୋଗାଯୋଗ ବ୍ୟକ୍ତିଙ୍କ ପୂରା ନାମ",
+    "I have read and accept the terms and privacy policy": "ମୁଁ ସର୍ତ୍ତାବଳୀ ଓ ଗୋପନୀୟତା ନୀତି ପଢ଼ିଛି ଏବଂ ଗ୍ରହଣ କରୁଛି",
+    "Location": "ସ୍ଥାନ",
+    "Organisation Name": "ସଂସ୍ଥାର ନାମ",
+    "Phone": "ଫୋନ୍",
+    "Primary Contact": "ମୁଖ୍ୟ ଯୋଗାଯୋଗ",
+    "Provider": "ପ୍ରଦାନକାରୀ",
+    "Seeker": "ଆବେଦକ",
+    "Signup payload for a new Aggregator account. Captures only the identity, contact, optional locations, and consent needed to create a Keycloak user and let the aggregator log in. Personas, services, verified certificates, and the contact-name label are filled in afterwards through the profile-completion flow.": "ନୂଆ ଏଗ୍ରିଗେଟର ଆକାଉଣ୍ଟ ପାଇଁ ସାଇନ୍ ଅପ୍ ତଥ୍ୟ। ଏକ Keycloak ୟୁଜର୍ ତିଆରି କରିବା ଓ ଏଗ୍ରିଗେଟରଙ୍କୁ ଲଗ୍ ଇନ୍ କରିବାକୁ ଦେବା ପାଇଁ ଆବଶ୍ୟକ କେବଳ ପରିଚୟ, ଯୋଗାଯୋଗ, ଇଚ୍ଛାଧୀନ ସ୍ଥାନ ଓ ସମ୍ମତି ନିଆଯାଏ। ଭୂମିକା, ସେବା, ଯାଞ୍ଚିତ ପ୍ରମାଣପତ୍ର ଓ ଯୋଗାଯୋଗ-ନାମ ଲେବଲ୍ ପରେ ପ୍ରୋଫାଇଲ୍ ପୂରଣ ପ୍ରକ୍ରିୟାରେ ଭରାଯାଏ।",
+    "Start typing and pick your address": "ଟାଇପ୍ କରିବା ଆରମ୍ଭ କରନ୍ତୁ ଏବଂ ଆପଣଙ୍କ ଠିକଣା ବାଛନ୍ତୁ",
+    "Terms & Privacy Consent": "ସର୍ତ୍ତାବଳୀ ଓ ଗୋପନୀୟତା ସମ୍ମତି",
+    "Website": "ୱେବସାଇଟ୍",
+    "admin@yourorg.in": "admin@yourorg.in",
+    "e.g. SkillBridge Network": "ଉଦାହରଣ: SkillBridge Network",
+    "https://yourorg.in": "https://yourorg.in"
+  }
+}

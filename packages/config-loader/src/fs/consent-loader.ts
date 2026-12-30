@@ -25,6 +25,9 @@ import { fileExists, findRepoRoot } from './repo-root.js';
 /** Relative path suffix for consent files inside a config root. */
 const CONSENT_SUFFIX = join('schemas', 'aggregator', 'consent.json');
 
+/** Language code of a consent translation file: lower-case ISO 639. */
+const LOCALE_PATTERN = /^[a-z]{2,3}$/;
+
 /**
  * Placeholder for the support/grievance email in consent files. Replaced with
  * `CONSENT_SUPPORT_EMAIL` (or the default below) at load.
@@ -121,4 +124,54 @@ export async function loadConsentConfig(
   }
 
   return config;
+}
+
+/**
+ * Loads the translation of the aggregator consent for one language
+ * (signals-dpg#1277): `locales/consent.<locale>.json` beside the
+ * `consent.json` that {@link loadConsentConfig} reads, with the brand's file
+ * merged over the network's the same way. `__SUPPORT_EMAIL__` is filled in.
+ *
+ * The file mirrors `consent.json`: `audiences.<audience>.documents.<doc>.<version>`
+ * holding `title` and `content`, so a translation applies only to the version
+ * it was made from.
+ *
+ * @param network - Network id (folder under `config/`).
+ * @param locale - Language code; `en` or a malformed code returns null.
+ * @param brand - Optional brand folder under the network.
+ * @param configRoot - Repo root, for tests; found from the cwd otherwise.
+ * @returns The merged translation, or null when there is none.
+ * @throws {ConfigError} When a translation file exists but cannot be read or parsed.
+ */
+export async function loadConsentTranslation(
+  network: string,
+  locale: string,
+  brand?: string,
+  configRoot?: string,
+): Promise<Record<string, unknown> | null> {
+  if (locale === 'en' || !LOCALE_PATTERN.test(locale)) return null;
+  const repoRoot =
+    configRoot ?? (await findRepoRoot(process.cwd(), 'CONSENT_CONFIG_ROOT_NOT_FOUND'));
+  const configDir = join(repoRoot, 'config');
+  const localeFile = (...dirs: string[]): string =>
+    join(configDir, ...dirs, 'schemas', 'aggregator', 'locales', `consent.${locale}.json`);
+
+  // The base translation sits beside the base consent.json actually used.
+  const baseDirs = (await fileExists(join(configDir, network, CONSENT_SUFFIX))) ? [network] : [];
+  const files = [localeFile(...baseDirs)];
+  if (brand !== undefined) files.push(localeFile(network, brand));
+
+  let merged: Record<string, unknown> | null = null;
+  for (const file of files) {
+    if (!(await fileExists(file))) continue;
+    const raw = await readJson(file);
+    if (!isRecord(raw)) {
+      throw new ConfigError(`Consent translation must be a JSON object: ${file}`, {
+        code: 'CONSENT_CONFIG_INVALID',
+        details: { filePath: file },
+      });
+    }
+    merged = merged ? deepMerge(merged, raw) : raw;
+  }
+  return merged;
 }

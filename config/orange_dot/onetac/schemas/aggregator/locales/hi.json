@@ -1,0 +1,28 @@
+{
+  "_review": {
+    "pending": ["/text"]
+  },
+  "text": {
+    "+91 98765 43210": "+91 98765 43210",
+    "Address": "पता",
+    "Aggregator Type": "एग्रीगेटर का प्रकार",
+    "Contact Name": "संपर्क व्यक्ति का नाम",
+    "Coordinator Registration": "समन्वयक पंजीकरण",
+    "Email": "ईमेल",
+    "Full name of the primary contact": "मुख्य संपर्क व्यक्ति का पूरा नाम",
+    "I have read and accept the terms and privacy policy": "मैंने नियम और गोपनीयता नीति पढ़ ली है और स्वीकार करता/करती हूँ",
+    "Location": "स्थान",
+    "Organisation Name": "संगठन का नाम",
+    "Phone": "फ़ोन",
+    "Primary Contact": "मुख्य संपर्क",
+    "Provider": "प्रदाता",
+    "Seeker": "आवेदक",
+    "Signup payload for a new Aggregator account. Captures only the identity, contact, optional locations, and consent needed to create a Keycloak user and let the aggregator log in. Personas, services, verified certificates, and the contact-name label are filled in afterwards through the profile-completion flow.": "नए एग्रीगेटर खाते के लिए साइन अप डेटा। इसमें केवल पहचान, संपर्क, वैकल्पिक स्थान और सहमति ली जाती है, जो Keycloak उपयोगकर्ता बनाने और एग्रीगेटर को लॉग इन करने देने के लिए ज़रूरी हैं। पर्सोना, सेवाएँ, सत्यापित प्रमाणपत्र और संपर्क-नाम लेबल बाद में प्रोफ़ाइल पूरी करने के चरण में भरे जाते हैं।",
+    "Start typing and pick your address": "लिखना शुरू करें और अपना पता चुनें",
+    "Terms & Privacy Consent": "शर्तें और गोपनीयता सहमति",
+    "Website": "वेबसाइट",
+    "admin@yourorg.in": "admin@yourorg.in",
+    "e.g. SkillBridge Network": "उदा. SkillBridge Network",
+    "https://yourorg.in": "https://yourorg.in"
+  }
+}

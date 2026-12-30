@@ -8,14 +8,19 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { loadConsentConfig } = vi.hoisted(() => ({ loadConsentConfig: vi.fn() }));
+const { loadConsentConfig, loadConsentTranslation } = vi.hoisted(() => ({
+  loadConsentConfig: vi.fn(),
+  loadConsentTranslation: vi.fn(),
+}));
+const { getLocale } = vi.hoisted(() => ({ getLocale: vi.fn() }));
+vi.mock('next-intl/server', () => ({ getLocale }));
 const { readFile } = vi.hoisted(() => ({ readFile: vi.fn() }));
 const { resolveAggregatorSchemaPath } = vi.hoisted(() => ({
   resolveAggregatorSchemaPath: vi.fn((file: string) => `/config/aggregator/${file}`),
 }));
 const { loggerWarn } = vi.hoisted(() => ({ loggerWarn: vi.fn() }));
 
-vi.mock('@aggregator-dpg/config-loader/fs', () => ({ loadConsentConfig }));
+vi.mock('@aggregator-dpg/config-loader/fs', () => ({ loadConsentConfig, loadConsentTranslation }));
 vi.mock('node:fs/promises', () => ({ readFile, default: { readFile } }));
 vi.mock('@/lib/aggregator-schema.server', () => ({ resolveAggregatorSchemaPath }));
 vi.mock('@/lib/logger', () => ({ logger: { warn: loggerWarn, error: vi.fn(), info: vi.fn() } }));
@@ -38,7 +43,33 @@ function consentCfg() {
 describe('loadConsentContent', () => {
   beforeEach(() => {
     loadConsentConfig.mockReset();
+    loadConsentTranslation.mockReset().mockResolvedValue(null);
+    getLocale.mockReset().mockResolvedValue('en');
     loggerWarn.mockReset();
+  });
+
+  it('shows the translation for the UI language where it has the current version (signals-dpg#1277)', async () => {
+    loadConsentConfig.mockResolvedValue(consentCfg());
+    getLocale.mockResolvedValue('hi');
+    loadConsentTranslation.mockResolvedValue({
+      audiences: {
+        org: { documents: { terms: { '1': { title: 'शर्तें', content: 'शर्तें-पाठ' } } } },
+        aggregator: { documents: { privacy: { '2': { title: 'पुराना नहीं', content: 'x' } } } },
+      },
+    });
+    const out = await loadConsentContent();
+    expect(loadConsentTranslation).toHaveBeenCalledWith('blue_dot', 'hi', undefined);
+    expect(out?.org.terms).toEqual({ version: 1, title: 'शर्तें', content: 'शर्तें-पाठ' });
+    expect(out?.org.privacy).toEqual({ version: 1, title: 'OP', content: 'o-priv' });
+    // A translation for a version that is not current is never shown.
+    expect(out?.aggregator.privacy).toEqual({ version: 1, title: 'AP', content: 'a-priv' });
+  });
+
+  it('shows English when the language has no translation', async () => {
+    loadConsentConfig.mockResolvedValue(consentCfg());
+    getLocale.mockResolvedValue('mr');
+    const out = await loadConsentContent();
+    expect(out?.org.terms).toEqual({ version: 1, title: 'OT', content: 'o-terms' });
   });
 
   it('returns current-version aggregator + org docs on success', async () => {

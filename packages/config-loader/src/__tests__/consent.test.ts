@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ConfigError } from '@aggregator-dpg/shared-primitives/errors';
 import { parseAggregatorConsentConfig, type AggregatorConsentConfig } from '../consent.schema.js';
-import { loadConsentConfig } from '../fs/consent-loader.js';
+import { loadConsentConfig, loadConsentTranslation } from '../fs/consent-loader.js';
 
 // ---------------------------------------------------------------------------
 // Fixture helpers
@@ -358,5 +358,91 @@ describe('loadConsentConfig — repo-root discovery from process.cwd()', () => {
     } finally {
       rmSync(isolatedRoot, { recursive: true, force: true });
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests: loadConsentTranslation (signals-dpg#1277)
+// ---------------------------------------------------------------------------
+
+/** Writes `locales/consent.<locale>.json` beside a consent.json. */
+function writeTranslation(repoRoot: string, locale: string, content: unknown, ...prefix: string[]) {
+  const dir = join(repoRoot, 'config', ...prefix, 'schemas', 'aggregator', 'locales');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `consent.${locale}.json`), JSON.stringify(content), 'utf8');
+}
+
+const terms = (title: string, content = 'x') => ({
+  audiences: { org: { documents: { terms: { '1': { title, content } } } } },
+});
+
+describe('loadConsentTranslation', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), 'consent-locale-'));
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+    delete process.env.CONSENT_SUPPORT_EMAIL;
+  });
+
+  it('reads the file beside the network consent.json and fills in the support email', async () => {
+    writeConsentFile(tmpDir, 'blue_dot');
+    writeTranslation(tmpDir, 'hi', terms('शर्तें', 'लिखें __SUPPORT_EMAIL__'), 'blue_dot');
+    process.env.CONSENT_SUPPORT_EMAIL = 'help@example.org';
+    expect(await loadConsentTranslation('blue_dot', 'hi', undefined, tmpDir)).toEqual(
+      terms('शर्तें', 'लिखें help@example.org'),
+    );
+  });
+
+  it('uses the default folder when the network has no consent.json', async () => {
+    writeConsentFile(tmpDir);
+    writeTranslation(tmpDir, 'hi', terms('डिफ़ॉल्ट'));
+    writeTranslation(tmpDir, 'hi', terms('अनदेखा'), 'blue_dot');
+    expect(await loadConsentTranslation('blue_dot', 'hi', undefined, tmpDir)).toEqual(
+      terms('डिफ़ॉल्ट'),
+    );
+  });
+
+  it("merges the brand's file over the network's", async () => {
+    writeConsentFile(tmpDir, 'blue_dot');
+    writeTranslation(
+      tmpDir,
+      'kn',
+      {
+        audiences: {
+          org: { documents: { terms: { '1': { title: 'ನೆಟ್‌ವರ್ಕ್', content: 'a' } } } },
+          aggregator: { documents: { privacy: { '1': { title: 'ಗೌಪ್ಯತೆ', content: 'b' } } } },
+        },
+      },
+      'blue_dot',
+    );
+    writeTranslation(tmpDir, 'kn', terms('ಬ್ರ್ಯಾಂಡ್', 'c'), 'blue_dot', 'ka-dhwd');
+    expect(await loadConsentTranslation('blue_dot', 'kn', 'ka-dhwd', tmpDir)).toEqual({
+      audiences: {
+        org: { documents: { terms: { '1': { title: 'ಬ್ರ್ಯಾಂಡ್', content: 'c' } } } },
+        aggregator: { documents: { privacy: { '1': { title: 'ಗೌಪ್ಯತೆ', content: 'b' } } } },
+      },
+    });
+  });
+
+  it('returns null for English, a malformed code, or no file', async () => {
+    writeConsentFile(tmpDir, 'blue_dot');
+    writeTranslation(tmpDir, 'hi', terms('शर्तें'), 'blue_dot');
+    expect(await loadConsentTranslation('blue_dot', 'en', undefined, tmpDir)).toBeNull();
+    expect(await loadConsentTranslation('blue_dot', '../hi', undefined, tmpDir)).toBeNull();
+    expect(await loadConsentTranslation('blue_dot', 'mr', undefined, tmpDir)).toBeNull();
+  });
+
+  it('throws a ConfigError for a file that is not JSON', async () => {
+    writeConsentFile(tmpDir, 'blue_dot');
+    const dir = join(tmpDir, 'config', 'blue_dot', 'schemas', 'aggregator', 'locales');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'consent.hi.json'), '{ nope', 'utf8');
+    await expect(
+      loadConsentTranslation('blue_dot', 'hi', undefined, tmpDir),
+    ).rejects.toBeInstanceOf(ConfigError);
   });
 });

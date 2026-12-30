@@ -1,0 +1,28 @@
+{
+  "_review": {
+    "pending": ["/text"]
+  },
+  "text": {
+    "+91 98765 43210": "+91 98765 43210",
+    "Address": "చిరునామా",
+    "Aggregator Type": "అగ్రిగేటర్ రకం",
+    "Contact Name": "సంప్రదింపు వ్యక్తి పేరు",
+    "Coordinator Registration": "సమన్వయకర్త నమోదు",
+    "Email": "ఇమెయిల్",
+    "Full name of the primary contact": "ప్రధాన సంప్రదింపు వ్యక్తి పూర్తి పేరు",
+    "I have read and accept the terms and privacy policy": "నేను నిబంధనలు మరియు గోప్యతా విధానాన్ని చదివి అంగీకరిస్తున్నాను",
+    "Location": "స్థానం",
+    "Organisation Name": "సంస్థ పేరు",
+    "Phone": "ఫోన్",
+    "Primary Contact": "ప్రధాన సంప్రదింపు వ్యక్తి",
+    "Provider": "ప్రదాత",
+    "Seeker": "అభ్యర్థి",
+    "Signup payload for a new Aggregator account. Captures only the identity, contact, optional locations, and consent needed to create a Keycloak user and let the aggregator log in. Personas, services, verified certificates, and the contact-name label are filled in afterwards through the profile-completion flow.": "కొత్త అగ్రిగేటర్ ఖాతా కోసం సైన్ అప్ వివరాలు. Keycloak వినియోగదారుని సృష్టించి, అగ్రిగేటర్ లాగిన్ అవ్వడానికి అవసరమైన గుర్తింపు, సంప్రదింపు వివరాలు, ఐచ్ఛిక స్థానాలు మరియు సమ్మతి మాత్రమే తీసుకుంటుంది. పర్సోనాలు, సేవలు, ధృవీకరించిన సర్టిఫికెట్లు మరియు సంప్రదింపు పేరు లేబుల్ తర్వాత ప్రొఫైల్ పూర్తి చేసే ప్రక్రియలో నింపబడతాయి.",
+    "Start typing and pick your address": "టైప్ చేయడం ప్రారంభించి మీ చిరునామాను ఎంచుకోండి",
+    "Terms & Privacy Consent": "నిబంధనలు & గోప్యత సమ్మతి",
+    "Website": "వెబ్‌సైట్",
+    "admin@yourorg.in": "admin@yourorg.in",
+    "e.g. SkillBridge Network": "ఉదా. SkillBridge Network",
+    "https://yourorg.in": "https://yourorg.in"
+  }
+}
