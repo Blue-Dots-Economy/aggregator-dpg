@@ -14,9 +14,10 @@ import 'server-only';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { getLocale } from 'next-intl/server';
 import type { RJSFSchema } from '@rjsf/utils';
 import { aggregatorConfigRoots, aggregatorSchemaRelPaths } from './config-paths';
+import { DEFAULT_LOCALE, isSupportedLocale } from '@/i18n/config';
+import { requestLocale } from '@/i18n/request-locale.server';
 import { readJsonObject, readJsonSchema } from './json-object';
 import { logger } from './logger';
 
@@ -31,9 +32,6 @@ const TEXT_KEYS = new Set([
   'ui:placeholder',
   'itemLabel',
 ]);
-
-/** Language codes a locale file may have. */
-const LOCALE_PATTERN = /^[a-z]{2,3}$/;
 
 /**
  * Returns a copy of a schema or UI schema with its display text translated.
@@ -74,7 +72,7 @@ export function translateFormText(value: unknown, text: Readonly<Record<string, 
  * @returns English text → translation; empty for English or when there are no files.
  */
 export async function loadFormText(locale: string): Promise<Record<string, string>> {
-  if (locale === 'en' || !LOCALE_PATTERN.test(locale)) return {};
+  if (locale === DEFAULT_LOCALE || !isSupportedLocale(locale)) return {};
   const roots = aggregatorConfigRoots();
   // Least specific first, so a brand's text wins over the network's and the default.
   const levels = aggregatorSchemaRelPaths(path.join('locales', `${locale}.json`)).reverse();
@@ -103,18 +101,6 @@ export async function loadFormText(locale: string): Promise<Record<string, strin
 }
 
 /**
- * Returns the UI language, or `en` outside a request (where next-intl has none).
- */
-async function currentLocale(): Promise<string> {
-  try {
-    return await getLocale();
-  } catch {
-    // Outside a request scope there is no user language; the form shows English.
-    return 'en';
-  }
-}
-
-/**
  * Translates a form's schema and UI schema into the UI language.
  *
  * @param pair - The form as read from its files.
@@ -124,7 +110,7 @@ export async function localiseFormPair(pair: {
   schema: RJSFSchema;
   uiSchema: Record<string, unknown>;
 }): Promise<{ schema: RJSFSchema; uiSchema: Record<string, unknown> }> {
-  const text = await loadFormText(await currentLocale());
+  const text = await loadFormText(await requestLocale());
   if (Object.keys(text).length === 0) return pair;
   return {
     schema: readJsonSchema(translateFormText(pair.schema, text)) ?? pair.schema,

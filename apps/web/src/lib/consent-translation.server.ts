@@ -7,8 +7,10 @@
  */
 import 'server-only';
 import { loadConsentConfig, loadConsentTranslation } from '@aggregator-dpg/config-loader/fs';
-import { localiseConsent } from '@aggregator-dpg/network-config/labels';
-import { getLocale } from 'next-intl/server';
+import { ConsentLocaleFileSchema, localiseConsent } from '@aggregator-dpg/network-config/labels';
+import { DEFAULT_LOCALE } from '@/i18n/config';
+import { requestLocale } from '@/i18n/request-locale.server';
+import { logger } from './logger';
 
 /**
  * Loads the consent config in the UI language (signals-dpg#1277): each
@@ -24,14 +26,24 @@ export async function loadTranslatedConsentConfig(
   brand: string | undefined,
 ): Promise<Awaited<ReturnType<typeof loadConsentConfig>>> {
   const cfg = await loadConsentConfig(network, brand);
-  let locale = 'en';
+  const locale = await requestLocale();
+  if (locale === DEFAULT_LOCALE) return cfg;
+  let translation: Record<string, unknown> | null;
   try {
-    locale = await getLocale();
-  } catch {
-    // Outside a request scope there is no user language; show English.
+    translation = await loadConsentTranslation(network, locale, brand);
+  } catch (err) {
+    // A broken translation must never hide the English consent text.
+    logger.warn({
+      operation: 'loadTranslatedConsentConfig',
+      status: 'failure',
+      error: err instanceof Error ? err.message : String(err),
+      error_type: err instanceof Error ? err.constructor.name : 'Unknown',
+      network,
+      brand,
+      locale,
+    });
     return cfg;
   }
-  const translation = await loadConsentTranslation(network, locale, brand);
   const audiences = translation?.['audiences'];
   if (typeof audiences !== 'object' || audiences === null) return cfg;
   const byAudience = new Map(Object.entries(audiences));
@@ -48,26 +60,11 @@ export async function loadTranslatedConsentConfig(
 }
 
 /**
- * Reads one audience of a consent translation as `{ documents }`, or undefined.
+ * Reads one audience of a consent translation, or undefined when its shape is wrong.
  *
  * @param value - The audience entry of the translation file.
  */
 function consentText(value: unknown): Parameters<typeof localiseConsent>[1] {
-  if (typeof value !== 'object' || value === null || !('documents' in value)) return undefined;
-  const documents = value.documents;
-  if (typeof documents !== 'object' || documents === null) return undefined;
-  const out: NonNullable<Parameters<typeof localiseConsent>[1]>['documents'] = {};
-  for (const [doc, versions] of Object.entries(documents)) {
-    if (typeof versions !== 'object' || versions === null) continue;
-    const byVersion: Record<string, { title?: string; content?: string }> = {};
-    for (const [version, text] of Object.entries(versions)) {
-      if (typeof text !== 'object' || text === null) continue;
-      const title = 'title' in text && typeof text.title === 'string' ? text.title : undefined;
-      const content =
-        'content' in text && typeof text.content === 'string' ? text.content : undefined;
-      byVersion[version] = { ...(title ? { title } : {}), ...(content ? { content } : {}) };
-    }
-    out[doc] = byVersion;
-  }
-  return { documents: out };
+  const parsed = ConsentLocaleFileSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
 }

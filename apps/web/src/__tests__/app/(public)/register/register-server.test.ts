@@ -65,6 +65,17 @@ describe('loadConsentContent', () => {
     expect(out?.aggregator.privacy).toEqual({ version: 1, title: 'AP', content: 'a-priv' });
   });
 
+  it('keeps the English consent and warns when the translation file is broken', async () => {
+    loadConsentConfig.mockResolvedValue(consentCfg());
+    getLocale.mockResolvedValue('hi');
+    loadConsentTranslation.mockRejectedValue(new Error('Failed to read or parse consent config'));
+    const out = await loadConsentContent();
+    expect(out?.org.terms).toEqual({ version: 1, title: 'OT', content: 'o-terms' });
+    expect(loggerWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: 'loadTranslatedConsentConfig', locale: 'hi' }),
+    );
+  });
+
   it('shows English when the language has no translation', async () => {
     loadConsentConfig.mockResolvedValue(consentCfg());
     getLocale.mockResolvedValue('mr');

@@ -17,6 +17,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ConfigError } from '@aggregator-dpg/shared-primitives/errors';
+import { isLocaleCode } from '@aggregator-dpg/shared-primitives/locale';
 import { parseAggregatorConsentConfig, type AggregatorConsentConfig } from '../consent.schema.js';
 import { deepMerge } from '../merge.js';
 import { isRecord } from '../record.js';
@@ -24,9 +25,6 @@ import { fileExists, findRepoRoot } from './repo-root.js';
 
 /** Relative path suffix for consent files inside a config root. */
 const CONSENT_SUFFIX = join('schemas', 'aggregator', 'consent.json');
-
-/** Language code of a consent translation file: lower-case ISO 639. */
-const LOCALE_PATTERN = /^[a-z]{2,3}$/;
 
 /**
  * Placeholder for the support/grievance email in consent files. Replaced with
@@ -149,7 +147,7 @@ export async function loadConsentTranslation(
   brand?: string,
   configRoot?: string,
 ): Promise<Record<string, unknown> | null> {
-  if (locale === 'en' || !LOCALE_PATTERN.test(locale)) return null;
+  if (locale === 'en' || !isLocaleCode(locale)) return null;
   const repoRoot =
     configRoot ?? (await findRepoRoot(process.cwd(), 'CONSENT_CONFIG_ROOT_NOT_FOUND'));
   const configDir = join(repoRoot, 'config');
