@@ -12,6 +12,7 @@
  */
 
 import { z } from 'zod';
+import { LOCALE_CODE_PATTERN } from '@aggregator-dpg/shared-primitives/locale';
 import type { LabelTree } from './interface.js';
 
 export type { LabelTree };
@@ -19,7 +20,7 @@ export type { LabelTree };
 /** ISO 639 language code, lower case: `en`, `hi`, `kok`. */
 export const LocaleCodeSchema = z
   .string()
-  .regex(/^[a-z]{2,3}$/, 'expected a lower-case ISO 639 language code');
+  .regex(LOCALE_CODE_PATTERN, 'expected a lower-case ISO 639 language code');
 
 /** `network.json` `languages` block: the default language and every language it offers. */
 export const NetworkLanguagesSchema = z
