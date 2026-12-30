@@ -1921,6 +1921,50 @@ describe('FileNetworkConfigLoader network labels (signals-dpg#809)', () => {
     expect(Object.keys(result.value.labels ?? {}).sort()).toEqual(['en', 'hi']);
   });
 
+  it('loads consent translations beside consent_source for each offered language (signals-dpg#1277)', async () => {
+    const CONSENT = {
+      documents: {
+        terms: { current_version: 1, versions: [{ version: 1, title: 'Terms', content: 'Text' }] },
+        privacy: {
+          current_version: 1,
+          versions: [{ version: 1, title: 'Privacy', content: 'Text' }],
+        },
+      },
+    };
+    const fetched: string[] = [];
+    const inner = serve(() => new Response('not found', { status: 404 }));
+    const loader = new RealFileNetworkConfigLoader({
+      configPath,
+      consentSourceOverride: 'https://example.invalid/blue_dot/ka-dhwd/consent.json',
+      fetchImpl: async (url, init) => {
+        const u = String(url);
+        fetched.push(u);
+        if (u.endsWith('/ka-dhwd/consent.json')) {
+          return new Response(JSON.stringify(CONSENT), { status: 200 });
+        }
+        if (u.endsWith('/ka-dhwd/locales/consent.kn.json')) {
+          return new Response(
+            JSON.stringify({ documents: { terms: { '1': { title: 'ನಿಯಮಗಳು' } } } }),
+            { status: 200 },
+          );
+        }
+        if (u.includes('/ka-dhwd/locales/')) return new Response('not found', { status: 404 });
+        return inner(url, init);
+      },
+    });
+    const result = await loader.load();
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.value.participantConsent).toEqual(CONSENT);
+    expect(result.value.participantConsentLabels).toEqual({
+      kn: { documents: { terms: { '1': { title: 'ನಿಯಮಗಳು' } } } },
+    });
+    expect(fetched.filter((u) => u.includes('/locales/consent.'))).toEqual([
+      'https://example.invalid/blue_dot/ka-dhwd/locales/consent.hi.json',
+      'https://example.invalid/blue_dot/ka-dhwd/locales/consent.kn.json',
+    ]);
+  });
+
   it('uses the cached locale file when the fetch fails', async () => {
     const cacheDir = path.join(tmpDir, '.cache');
     const network = withTitles(NETWORK_WITH_LANGUAGES as typeof BLUE_DOT_NETWORK);

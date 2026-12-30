@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
+  ConsentLocaleFileSchema,
+  localiseConsent,
   buildEnglishLabels,
   localeFileLabels,
   localiseSchema,
@@ -165,5 +167,66 @@ describe('localiseSchema', () => {
     expect(schema).toEqual(SCHEMA);
     expect(schema).not.toBe(SCHEMA);
     expect(enumLabels).toEqual({});
+  });
+});
+
+describe('localiseConsent (signals-dpg#1277)', () => {
+  const CONSENT = {
+    documents: {
+      terms: {
+        current_version: 2,
+        versions: [
+          { version: 1, title: 'Terms v1', content: 'Old terms' },
+          {
+            version: 2,
+            title: 'Terms',
+            content: 'Write to __SUPPORT_EMAIL__',
+            effective_from: '2026-08-20',
+          },
+        ],
+      },
+      profile_creation: { current_version: 2, versions: [{ version: 2, statement: 'I agree' }] },
+    },
+  };
+  const HINDI = ConsentLocaleFileSchema.parse({
+    documents: {
+      terms: { '2': { title: 'शर्तें', content: '__SUPPORT_EMAIL__ पर लिखें' } },
+      profile_creation: { '2': { statement: 'मैं सहमत हूँ' } },
+      privacy: { '2': { title: 'गोपनीयता' } },
+    },
+  });
+
+  it('translates only the versions the file has, keeping versions and dates', () => {
+    const out = localiseConsent(CONSENT, HINDI);
+    expect(out.documents.terms.versions).toEqual([
+      { version: 1, title: 'Terms v1', content: 'Old terms' },
+      {
+        version: 2,
+        title: 'शर्तें',
+        content: '__SUPPORT_EMAIL__ पर लिखें',
+        effective_from: '2026-08-20',
+      },
+    ]);
+    expect(out.documents.profile_creation.versions[0]).toEqual({
+      version: 2,
+      statement: 'मैं सहमत हूँ',
+    });
+    expect(out.documents).not.toHaveProperty('privacy');
+  });
+
+  it('ignores a translation made for another version, and blank text', () => {
+    const stale = ConsentLocaleFileSchema.parse({
+      documents: { terms: { '3': { title: 'नई शर्तें' }, '2': { content: '  ' } } },
+    });
+    expect(localiseConsent(CONSENT, stale)).toEqual(CONSENT);
+  });
+
+  it('returns an unchanged copy with no translation, never touching the input', () => {
+    const before = structuredClone(CONSENT);
+    const out = localiseConsent(CONSENT, undefined);
+    expect(out).toEqual(CONSENT);
+    expect(out).not.toBe(CONSENT);
+    localiseConsent(CONSENT, HINDI);
+    expect(CONSENT).toEqual(before);
   });
 });

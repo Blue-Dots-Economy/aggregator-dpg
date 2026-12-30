@@ -725,6 +725,23 @@ export interface ResolvedDomain {
   goLiveRequired: string[];
 }
 
+/** One `locales/consent.<lang>.json`: translated text per document and version; see `./labels`. */
+export interface ConsentLocaleText {
+  documents?:
+    | Record<
+        string,
+        Record<
+          string,
+          {
+            title?: string | undefined;
+            content?: string | undefined;
+            statement?: string | undefined;
+          }
+        >
+      >
+    | undefined;
+}
+
 /** Nested network label text, keyed like `network.json` (signals-dpg#809); see `./labels`. */
 export type LabelTree = { [key: string]: string | LabelTree };
 
@@ -759,6 +776,12 @@ export interface ResolvedNetworkConfig {
   labels?: Record<string, LabelTree>;
   /** The language `network.json` is written in (`languages.default`, else `en`): the key of the untranslated labels. */
   labelsDefaultLocale?: string;
+  /**
+   * Translations of {@link participantConsent} per language (signals-dpg#1277),
+   * from `locales/consent.<lang>.json` beside it, keyed by document and version.
+   * Undefined when there are none.
+   */
+  participantConsentLabels?: Record<string, ConsentLocaleText>;
   /**
    * Parts of `network.json` the loader dropped as malformed.
    *

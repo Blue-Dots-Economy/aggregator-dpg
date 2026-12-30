@@ -138,7 +138,8 @@ export default async function PublicRegistrationPage({ params }: Readonly<PagePr
   const { org, slug } = await params;
 
   // 1. Resolve link metadata via the public API.
-  const outcome = await resolveLink(org, slug, await getLocale());
+  const locale = await getLocale();
+  const outcome = await resolveLink(org, slug, locale);
   if (!outcome.ok) return outcome.page;
   const resolved = outcome.link;
 
@@ -166,7 +167,7 @@ export default async function PublicRegistrationPage({ params }: Readonly<PagePr
   const uiSchema = accountOnly ? {} : await loadUiSchema(resolved.domain);
 
   // Participant Terms/Privacy content for the consent modal, read from config.
-  const participantConsent = await loadParticipantConsent();
+  const participantConsent = await loadParticipantConsent(locale);
 
   const viewProps: PublicRegistrationViewProps = {
     org,

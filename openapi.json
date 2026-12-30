@@ -41893,7 +41893,7 @@
         "tags": [
           "aggregator-config"
         ],
-        "description": "The participant `consent.json` (Terms / Privacy / profile-creation) fetched from `aggregator.network.consent_source` — the same cache-backed pull as network.json. `participant_consent` is null when no `consent_source` is configured (the web app then falls back to its on-disk copy). No auth — operator-controlled content shown on the public registration form.",
+        "description": "The participant `consent.json` (Terms / Privacy / profile-creation) fetched from `aggregator.network.consent_source` — the same cache-backed pull as network.json. Text is in the first `Accept-Language` language with a translation (`locales/consent.<lang>.json` beside `consent.json`, signals-dpg#1277) for that exact version; versions and every other field are unchanged. `participant_consent` is null when no `consent_source` is configured (the web app then falls back to its on-disk copy). No auth — operator-controlled content shown on the public registration form.",
         "responses": {
           "200": {
             "description": "Default Response",
@@ -41906,10 +41906,15 @@
                       "nullable": true,
                       "type": "object",
                       "additionalProperties": {}
+                    },
+                    "locale": {
+                      "type": "string",
+                      "description": "Language of the text: the first Accept-Language tag with a translation, else `en`."
                     }
                   },
                   "required": [
-                    "participant_consent"
+                    "participant_consent",
+                    "locale"
                   ],
                   "additionalProperties": {}
                 }

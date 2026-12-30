@@ -26,6 +26,7 @@ import {
   StatusRuleSchema,
 } from '@aggregator-dpg/network-config/interface';
 import { fieldLabel } from '@aggregator-dpg/network-config/field-errors';
+import { localiseConsent, pickLabelLocale } from '@aggregator-dpg/network-config/labels';
 import { errorResponses } from '../errors/openapi.js';
 import { getNetworkConfig } from '../services/network-config.js';
 import { config, enabledRegistrationModes, signalsUiUrls } from '../config.js';
@@ -250,20 +251,40 @@ export function registerAggregatorConfigRoutes(base: FastifyInstance): void {
         tags: ['aggregator-config'],
         summary: 'Participant registration-link consent document',
         description:
-          'The participant `consent.json` (Terms / Privacy / profile-creation) fetched from `aggregator.network.consent_source` — the same cache-backed pull as network.json. `participant_consent` is null when no `consent_source` is configured (the web app then falls back to its on-disk copy). No auth — operator-controlled content shown on the public registration form.',
+          'The participant `consent.json` (Terms / Privacy / profile-creation) fetched from `aggregator.network.consent_source` — the same cache-backed pull as network.json. Text is in the first `Accept-Language` language with a translation (`locales/consent.<lang>.json` beside `consent.json`, signals-dpg#1277) for that exact version; versions and every other field are unchanged. `participant_consent` is null when no `consent_source` is configured (the web app then falls back to its on-disk copy). No auth — operator-controlled content shown on the public registration form.',
         response: {
           200: z
-            .object({ participant_consent: z.record(z.string(), z.unknown()).nullable() })
+            .object({
+              participant_consent: z.record(z.string(), z.unknown()).nullable(),
+              locale: z
+                .string()
+                .describe(
+                  'Language of the text: the first Accept-Language tag with a translation, else `en`.',
+                ),
+            })
             .loose(),
           ...errorResponses(500, 503),
         },
       },
     },
-    async (_req, reply) => {
+    async (req, reply) => {
       const cfg = await getNetworkConfig();
+      const translations = cfg.participantConsentLabels ?? {};
+      // The network's own language is always a choice, so a visitor who
+      // prefers it is not shown a translation they ranked lower.
+      const defaultLocale = cfg.labelsDefaultLocale ?? 'en';
+      const locale = pickLabelLocale(
+        req.headers['accept-language'],
+        [defaultLocale, ...Object.keys(translations)],
+        defaultLocale,
+      );
+      const consent = cfg.participantConsent
+        ? localiseConsent(cfg.participantConsent, translations[locale])
+        : null;
       return reply
         .header('Cache-Control', 'public, max-age=60')
-        .send({ participant_consent: cfg.participantConsent ?? null });
+        .header('Vary', 'Accept-Language')
+        .send({ participant_consent: consent, locale });
     },
   );
 }

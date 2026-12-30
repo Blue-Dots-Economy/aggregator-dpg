@@ -432,6 +432,50 @@ describe('GET /v1/aggregator-config', () => {
     expect(body.participant_consent).toEqual(doc);
   });
 
+  it('GET /v1/participant-consent answers in the Accept-Language language (signals-dpg#1277)', async () => {
+    const doc = {
+      documents: {
+        terms: { current_version: 1, versions: [{ version: 1, title: 'T', content: 'c' }] },
+        privacy: { current_version: 1, versions: [{ version: 1, title: 'P', content: 'p' }] },
+      },
+    };
+    _setNetworkConfig(
+      buildBlueDotConfig({
+        participantConsent: doc,
+        participantConsentLabels: { kn: { documents: { terms: { '1': { title: 'ನಿಯಮಗಳು' } } } } },
+      }),
+    );
+
+    const kn = await app.inject({
+      method: 'GET',
+      url: '/v1/participant-consent',
+      headers: { 'accept-language': 'kn-IN' },
+    });
+    const knBody = kn.json() as { participant_consent: typeof doc; locale: string };
+    expect(knBody.locale).toBe('kn');
+    expect(knBody.participant_consent.documents.terms.versions[0]).toEqual({
+      version: 1,
+      title: 'ನಿಯಮಗಳು',
+      content: 'c',
+    });
+    expect(knBody.participant_consent.documents.privacy).toEqual(doc.documents.privacy);
+    expect(kn.headers['vary']).toContain('Accept-Language');
+
+    const hi = await app.inject({
+      method: 'GET',
+      url: '/v1/participant-consent',
+      headers: { 'accept-language': 'hi' },
+    });
+    expect(hi.json()).toEqual({ participant_consent: doc, locale: 'en' });
+
+    const englishFirst = await app.inject({
+      method: 'GET',
+      url: '/v1/participant-consent',
+      headers: { 'accept-language': 'en-US,en;q=0.9,kn;q=0.8' },
+    });
+    expect(englishFirst.json()).toEqual({ participant_consent: doc, locale: 'en' });
+  });
+
   it('GET /v1/participant-consent returns null when no consent_source is configured', async () => {
     _setNetworkConfig(buildBlueDotConfig());
 
