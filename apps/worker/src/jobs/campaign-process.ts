@@ -89,6 +89,9 @@ export async function processCampaignJob(
       decryptChunk: config.CAMPAIGN_DECRYPT_CHUNK,
       fieldSet: config.CAMPAIGN_EXPORT_FIELDS,
       recipientMode: config.CAMPAIGN_EXPORT_RECIPIENT,
+      ...(config.SIGNALSTACK_ACTING_ORG_ID
+        ? { networkSignalsOrgId: config.SIGNALSTACK_ACTING_ORG_ID }
+        : {}),
       emailSendConcurrency: config.EMAIL_SEND_CONCURRENCY,
       ...(config.EXPORT_NETWORK_ADMIN_EMAIL
         ? { networkAdminEmail: config.EXPORT_NETWORK_ADMIN_EMAIL }

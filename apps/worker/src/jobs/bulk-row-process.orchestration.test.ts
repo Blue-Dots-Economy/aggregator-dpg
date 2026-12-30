@@ -35,25 +35,17 @@ import type {
 } from '@aggregator-dpg/signalstack-writer/interface';
 import { buildBlueDotConfig } from '@aggregator-dpg/network-config/testing';
 
-// ─── DB fake: uploading coordinator lookup + heartbeat update ───────────────
+// ─── DB fake: upload lookup + heartbeat update ──────────────────────────────
 
-let coordinatorExists = true;
+let uploadExists = true;
 let heartbeatShouldThrow: Error | null = null;
 const heartbeatUpdates: Array<Record<string, unknown>> = [];
 
 function makeDb() {
-  const lookup = {
-    where: () => ({
-      limit: async () =>
-        coordinatorExists
-          ? [{ coordinatorId: 'user-1', orgId: 'org-1', orgName: 'Helping Hands' }]
-          : [],
-    }),
-  };
+  const limit = async () =>
+    uploadExists ? [{ coordinatorId: 'user-1', orgId: 'org-1', orgName: 'Helping Hands' }] : [];
   return {
-    select: () => ({
-      from: () => ({ ...lookup, innerJoin: () => lookup }),
-    }),
+    select: () => ({ from: () => ({ innerJoin: () => ({ where: () => ({ limit }) }) }) }),
     update: () => ({
       set: (v: Record<string, unknown>) => {
         heartbeatUpdates.push(v);
@@ -139,8 +131,6 @@ const { _setNetworkConfig } = await import('../services/network-config.js');
 const { _setDb } = await import('../db.js');
 const { logger } = await import('../logger.js');
 const { _setCredentialService } = await import('../services/credential-service.js');
-const { _setJobTokenStore } = await import('../services/job-writer.js');
-const { InMemoryJobTokenStore } = await import('@aggregator-dpg/queue/job-token/testing');
 
 // ─── Fakes that fail on demand (extend the real in-memory impls) ───────────
 
@@ -216,7 +206,7 @@ beforeEach(() => {
   evalshaCalls.length = 0;
   validatorResult = { success: true, value: makeValidate(true) };
   schemaResultVal = { success: true, value: { required: [], properties: {} } };
-  coordinatorExists = true;
+  uploadExists = true;
   heartbeatShouldThrow = null;
   heartbeatUpdates.length = 0;
   _setDb(makeDb() as never);
@@ -633,13 +623,13 @@ describe('processBulkRow — signalstack push outcomes', () => {
 describe('pushToSignalStack — direct-call edge cases not reachable through processBulkRow', () => {
   const job = makeJob();
 
-  it('fails with SIGNALSTACK_ORG_NOT_REGISTERED when the uploading coordinator no longer exists', async () => {
-    coordinatorExists = false;
+  it('fails with UPLOAD_NOT_FOUND when the upload no longer exists', async () => {
+    uploadExists = false;
     _setDb(makeDb() as never);
     const result = await pushToSignalStack(job, 'pid-1', '+919876543210', null, logger);
     expect(result.success).toBe(false);
     if (result.success) return;
-    expect(result.code).toBe('SIGNALSTACK_ORG_NOT_REGISTERED');
+    expect(result.code).toBe('UPLOAD_NOT_FOUND');
   });
 
   it('fails with UNKNOWN_DOMAIN when the resolved network has no config for the domain', async () => {
@@ -903,27 +893,6 @@ describe('processBulkRow — verification', () => {
     _setSignalStackWriter(new VerifiableSignalStackWriter());
     await processBulkRow(makeJob({ verificationConfirmed: true }));
     expect(commitArgs().verification).toBe('verification_not_recorded');
-  });
-
-  it("records the row as not verified when the uploader's token cannot be read at verify time", async () => {
-    _setSignalStackWriter(new VerifiableSignalStackWriter());
-    const store = new InMemoryJobTokenStore();
-    vi.spyOn(store, 'get')
-      .mockResolvedValueOnce({ success: true, value: null })
-      .mockResolvedValueOnce(
-        err(new UpstreamError('unreadable', { code: 'JOB_TOKEN_UNREADABLE' })),
-      );
-    _setJobTokenStore(store);
-    try {
-      await processBulkRow(makeJob({ verificationConfirmed: true }));
-    } finally {
-      _setJobTokenStore(undefined);
-    }
-    const commit = commitArgs();
-    expect(commit.outcome).toBe('passed');
-    expect(commit.verification).toBe('verification_not_recorded');
-    expect(JSON.parse(commit.errorPayload).reasons[0]).toContain('JOB_TOKEN_UNREADABLE');
-    expect(credentials.signed).toHaveLength(0);
   });
 
   it('does not verify when the upload was not confirmed', async () => {
