@@ -9,10 +9,9 @@
 process.env.SUPPORT_EMAIL = 'support@org.com, ops@org.com';
 process.env.SUPPORT_CC_EMAIL = 'cc@org.com';
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
-import { FakeMailer, _setMailer } from '@aggregator-dpg/mailer';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import { _setSupportRateChecker } from '../services/support-rate.js';
 import {
@@ -21,6 +20,13 @@ import {
   buildCoordinatorActor,
   _setActorResolver,
 } from '../services/auth/actor/index.js';
+import {
+  DisabledNotificationClient,
+  NotifyTransportError,
+} from '@aggregator-dpg/notification-client';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { err, ok } from '@aggregator-dpg/shared-primitives/result';
+import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
 
 /** A complete, valid submission body; override per-test. */
 function validBody(overrides: Record<string, unknown> = {}) {
@@ -37,7 +43,7 @@ function validBody(overrides: Record<string, unknown> = {}) {
 
 describe('support routes (SUPPORT_EMAIL configured)', () => {
   let app: FastifyInstance;
-  let mailer: FakeMailer;
+  let notify: NotificationClientFake;
 
   beforeEach(async () => {
     _resetJwks();
@@ -66,8 +72,8 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
       throw new Error('invalid token');
     });
 
-    mailer = new FakeMailer();
-    _setMailer(mailer);
+    notify = new NotificationClientFake();
+    _setEmailTransport(new NotifyEmailTransport(notify, 15_000));
 
     // Every case here submits as the same user, and the per-user rate limit
     // (#551) is real when Redis is reachable — without this override the later
@@ -86,7 +92,7 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
 
   afterEach(async () => {
     await app?.close();
-    _setMailer(null);
+    _setEmailTransport(null);
     _setAccessTokenVerifier(null);
     _setSupportRateChecker(null);
     _setActorResolver(null);
@@ -108,8 +114,8 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
       payload: validBody({ name: 'Org Owner', email: 'owner@org.com' }),
     });
     expect(res.statusCode).toBe(201);
-    expect(mailer.outbox).toHaveLength(1);
-    expect(mailer.outbox[0]!.replyTo).toBe('owner@org.com');
+    expect(notify.sent).toHaveLength(1);
+    expect(notify.sent[0]!.reply_to).toBe('owner@org.com');
   });
 
   it('refuses a coordinator who has not activated yet', async () => {
@@ -121,7 +127,7 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
     });
     expect(res.statusCode).toBe(403);
     expect(res.json()).toMatchObject({ error: { code: 'NOT_APPROVED' } });
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('refuses a token with no user_id that belongs to no account', async () => {
@@ -132,7 +138,7 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
       payload: validBody(),
     });
     expect(res.statusCode).toBe(403);
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('sends the support email to all TO + CC recipients and returns 201, with Reply-To + reference', async () => {
@@ -147,15 +153,16 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
     // L1: the generated reference is returned to the caller (parity with signals-dpg).
     expect((res.json() as { reference: string }).reference).toMatch(/^SUP-\d{8}-[A-Z0-9]{6}$/);
 
-    expect(mailer.outbox).toHaveLength(1);
-    const sent = mailer.outbox[0]!;
-    // Multiple TO addresses normalised to a comma-joined list.
-    expect(sent.to).toBe('support@org.com, ops@org.com');
-    expect(sent.cc).toBe('cc@org.com');
-    expect(sent.replyTo).toBe('asha@example.com');
-    expect(sent.subject).toMatch(/^Issue Number: SUP-\d{8}-[A-Z0-9]{6} — Complaint from Asha K/);
-    expect(sent.html).toContain('It broke');
-    expect(sent.text).toContain('It broke');
+    expect(notify.sent).toHaveLength(1);
+    const sent = notify.sent[0]!;
+    expect(sent.to).toEqual({ email: 'support@org.com' });
+    expect(sent.cc).toEqual(['ops@org.com', 'cc@org.com']);
+    expect(sent.reply_to).toBe('asha@example.com');
+    expect(sent.variables).toMatchObject({
+      type: 'Complaint',
+      name: 'Asha K',
+      details: 'It broke',
+    });
   });
 
   it('uses the SUBMITTED (editable) name/email/phone, not the token claims', async () => {
@@ -171,11 +178,14 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
       }),
     });
     expect(res.statusCode).toBe(201);
-    const sent = mailer.outbox[0]!;
-    expect(sent.subject).toContain('Support Request from Different Name');
-    expect(sent.replyTo).toBe('typed@example.com');
-    expect(sent.text).toContain('typed@example.com');
-    expect(sent.text).toContain('+918012345678');
+    const sent = notify.sent[0]!;
+    expect(sent.reply_to).toBe('typed@example.com');
+    expect(sent.variables).toMatchObject({
+      type: 'Support Request',
+      name: 'Different Name',
+      email: 'typed@example.com',
+      phone: '+918012345678',
+    });
   });
 
   it('returns 400 when consent is not true and does not send anything', async () => {
@@ -186,7 +196,7 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
       payload: validBody({ consent: false }),
     });
     expect(res.statusCode).toBe(400);
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('returns 400 when neither email nor phone is provided', async () => {
@@ -200,7 +210,7 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
       payload: body,
     });
     expect(res.statusCode).toBe(400);
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('accepts a landline but refuses a +91 number without 10 digits', async () => {
@@ -223,9 +233,7 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
       payload: validBody({ phone: '098765 43210' }),
     });
     expect(res.statusCode).toBe(201);
-    const sent = mailer.outbox[0]!;
-    expect(sent.text).toContain('+919876543210');
-    expect(sent.text).not.toContain('098765 43210');
+    expect(notify.sent[0]!.variables.phone).toBe('+919876543210');
   });
 
   it('refuses a phone with letters in it', async () => {
@@ -236,7 +244,7 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
       payload: validBody({ phone: '9876543210abc' }),
     });
     expect(res.statusCode).toBe(400);
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('accepts a submission with only a phone (no email) and adds no Reply-To', async () => {
@@ -249,8 +257,7 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
       payload: body,
     });
     expect(res.statusCode).toBe(201);
-    const sent = mailer.outbox[0]!;
-    expect(sent.replyTo).toBeUndefined();
+    expect(notify.sent[0]!).not.toHaveProperty('reply_to');
   });
 
   it('returns 400 for empty details and does not send anything', async () => {
@@ -261,7 +268,7 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
       payload: validBody({ details: '' }),
     });
     expect(res.statusCode).toBe(400);
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('returns 400 for whitespace-only details and does not send anything (M1)', async () => {
@@ -272,7 +279,7 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
       payload: validBody({ details: '   ' }),
     });
     expect(res.statusCode).toBe(400);
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
   it('returns 401 without a Bearer token', async () => {
@@ -282,11 +289,11 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
       payload: validBody(),
     });
     expect(res.statusCode).toBe(401);
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
   });
 
-  it('returns 502 SUPPORT_SEND_FAILED when the mailer send fails', async () => {
-    mailer.failOnce({ code: 'TRANSPORT_FAILED', message: 'smtp down' });
+  it('returns 502 SUPPORT_SEND_FAILED when notification-service refuses the email', async () => {
+    notify.enqueue(ok({ ok: false, status: 400, error: 'invalid_request' }));
     const res = await app.inject({
       method: 'POST',
       url: '/v1/support',
@@ -317,5 +324,126 @@ describe('support routes (SUPPORT_EMAIL configured)', () => {
   it('GET /v1/support/config requires auth', async () => {
     const res = await app.inject({ method: 'GET', url: '/v1/support/config' });
     expect(res.statusCode).toBe(401);
+  });
+  describe('through notification-service', () => {
+    const savedCc = process.env.SUPPORT_CC_EMAIL;
+
+    const submit = (overrides: Record<string, unknown> = {}) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/support',
+        headers: { authorization: 'Bearer good-token', 'x-request-id': 'req-support' },
+        payload: validBody(overrides),
+      });
+
+    beforeEach(() => {
+      // Only Date is faked, so the send's own timers still run.
+      vi.useFakeTimers({ now: new Date('2026-12-16T12:54:00Z'), toFake: ['Date'] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      process.env.SUPPORT_CC_EMAIL = savedCc;
+    });
+
+    it('sends the first SUPPORT_EMAIL as to, the rest as cc, with reply_to and a key per reference', async () => {
+      const res = await submit();
+      expect(res.statusCode).toBe(201);
+      const { reference } = res.json() as { reference: string };
+      expect(notify.sent).toHaveLength(1);
+      const event = notify.sent[0]!;
+      expect(event).toMatchObject({
+        event_type: 'aggregator.support.request',
+        to: { email: 'support@org.com' },
+        cc: ['ops@org.com', 'cc@org.com'],
+        reply_to: 'asha@example.com',
+        priority: 'normal',
+        idempotency_key: `aggregator:support:${reference}`,
+        correlation_id: 'req-support',
+      });
+      expect(event.variables).toEqual({
+        type: 'Complaint',
+        name: 'Asha K',
+        email: 'asha@example.com',
+        phone: '+919000000000',
+        details: 'It broke',
+        reference,
+        link: 'http://localhost:3000',
+        submittedAt: '16 Dec 2026, 06:24 pm IST',
+      });
+      expect(event).not.toHaveProperty('attachments');
+    });
+
+    it('de-duplicates cc, and sends a missing email as a dash without reply_to', async () => {
+      process.env.SUPPORT_CC_EMAIL = 'cc@org.com, OPS@org.com, support@org.com';
+      const res = await submit({ email: undefined, type: 'support_request' });
+      expect(res.statusCode).toBe(201);
+      const event = notify.sent[0]!;
+      expect(event.cc).toEqual(['ops@org.com', 'cc@org.com']);
+      expect(event).not.toHaveProperty('reply_to');
+      expect(event.variables).toMatchObject({ type: 'Support Request', email: '—' });
+    });
+
+    it('sends attachments as base64 with the with_attachments event', async () => {
+      const content = Buffer.alloc(16, 7);
+      const res = await submit({
+        attachments: [
+          { filename: 'evidence.png', contentType: 'image/png', data: content.toString('base64') },
+        ],
+      });
+      expect(res.statusCode).toBe(201);
+      const event = notify.sent[0]!;
+      expect(event.event_type).toBe('aggregator.support.request.with_attachments');
+      expect(event.variables).toMatchObject({
+        attachmentCount: '1',
+        attachmentList: 'evidence.png (16 B)',
+      });
+      expect(event.attachments).toEqual([
+        { filename: 'evidence.png', contentType: 'image/png', data: content.toString('base64') },
+      ]);
+    });
+
+    it('answers 502 SUPPORT_SEND_FAILED for a reply address notification-service would refuse', async () => {
+      // Valid for the form (at most 320 characters) but over notification-service's 254.
+      const longEmail = `asha@${Array.from({ length: 5 }, () => 'x'.repeat(60)).join('.')}.org`;
+      const res = await submit({ email: longEmail });
+      expect(res.statusCode).toBe(502);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('SUPPORT_SEND_FAILED');
+      expect(notify.sent).toHaveLength(0);
+    });
+
+    it('answers 502 SUPPORT_SEND_FAILED when notification-service gives no answer', async () => {
+      notify.enqueue(
+        err(new NotifyTransportError('network down')),
+        err(new NotifyTransportError('network down')),
+      );
+      const res = await submit();
+      expect(res.statusCode).toBe(502);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('SUPPORT_SEND_FAILED');
+    });
+
+    it('answers 503 SUPPORT_NOT_CONFIGURED without the notification-service settings, using no rate slot', async () => {
+      _setEmailTransport(new NotifyEmailTransport(new DisabledNotificationClient(), 15_000));
+      let rateChecks = 0;
+      _setSupportRateChecker(async () => {
+        rateChecks += 1;
+        return { allowed: true, retryAfterSeconds: 0 };
+      });
+      const res = await submit();
+      expect(res.statusCode).toBe(503);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('SUPPORT_NOT_CONFIGURED');
+      expect(rateChecks).toBe(0);
+    });
+
+    it('GET /v1/support/config reports enabled=false without the notification-service settings', async () => {
+      _setEmailTransport(new NotifyEmailTransport(new DisabledNotificationClient(), 15_000));
+      const res = await app.inject({
+        method: 'GET',
+        url: '/v1/support/config',
+        headers: { authorization: 'Bearer good-token' },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ enabled: false, maxFiles: 3 });
+    });
   });
 });

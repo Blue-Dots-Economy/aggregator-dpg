@@ -1,0 +1,16 @@
+{
+  "template_key": "aggregator.export.ready",
+  "values": {
+    "orgId": "org-7f3a",
+    "purpose": "Q3 \"audit\" — Asha's team & <ops>",
+    "exported": "3",
+    "skipped": "1",
+    "downloadUrl": "https://storage.example.org/campaign-exports/org-7f3a/job-1.csv?X-Amz-Expires=3600&X-Amz-Signature=abc123",
+    "expiresAt": "01 Aug 2026, 01:00 UTC"
+  },
+  "live": {
+    "subject": "PII export ready — 3 records",
+    "html": "<div style=\"font-family:sans-serif;font-size:14px;line-height:1.5\"><p>A participant PII export is ready.</p><ul><li>Requested by org: <strong>org-7f3a</strong></li><li>Purpose: Q3 \"audit\" — Asha's team &amp; &lt;ops&gt;</li><li>Records exported: <strong>3</strong></li><li>Skipped (not found / not owned): <strong>1</strong></li></ul><p><a href=\"https://storage.example.org/campaign-exports/org-7f3a/job-1.csv?X-Amz-Expires=3600&amp;X-Amz-Signature=abc123\">Download the export</a> before <strong>01 Aug 2026, 01:00 UTC</strong>.</p><p style=\"color:#a00\">After that the link stops working and the file is <strong>permanently deleted</strong> from storage — so download it now. The file contains personal data; do not forward this link.</p></div>",
+    "text": "A participant PII export is ready.\n\nRequested by org: org-7f3a\nPurpose: Q3 \"audit\" — Asha's team & <ops>\nRecords exported: 3\nSkipped (not found / not owned): 1\n\nDownload it before 01 Aug 2026, 01:00 UTC:\nhttps://storage.example.org/campaign-exports/org-7f3a/job-1.csv?X-Amz-Expires=3600&X-Amz-Signature=abc123\n\nAfter that the link stops working and the file is permanently deleted from storage — so download it now. The file contains personal data; do not forward this link."
+  }
+}

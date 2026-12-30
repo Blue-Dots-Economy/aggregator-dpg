@@ -1099,6 +1099,7 @@
       "clear": "Clear all",
       "sent": "{count, plural, =0 {No invites sent} one {# invite sent} other {# invites sent}}",
       "not_sent": "Not sent:",
+      "not_emailed": "{count, plural, one {# invite (created, but its email couldn't be sent; send it again)} other {# invites (created, but their emails couldn't be sent; send them again)}}",
       "reason": {
         "active": "already a [[user]] here",
         "pending": "already registered, waiting to verify their email",

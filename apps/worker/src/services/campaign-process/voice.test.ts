@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ok, err } from '@aggregator-dpg/shared-primitives/result';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
 import type { Result } from '@aggregator-dpg/shared-primitives/result';
 import {
   AuthError,
@@ -256,7 +257,7 @@ function harness(
       fetchDecryptedProfiles: async () => ok({ profiles: [], skipped: [] }),
       putObject: async () => undefined,
       signDownloadUrl: async () => ({ url: '', key: '', expiresAt: '' }),
-      sendMail: async () => ({ ok: true, value: { messageId: 'm-1' } }),
+      notify: { client: new NotificationClientFake(), budgetMs: 1_000 },
     },
     voice: {
       fetchDecryptedProfiles: opts.fetchDecryptedProfiles ?? defaultFetch,

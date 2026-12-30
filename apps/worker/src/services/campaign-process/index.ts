@@ -6,7 +6,8 @@
  * item statuses.
  *
  * The export channel lives here (decrypt, CSV, private storage, email a signed
- * link). Voice and email live in `./voice.ts` and `./email.ts`.
+ * link). Voice and email live in `./voice.ts` and `./email.ts`. Emails go
+ * through notification-service.
  *
  * Transient failures re-throw so BullMQ retries; the job stays `processing`
  * until the last attempt, which marks it `failed`.
@@ -22,7 +23,12 @@ import type {
   SignalStackDecryptedProfiles,
   SignalStackDecryptedProfileRow,
 } from '@aggregator-dpg/signalstack-writer/interface';
-import type { SendInput, SendOk, MailerResult } from '@aggregator-dpg/mailer/interface';
+import {
+  notifyLogFields,
+  sendNotification,
+  type NotificationClientBase,
+} from '@aggregator-dpg/notification-client';
+import type { AggregatorEventType } from '@aggregator-dpg/ns-contracts/interface';
 import { buildContactExportCsv, buildDecryptedProfilesCsv } from '@aggregator-dpg/profile-csv';
 import { buildKey, type DownloadUrl } from '@aggregator-dpg/object-storage';
 import { TERMINAL_JOB_STATUSES, toAuditCounts } from '../campaign-job-client.js';
@@ -54,7 +60,7 @@ export interface CampaignJobClient {
     itemId: string,
     status: CampaignJobItemStatus,
     reason?: string,
-    /** External id this item produced (email: the mailer's message id). */
+    /** External id this item produced (email: notification-service's event id). */
     providerRef?: string,
   ): Promise<void>;
   heartbeat(jobId: string): Promise<void>;
@@ -76,14 +82,23 @@ export interface CampaignJobClient {
   countItems(jobId: string): Promise<JobStatusCounts>;
 }
 
+/** The notification-service client and the time limit of one send, retries included. */
+export interface NotifyChannel {
+  client: NotificationClientBase;
+  budgetMs: number;
+}
+
+/** The fields a send may log, from `notifyLogFields`. */
+export type NotifyLogFields = ReturnType<typeof notifyLogFields>;
+
 /** Export collaborators (decrypt, storage, mail). */
 export interface ExportCollaborators {
+  notify: NotifyChannel;
   fetchDecryptedProfiles: (
     q: SignalStackFetchDecryptedProfilesQuery,
   ) => Promise<Result<SignalStackDecryptedProfiles, BaseError>>;
   putObject: (key: string, body: Buffer, contentType: string) => Promise<void>;
   signDownloadUrl: (key: string) => Promise<DownloadUrl>;
-  sendMail: (input: SendInput) => Promise<MailerResult<SendOk>>;
 }
 
 export interface CampaignJobConfig {
@@ -114,7 +129,7 @@ export interface CampaignJobDeps {
   export: ExportCollaborators;
   /** Voice-channel collaborators (decrypt + provider). Required only when `job.channel === 'voice'`. */
   voice?: VoiceCollaborators;
-  /** Email-channel collaborators (decrypt + mailer). Required only when `job.channel === 'email'`. */
+  /** Email-channel collaborators (decrypt + sender). Required only when `job.channel === 'email'`. */
   email?: EmailCollaborators;
   config: CampaignJobConfig;
   log: CampaignLogger;
@@ -487,14 +502,6 @@ async function runExportForJob(job: RunnableJob, deps: CampaignJobDeps): Promise
     );
   }
 
-  const email = renderExportEmail({
-    orgId: job.orgId,
-    purpose: purposeOf(job) ?? '—',
-    exported: resolvedRows.length,
-    skipped: job.items.length - resolvedRows.length,
-    url: signed.url,
-    expiresAt: signed.expiresAt,
-  });
   // Do not send a second link on retry.
   if (job.notifiedAt) {
     deps.log.info({
@@ -506,22 +513,72 @@ async function runExportForJob(job: RunnableJob, deps: CampaignJobDeps): Promise
     return;
   }
 
-  const sent = await deps.export.sendMail({
-    to: recipient,
-    subject: email.subject,
-    html: email.html,
-    text: email.text,
+  const notified = await sendExportEmail(job, deps, base, recipient, {
+    orgId: job.orgId,
+    purpose: purposeOf(job) ?? '—',
+    exported: resolvedRows.length,
+    skipped: job.items.length - resolvedRows.length,
+    url: signed.url,
+    expiresAt: signed.expiresAt,
   });
-  if (!sent.ok) {
-    // Throw so BullMQ retries the job; decrypt and upload run again against the
-    // same storage key.
-    throw new Error(`campaign export email failed: ${sent.error.code}: ${sent.error.message}`);
-  }
 
   // Stamp before returning so a retry after this point cannot re-send.
   await deps.client.setNotifiedAt(job.id);
 
-  deps.log.info({ ...base, status: 'success', exported: resolvedRows.length, storage_key: key });
+  deps.log.info({
+    ...base,
+    status: 'success',
+    exported: resolvedRows.length,
+    storage_key: key,
+    ...notified,
+  });
+}
+
+const EXPORT_EVENT_TYPE: AggregatorEventType = 'aggregator.export.ready';
+
+/**
+ * Emails the export link through notification-service.
+ *
+ * A failed send throws so BullMQ retries the job; decrypt and upload run again
+ * against the same storage key. notification-service gets the same key on every
+ * retry, so it replays an email it already accepted instead of sending it again.
+ *
+ * @returns The notification-service fields to log.
+ * @throws {Error} When the email was not accepted.
+ */
+async function sendExportEmail(
+  job: ProcessingJob,
+  deps: CampaignJobDeps,
+  base: Record<string, unknown>,
+  to: string,
+  input: ExportEmailInput,
+): Promise<NotifyLogFields> {
+  const { notify } = deps.export;
+  const start = Date.now();
+  const outcome = await sendNotification(
+    {
+      event_type: EXPORT_EVENT_TYPE,
+      to: { email: to },
+      variables: {
+        orgId: input.orgId,
+        purpose: input.purpose,
+        exported: String(input.exported),
+        skipped: String(input.skipped),
+        downloadUrl: input.url,
+        expiresAt: formatExpiry(input.expiresAt),
+      },
+      priority: 'normal',
+      idempotency_key: `aggregator:export:${job.id}`,
+      ...(job.requestId ? { correlation_id: job.requestId } : {}),
+    },
+    { client: notify.client, budgetMs: notify.budgetMs },
+  );
+  const fields = notifyLogFields(EXPORT_EVENT_TYPE, outcome);
+  if (outcome.result !== 'accepted') {
+    deps.log.warn({ ...base, status: 'failure', latency_ms: Date.now() - start, ...fields });
+    throw new Error(`campaign export email failed: ns_${outcome.code}`);
+  }
+  return fields;
 }
 
 /** Reads the `purpose` metadata pair off a job, if present. */
@@ -537,11 +594,6 @@ interface ExportEmailInput {
   skipped: number;
   url: string;
   expiresAt: string;
-}
-
-/** Escapes the few HTML metacharacters that can appear in org id / purpose. */
-function esc(value: string): string {
-  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
 /**
@@ -562,36 +614,4 @@ function formatExpiry(iso: string): string {
     timeZone: 'UTC',
   }).format(when);
   return `${formatted} UTC`;
-}
-
-/** Renders the export-ready email. It holds the link only, never PII. */
-function renderExportEmail(i: ExportEmailInput): { subject: string; html: string; text: string } {
-  const subject = `PII export ready — ${i.exported} records`;
-  const text = [
-    'A participant PII export is ready.',
-    '',
-    `Requested by org: ${i.orgId}`,
-    `Purpose: ${i.purpose}`,
-    `Records exported: ${i.exported}`,
-    `Skipped (not found / not owned): ${i.skipped}`,
-    '',
-    `Download it before ${formatExpiry(i.expiresAt)}:`,
-    i.url,
-    '',
-    'After that the link stops working and the file is permanently deleted from storage — so download it now. The file contains personal data; do not forward this link.',
-  ].join('\n');
-  const html = [
-    '<div style="font-family:sans-serif;font-size:14px;line-height:1.5">',
-    '<p>A participant PII export is ready.</p>',
-    '<ul>',
-    `<li>Requested by org: <strong>${esc(i.orgId)}</strong></li>`,
-    `<li>Purpose: ${esc(i.purpose)}</li>`,
-    `<li>Records exported: <strong>${i.exported}</strong></li>`,
-    `<li>Skipped (not found / not owned): <strong>${i.skipped}</strong></li>`,
-    '</ul>',
-    `<p><a href="${esc(i.url)}">Download the export</a> before <strong>${formatExpiry(i.expiresAt)}</strong>.</p>`,
-    '<p style="color:#a00">After that the link stops working and the file is <strong>permanently deleted</strong> from storage — so download it now. The file contains personal data; do not forward this link.</p>',
-    '</div>',
-  ].join('');
-  return { subject, html, text };
 }
