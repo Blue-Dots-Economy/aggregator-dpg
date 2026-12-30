@@ -191,7 +191,7 @@ describe('Signals post-submit redirect', () => {
     // navigates away from.
     expect(assign).not.toHaveBeenCalled();
     await tick(1);
-    expect(assign).toHaveBeenCalledWith(SIGNALS_URL);
+    expect(assign).toHaveBeenCalledWith(`${SIGNALS_URL}?lang=en`);
   });
 
   it('shows no standalone countdown line — the button is the only countdown', async () => {
@@ -210,7 +210,7 @@ describe('Signals post-submit redirect', () => {
     // Full countdown still on the clock — the click must not wait it out.
     expect(continueLabel()).toBe('Continue to Signals (4)');
     fireEvent.click(continueButton() as HTMLElement);
-    expect(assign).toHaveBeenCalledWith(SIGNALS_URL);
+    expect(assign).toHaveBeenCalledWith(`${SIGNALS_URL}?lang=en`);
     // Clicking cancels the tick, so a slow or blocked navigation cannot be
     // followed by a second `assign` when the countdown would have hit zero.
     await tick(6);
@@ -224,7 +224,7 @@ describe('Signals post-submit redirect', () => {
     // state at 0 AND fires `assign` in the same effect pass, so the render at
     // `redirectIn === 0` is the one left on screen afterwards.
     await tick(4);
-    expect(assign).toHaveBeenCalledWith(SIGNALS_URL);
+    expect(assign).toHaveBeenCalledWith(`${SIGNALS_URL}?lang=en`);
     // The number-less label takes over rather than "(0)".
     expect(continueLabel()).toBe('Continue to Signals');
     expect(continueLabel()).not.toMatch(/\d/);
@@ -308,7 +308,7 @@ describe('Signals post-submit redirect', () => {
     });
     expect(continueLabel()).toBe('Continue to Signals (4)');
     await tick(4);
-    expect(assign).toHaveBeenCalledWith(SIGNALS_URL);
+    expect(assign).toHaveBeenCalledWith(`${SIGNALS_URL}?lang=en`);
   });
 
   it('keeps the plain success panel when the domain has no configured URL', async () => {
@@ -393,7 +393,7 @@ describe('Signals post-submit redirect', () => {
     expect(continueLabel()).toBe('Continue to Signals (2)');
     await tick(2);
     expect(assign).toHaveBeenCalledTimes(1);
-    expect(assign).toHaveBeenCalledWith(SIGNALS_URL);
+    expect(assign).toHaveBeenCalledWith(`${SIGNALS_URL}?lang=en`);
   });
 
   it('loses the final tick to a Register another click that lands in the same flush', async () => {
@@ -484,7 +484,7 @@ describe('Signals post-submit redirect through the consent gate', () => {
     expect(continueLabel()).toBe('Continue to Signals (4)');
     await tick(4);
     expect(assign).toHaveBeenCalledTimes(1);
-    expect(assign).toHaveBeenCalledWith(SIGNALS_URL);
+    expect(assign).toHaveBeenCalledWith(`${SIGNALS_URL}?lang=en`);
   });
 
   it('does not open the gate a second time or double-arm the countdown', async () => {
