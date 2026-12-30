@@ -59,9 +59,10 @@ docker-compose.dev.yml --profile storage up -d --build`. Four things that matter
   at `mailpit:1025`, so OTP codes land in mailpit (`http://localhost:8025`)
   instead of trying real SMTP. The api and worker send every email (invites,
   support, campaigns) through notification-service, which only the
-  `local-setup/` stack runs (`local-setup/LOCAL_SETUP.md` §11). Without it they
-  start but send no email: every send is refused as `not_configured`, so no
-  invite or support mail reaches mailpit.
+  `local-setup/` stack runs (`local-setup/LOCAL_SETUP.md` §11). Without it the
+  root compose starts them with `EMAIL_DISABLED=true` and they send no email:
+  every send is refused as `not_configured`, so no invite or support mail
+  reaches mailpit.
 - **Flows that wait for an aggregator email need notification-service.** Those
   are the invite link in Phase 2 and Phase 3 flows 1, 2, 3 and 9. On this
   stack, report each as a **SKIP** with the reason "no notification-service on

@@ -162,9 +162,12 @@ cp apps/web/.env.example apps/web/.env
 APPROVAL_TOKEN_SECRET=<openssl rand -hex 32>
 
 # notification-service sends every aggregator email. The root and hybrid
-# stacks do not run it, so they send no aggregator email: leave these unset.
-# Set them only against the local-setup/ stack (LOCAL_SETUP.md §11, Track B).
-# Set both or neither: one without the other stops the API from booting.
+# stacks do not run it, so they send no aggregator email: leave these unset and
+# set EMAIL_DISABLED=true, or the API refuses to boot.
+# Set them only against the local-setup/ stack (LOCAL_SETUP.md §11, Track B),
+# and then remove EMAIL_DISABLED. Set both or neither: one without the other
+# stops the API from booting.
+EMAIL_DISABLED=true
 # NOTIFICATION_SERVICE_ENDPOINT=http://localhost:3001
 # NOTIFY_CLIENT_SECRET=<secret of the aggregator-notify Keycloak client>
 # ADMIN_EMAILS=admin@yourorg.in
