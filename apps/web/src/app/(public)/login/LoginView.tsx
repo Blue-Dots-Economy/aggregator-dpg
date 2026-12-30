@@ -23,6 +23,7 @@ export interface LoginViewProps {
  */
 export function LoginView({ returnTo, error }: LoginViewProps): JSX.Element {
   const t = useTranslations('auth');
+  const tNav = useTranslations('nav');
   const { data: cfg = DEFAULT_AGGREGATOR_CONFIG } = useAggregatorConfig();
   const brand = cfg.brand.short_name;
   // Use the light logo in dark mode, falling back to the default logo.
@@ -76,7 +77,7 @@ export function LoginView({ returnTo, error }: LoginViewProps): JSX.Element {
                 </span>
               )}
               <span className="inline-flex items-center rounded-full bg-(--bd-primary-50) px-3 py-1.5 text-[13px] font-semibold text-(--bd-primary-600) whitespace-nowrap">
-                Aggregator Portal
+                {tNav('portal_label')}
               </span>
             </div>
 
@@ -88,9 +89,7 @@ export function LoginView({ returnTo, error }: LoginViewProps): JSX.Element {
 
             {/* Registration is invite-only, so point users without an invite to
                 their organisation. */}
-            <p className="mt-6 text-[12.5px] text-ink-400">
-              Need access? Contact your organisation administrator for an invitation.
-            </p>
+            <p className="mt-6 text-[12.5px] text-ink-400">{t('need_access')}</p>
 
             <BrandAttribution rows={cfg.brand.attribution} />
           </div>

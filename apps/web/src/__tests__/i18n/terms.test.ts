@@ -37,7 +37,7 @@ describe('fillTerms', () => {
   });
 
   it('falls back to English for a term the locale does not define', () => {
-    expect(fillTerms('[[Users]] सूची', 'hi')).toBe('Team Members सूची');
+    expect(fillTerms('[[Users]] सूची', 'xx')).toBe('Team Members सूची');
   });
 
   it('leaves unknown placeholders and plain text unchanged', () => {
@@ -48,7 +48,7 @@ describe('fillTerms', () => {
 });
 
 describe('terms.json', () => {
-  it.each(['mr', 'te', 'or'])(
+  it.each(['hi', 'kn', 'mr', 'te', 'or'])(
     '%s defines every English term, so none falls back to English',
     (locale) => {
       const all: Record<string, Record<string, string>> = terms;
