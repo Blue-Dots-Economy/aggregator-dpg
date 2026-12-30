@@ -17477,11 +17477,6 @@
                     "onboarding": {
                       "type": "object",
                       "properties": {
-                        "bulk_max_rows": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
                         "presume_consent": {
                           "type": "boolean"
                         },
@@ -17539,7 +17534,6 @@
                         }
                       },
                       "required": [
-                        "bulk_max_rows",
                         "presume_consent",
                         "csv_array_delimiter",
                         "public_submit_rate",
@@ -18303,6 +18297,8 @@
                                                       "max",
                                                       "min_length",
                                                       "max_length",
+                                                      "min_items",
+                                                      "max_items",
                                                       "pattern",
                                                       "format",
                                                       "unique"

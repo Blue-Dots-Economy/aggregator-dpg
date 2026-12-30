@@ -52,7 +52,6 @@ export const InstanceSettingsResponseSchema = z.object({
     }),
   ),
   onboarding: z.object({
-    bulk_max_rows: z.number().int(),
     presume_consent: z.boolean(),
     csv_array_delimiter: z.string(),
     public_submit_rate: z.object({ window_seconds: z.number().int(), max: z.number().int() }),
@@ -115,7 +114,6 @@ async function readInstanceSettings(): Promise<InstanceSettingsResponse> {
       return d ? [{ domain: d.id, item_type: d.itemType, identity_fields: d.identity }] : [];
     }),
     onboarding: {
-      bulk_max_rows: cfg.aggregator.onboarding.bulk_max_rows,
       presume_consent: cfg.aggregator.onboarding.presume_consent,
       csv_array_delimiter: cfg.aggregator.network.csv_array_delimiter,
       public_submit_rate: {

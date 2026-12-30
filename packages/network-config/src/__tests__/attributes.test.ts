@@ -25,6 +25,12 @@ const schema = {
       uniqueItems: true,
       items: { type: 'string', enum: ['English', 'Hindi'] },
     },
+    cities: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 5,
+      items: { type: 'string', minLength: 2 },
+    },
     email: { type: 'string', format: 'email' },
     site: { type: 'string', 'x-uri': true },
     phone: { type: 'string', pattern: '^\\+[0-9]+$' },
@@ -49,6 +55,7 @@ describe('schemaAttributes', () => {
     expect(result.sections.map((s) => s.title)).toEqual(['Personal', 'Work', null]);
     expect(result.sections[0]?.attributes.map((a) => a.key)).toEqual(['name', 'age']);
     expect(result.sections[2]?.attributes.map((a) => a.key)).toEqual([
+      'cities',
       'email',
       'site',
       'phone',
@@ -57,7 +64,7 @@ describe('schemaAttributes', () => {
       'address.pin',
       'odd',
     ]);
-    expect(result.attribute_count).toBe(12);
+    expect(result.attribute_count).toBe(13);
   });
 
   it('reads label, required, private and rules', () => {
@@ -76,6 +83,18 @@ describe('schemaAttributes', () => {
       ],
     });
     expect(find('phone')?.rules).toEqual([{ rule: 'pattern', value: '^\\+[0-9]+$' }]);
+  });
+
+  it('keeps the item count of a list apart from the length of each entry', () => {
+    expect(find('cities')).toMatchObject({
+      type: 'text',
+      list: true,
+      rules: [
+        { rule: 'min_items', value: '1' },
+        { rule: 'max_items', value: '5' },
+        { rule: 'min_length', value: '2' },
+      ],
+    });
   });
 
   it('reads choices, lists and conditional attributes', () => {

@@ -24,12 +24,19 @@ export const ATTRIBUTE_TYPES = [
   'other',
 ] as const;
 
-/** The checks a schema can put on an attribute's value. */
+/**
+ * The checks a schema can put on an attribute's value.
+ *
+ * `min_items` and `max_items` count the entries of a list. On a list, every
+ * other rule applies to each entry.
+ */
 export const ATTRIBUTE_RULES = [
   'min',
   'max',
   'min_length',
   'max_length',
+  'min_items',
+  'max_items',
   'pattern',
   'format',
   'unique',
@@ -81,14 +88,14 @@ const SHOW_IF_KEY = 'x-show-if';
 /** Schema keyword that marks a text attribute as a web address. */
 const URI_MARKER_KEY = 'x-uri';
 
-/** Numeric and length keywords, with the rule each becomes. */
+/** Numeric, length and item-count keywords, with the rule each becomes. */
 const VALUE_RULES: readonly (readonly [string, AttributeRule['rule']])[] = [
   ['minimum', 'min'],
   ['maximum', 'max'],
   ['minLength', 'min_length'],
   ['maxLength', 'max_length'],
-  ['minItems', 'min_length'],
-  ['maxItems', 'max_length'],
+  ['minItems', 'min_items'],
+  ['maxItems', 'max_items'],
 ];
 
 function isObject(value: unknown): value is Json {

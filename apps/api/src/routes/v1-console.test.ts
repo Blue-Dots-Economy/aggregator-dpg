@@ -2165,13 +2165,14 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(200);
       const body = res.json() as {
         profile_types: { domain: string; identity_fields: { name: string } }[];
-        onboarding: { bulk_max_rows: number; phone_countries: { country: string; code: string }[] };
+        onboarding: { phone_countries: { country: string; code: string }[] };
         access: { rbac_mode: string; admin_emails: string[] };
         integrations: { storage: { bucket: string } };
       };
       expect(body.profile_types.map((p) => p.domain)).toEqual(buildBlueDotConfig().domainIds);
       expect(body.profile_types[0]?.identity_fields.name).toBeTruthy();
-      expect(body.onboarding.bulk_max_rows).toBeGreaterThan(0);
+      // The worker applies its own row limit, so this response does not report one.
+      expect(body.onboarding).not.toHaveProperty('bulk_max_rows');
       expect(body.onboarding.phone_countries[0]).toEqual({ country: 'IN', code: '+91' });
       expect(body.access.rbac_mode).toBe(config.RBAC_MODE);
       expect(body.integrations.storage.bucket).toBe(config.S3_BUCKET);
