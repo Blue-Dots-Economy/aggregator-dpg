@@ -58,7 +58,6 @@ export interface ProfileType {
   domain: string;
   label: string;
   verification: AttributeConfig;
-  vc: AttributeConfig;
   itemTypes: readonly ProfileItemType[];
 }
 
@@ -189,6 +188,35 @@ export type ConfigRole = 'required' | 'optional' | 'none';
 export function configRole(config: AttributeConfig, key: string): ConfigRole {
   if (config.required.includes(key)) return 'required';
   return config.optional.includes(key) ? 'optional' : 'none';
+}
+
+/** The verification level at which a profile also gets a credential. */
+export const CREDENTIAL_LEVEL = 'vc';
+
+/** The settings shown for a profile type with nothing set up. */
+const NOT_CONFIGURED: AttributeConfig = {
+  configured: false,
+  enabled: false,
+  level: null,
+  bulkUploadConfirmation: null,
+  required: [],
+  optional: [],
+};
+
+/**
+ * The settings a config tab shows for a profile type.
+ *
+ * Credentials are a level of verification, so the credential tab shows the
+ * verification settings when their level is the credential level.
+ *
+ * @param profileType - The profile type.
+ * @param kind - `verification`, or `vc` for the credential tab.
+ * @returns The settings, with `configured: false` when the tab has none.
+ */
+export function configFor(profileType: ProfileType, kind: 'verification' | 'vc'): AttributeConfig {
+  const config = profileType.verification;
+  if (kind === 'verification') return config;
+  return config.configured && config.level === CREDENTIAL_LEVEL ? config : NOT_CONFIGURED;
 }
 
 /** How a config's attributes match an item type's schema. */

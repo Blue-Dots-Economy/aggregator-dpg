@@ -1460,7 +1460,7 @@
         "hierarchy": "Hierarchy Limits",
         "roles": "Roles",
         "access_control": "Access Control",
-        "network_admins": "Network Admins",
+        "network_admin": "Network Admin",
         "support": "Support",
         "campaign": "Campaign: {name}",
         "signals": "Signals",
@@ -1503,7 +1503,7 @@
         "submit_window_seconds": "Window (Seconds)",
         "signals_ui_urls": "Signals Sign-In URLs",
         "invite_max_recipients": "Maximum Recipients per Send",
-        "pending_grace_hours": "Pending Registration Kept (Hours)",
+        "pending_kept_hours": "Pending Registration Kept (Hours)",
         "phone_countries": "Allowed Countries",
         "max_depth": "Maximum Depth",
         "max_children": "Maximum Child Organisations",
@@ -1513,7 +1513,7 @@
         "custom_roles": "Custom Roles",
         "owner_self_add": "Owner Joins Own Team",
         "rbac_mode": "Access Control Mode",
-        "admin_emails": "Admin Email Addresses",
+        "network_admin_email": "Email Address",
         "support_enabled": "Support Form Enabled",
         "support_email": "Support Address",
         "attachment_max_files": "Maximum Attachments",
@@ -1548,8 +1548,7 @@
         },
         "status": {
           "on": "Enabled",
-          "off": "Off",
-          "none": "Not Configured"
+          "off": "Off"
         },
         "fields": {
           "level": "Level",
@@ -1574,8 +1573,10 @@
         "no_config": {
           "verification": "No Verification Config for {profileType}",
           "vc": "No VC Config for {profileType}",
-          "body": "The instance config file lists no attributes for this profile type. They appear here once they are added to the file."
-        }
+          "verification_body": "The instance config file has no verification set-up for this profile type.",
+          "vc_body": "Credentials are not set up for this profile type."
+        },
+        "no_attributes": "The config lists no attributes for this profile type."
       },
       "configuration_tab_label": "Configuration settings",
       "unavailable": "These settings are not available right now. Please try again later.",

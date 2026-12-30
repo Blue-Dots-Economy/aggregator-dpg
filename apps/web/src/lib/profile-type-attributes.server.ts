@@ -81,7 +81,6 @@ const ProfileTypesSchema = z.object({
       domain: z.string().min(1),
       plural_label: text,
       verification: ConfigSchema,
-      vc: ConfigSchema,
       item_types: listOf(ItemTypeSchema),
     }),
   ),
@@ -101,7 +100,6 @@ export async function readProfileTypes(): Promise<ProfileType[] | null> {
     domain: p.domain,
     label: p.plural_label ?? p.domain,
     verification: configOf(p.verification),
-    vc: configOf(p.vc),
     itemTypes: p.item_types.map((i) => ({
       itemType: i.item_type,
       title: i.title ?? null,

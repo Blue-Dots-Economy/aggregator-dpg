@@ -16,6 +16,7 @@ import { SettingsTabs } from './SettingsTabs';
 import {
   PROFILE_TYPE_PARAM,
   configCoverage,
+  configFor,
   configRole,
   pick,
   type AttributeConfig,
@@ -70,9 +71,8 @@ function Tag({
   );
 }
 
-/** The status tag of a config: on, off, or not in the config file. */
+/** The status tag of a config: on or off. */
 function Status({ config, t }: Readonly<{ config: AttributeConfig; t: Translate }>) {
-  if (!config.configured) return <Tag tone="grey">{t('settings.verification.status.none')}</Tag>;
   return config.enabled ? (
     <Tag tone="green">
       <I.check size={11} />
@@ -124,7 +124,7 @@ function NoConfig({
           {t(`settings.verification.no_config.${tab}`, { profileType: profileType.label })}
         </h2>
         <p className="max-w-[34rem] text-[13.5px] text-ink-500">
-          {t('settings.verification.no_config.body')}
+          {t(`settings.verification.no_config.${tab}_body`)}
         </p>
       </div>
     </ConsoleSection>
@@ -133,7 +133,7 @@ function NoConfig({
 
 /**
  * The config of one profile type: a summary card, then the attributes in the
- * config. A profile type with no attributes in the config shows "No config".
+ * config. A profile type the config file does not cover shows "No config".
  */
 async function ProfileTypeConfig({
   tab,
@@ -141,12 +141,12 @@ async function ProfileTypeConfig({
   item,
 }: Readonly<{ tab: ConfigTab; profileType: ProfileType; item: string | undefined }>) {
   const t = await getTranslations('console');
-  const config = profileType[tab];
+  const config = configFor(profileType, tab);
   const itemType = pick(profileType.itemTypes, (i) => i.itemType, item);
   const coverage = itemType ? configCoverage(config, itemType) : undefined;
   const Icon = I[TAB_ICON[tab]];
   const text = (value: string | null) => value ?? DASH;
-  if (!coverage || (coverage.included === 0 && coverage.unknown.length === 0)) {
+  if (!config.configured || !coverage) {
     return <NoConfig tab={tab} profileType={profileType} t={t} />;
   }
   return (
@@ -182,16 +182,14 @@ async function ProfileTypeConfig({
               },
               {
                 label: t('settings.verification.fields.required'),
-                value: coverage
-                  ? t('settings.verification.of_included', {
-                      count: coverage.required,
-                      total: coverage.included,
-                    })
-                  : DASH,
+                value: t('settings.verification.of_included', {
+                  count: coverage.required,
+                  total: coverage.included,
+                }),
               },
             ]}
           />
-          {coverage && coverage.unknown.length > 0 ? (
+          {coverage.unknown.length > 0 ? (
             <output className="block rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900">
               {t('settings.verification.unknown_attributes', {
                 keys: coverage.unknown.join(', '),
@@ -201,16 +199,24 @@ async function ProfileTypeConfig({
           <p className="text-[13px] text-ink-500">{t('settings.verification.note_source')}</p>
         </div>
       </ConsoleSection>
-      <ProfileTypeAttributeView
-        profileType={profileType}
-        item={item}
-        path={VERIFICATION_PATH}
-        keep={{ tab, type: profileType.domain }}
-        columns={CONFIG_COLUMNS}
-        only={(attribute) => configRole(config, attribute.key) !== 'none'}
-        showSummary={false}
-        extraColumns={configColumns(tab, config, t)}
-      />
+      {coverage.included > 0 ? (
+        <ProfileTypeAttributeView
+          profileType={profileType}
+          item={item}
+          path={VERIFICATION_PATH}
+          keep={{ tab, type: profileType.domain }}
+          columns={CONFIG_COLUMNS}
+          only={(attribute) => configRole(config, attribute.key) !== 'none'}
+          showSummary={false}
+          extraColumns={configColumns(tab, config, t)}
+        />
+      ) : (
+        <ConsoleSection>
+          <p className="py-4 text-[13.5px] text-ink-700">
+            {t('settings.verification.no_attributes')}
+          </p>
+        </ConsoleSection>
+      )}
     </>
   );
 }

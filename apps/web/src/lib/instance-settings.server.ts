@@ -72,10 +72,10 @@ const InstanceSettingsSchema = z.object({
     csv_array_delimiter: text,
     public_submit_rate: group({ window_seconds: count, max: count }),
     invite_max_recipients: count,
-    registration_pending_grace_ms: count,
+    registration_pending_kept_ms: count,
     phone_countries: groups({ country: text, code: text }),
   }),
-  access: group({ rbac_mode: text, admin_emails: texts }),
+  access: group({ rbac_mode: text, network_admin_email: text }),
   communication: group({
     support: group({
       enabled: flag,

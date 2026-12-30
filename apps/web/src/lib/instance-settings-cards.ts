@@ -201,8 +201,8 @@ function allCards(
           rows: [
             { field: 'invite_max_recipients', value: settings?.onboarding?.invite_max_recipients },
             {
-              field: 'pending_grace_hours',
-              value: hours(settings?.onboarding?.registration_pending_grace_ms),
+              field: 'pending_kept_hours',
+              value: hours(settings?.onboarding?.registration_pending_kept_ms),
             },
           ],
         },
@@ -243,8 +243,8 @@ function allCards(
           rows: [{ field: 'rbac_mode', value: settings?.access?.rbac_mode }],
         },
         {
-          card: 'network_admins',
-          rows: [{ field: 'admin_emails', value: settings?.access?.admin_emails }],
+          card: 'network_admin',
+          rows: [{ field: 'network_admin_email', value: settings?.access?.network_admin_email }],
         },
       ];
 

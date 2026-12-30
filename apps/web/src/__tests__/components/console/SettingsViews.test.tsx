@@ -71,7 +71,6 @@ const seeker: ProfileType = {
     required: ['name', 'location', 'phone'],
     optional: [],
   },
-  vc: NO_CONFIG,
   itemTypes: [
     {
       itemType: 'seeker_profile',
@@ -117,7 +116,6 @@ const provider: ProfileType = {
   domain: 'provider',
   label: 'Providers',
   verification: { ...NO_CONFIG, configured: true },
-  vc: NO_CONFIG,
   itemTypes: [
     {
       itemType: 'job',
@@ -301,15 +299,34 @@ describe('VerificationSettings', () => {
     expect(screen.getAllByRole('navigation')).toHaveLength(1);
   });
 
-  it('shows "No config" when the file has no block or lists no attributes', async () => {
+  it('shows "No VC Config" while verification is not at the credential level', async () => {
     await renderResolved(
       <VerificationSettings tab="vc" profileTypes={profileTypes} type="seeker" item={undefined} />,
     );
-    expect(screen.getByText(/no_config\.vc.*Seekers/)).toBeInTheDocument();
+    expect(screen.getByText(/no_config\.vc .*Seekers/)).toBeInTheDocument();
+    expect(screen.getByText('settings.verification.no_config.vc_body')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('shows "No config" for a profile type whose block lists no attributes', async () => {
+  it('shows the verification set-up on the VC tab at the credential level', async () => {
+    const credentialed: ProfileType = {
+      ...seeker,
+      verification: { ...seeker.verification, level: 'vc' },
+    };
+    await renderResolved(
+      <VerificationSettings
+        tab="vc"
+        profileTypes={[credentialed]}
+        type="seeker"
+        item={undefined}
+      />,
+    );
+    expect(screen.getByText('settings.verification.status.on')).toBeInTheDocument();
+    expect(screen.getByText('settings.verification.columns.vc.required')).toBeInTheDocument();
+    expect(screen.getAllByText('settings.verification.required')).toHaveLength(3);
+  });
+
+  it('shows a config that lists no attributes with its status, not as "No config"', async () => {
     await renderResolved(
       <VerificationSettings
         tab="verification"
@@ -318,7 +335,27 @@ describe('VerificationSettings', () => {
         item={undefined}
       />,
     );
-    expect(screen.getByText(/no_config\.verification.*Providers/)).toBeInTheDocument();
+    expect(screen.getByText('settings.verification.status.off')).toBeInTheDocument();
+    expect(screen.getByText(/of_total.*"count":0.*"total":1/)).toBeInTheDocument();
+    expect(screen.getByText('settings.verification.no_attributes')).toBeInTheDocument();
+    expect(screen.queryByText(/no_config/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('shows "No Verification Config" when the file has no block for the profile type', async () => {
+    const bare: ProfileType = { ...provider, verification: NO_CONFIG };
+    await renderResolved(
+      <VerificationSettings
+        tab="verification"
+        profileTypes={[bare]}
+        type={undefined}
+        item={undefined}
+      />,
+    );
+    expect(screen.getByText(/no_config\.verification .*Providers/)).toBeInTheDocument();
+    expect(
+      screen.getByText('settings.verification.no_config.verification_body'),
+    ).toBeInTheDocument();
   });
 
   it('says the profile types are unavailable when the read failed', async () => {

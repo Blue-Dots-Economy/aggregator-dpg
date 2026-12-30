@@ -36,10 +36,10 @@ const data: SettingsData = {
       csv_array_delimiter: '|',
       public_submit_rate: { window_seconds: 60, max: 20 },
       invite_max_recipients: 10,
-      registration_pending_grace_ms: 7_200_000,
+      registration_pending_kept_ms: 7_200_000,
       phone_countries: [{ country: 'IN', code: '+91' }],
     },
-    access: { rbac_mode: 'log', admin_emails: ['na@net.org'] },
+    access: { rbac_mode: 'log', network_admin_email: 'na@net.org' },
     communication: {
       support: {
         enabled: false,
@@ -121,7 +121,7 @@ describe('settingsCards', () => {
 
   it('shows sizes in megabytes and the pending time in hours', () => {
     expect(valueOf('onboarding', 'bulk_max_mb')).toBe(5);
-    expect(valueOf('onboarding', 'pending_grace_hours')).toBe(2);
+    expect(valueOf('onboarding', 'pending_kept_hours')).toBe(2);
     expect(valueOf('communication', 'attachment_max_mb')).toBe(10);
   });
 
@@ -156,7 +156,7 @@ describe('settingsCards', () => {
       config: { ...data.config, bulk_upload_max_bytes: null },
     };
     const rows = settingsCards('onboarding', partial, ['en']).flatMap((c) => c.rows);
-    expect(rows.find((r) => r.field === 'pending_grace_hours')?.value).toBeUndefined();
+    expect(rows.find((r) => r.field === 'pending_kept_hours')?.value).toBeUndefined();
     expect(rows.find((r) => r.field === 'bulk_max_mb')?.value).toBeUndefined();
     expect(rows.some((r) => typeof r.value === 'number' && Number.isNaN(r.value))).toBe(false);
   });

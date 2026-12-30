@@ -26,7 +26,7 @@ const CARD_ICON: Readonly<Record<string, IconName>> = {
   hierarchy: 'briefcase',
   roles: 'user',
   access_control: 'shield',
-  network_admins: 'lock',
+  network_admin: 'lock',
   support: 'mail',
   campaign: 'bell',
   signals: 'link',
