@@ -299,6 +299,18 @@ WHERE j.status IN ('completed', 'partial', 'failed')
   AND a.id IS NULL;
 ```
 
+## Verification configs (`/v1/instance/verification/configs/*`)
+
+A verification config names the attributes of one profile type and schema version that a config type (`vc` today) uses, each with a required flag. Table `verification_configs` (migration 0047), store `services/verification-config/`, routes `routes/v1-instance-verification-configs.ts`: `list`, `create`, `read/:config_id`, `update/:config_id` (PATCH) and `retire/:config_id`, all for the network admin (`network.administer`; anyone else gets 403).
+
+- **Checks.** The body passes its Zod schema first. Then `checkVerificationConfig` (`@aggregator-dpg/network-config/verification-config`) checks the content against the item schemas of the loaded network config and `CREDENTIAL_PROVIDERS`. An update checks the stored config with the patch applied. A broken rule answers `400 schema_validation` with one `errors[]` entry per field (`pointer`, `code`, `detail`). The store checks uniqueness, the version and the retired state.
+- **Versions.** `ETag` is the config's `version` in quotes. Update and retire need `If-Match`: 428 when it is missing, a wildcard or a weak tag; 412 when it is not the stored version. Retiring a retired config answers 200. A retired config is never made active again.
+- **Create retries.** `Idempotency-Key` uses the shared idempotency store, scoped to the admin.
+- **`unknown_keys`** is computed on every response from the schemas this process loaded. It is not stored and not cached.
+- **Cache.** `getVerificationConfigStore()` returns the Postgres store behind `CachedVerificationConfigStore` (`cached.ts`), which keeps `read`, `list` and `findActive` results in Redis for `VERIFICATION_CONFIG_CACHE_TTL_SECONDS` (default 300; `0` turns the cache off). Keys carry a generation number held at `verification-configs:generation`. A successful create, update or retire increases it, so every older entry on every replica is no longer read. When Redis has no generation it is set once (`SET NX`) to the current time in milliseconds, which is above every generation used before. "Not found" and errors are not cached. A Redis failure or a call over `VERIFICATION_CONFIG_CACHE_TIMEOUT_MS` sends the read to the database with a warning; a failed increase after a write is logged as an error and the write stands, so cached reads can be stale for at most the time limit. `If-Match` is never checked against the cache: the update route reads the row with the store's `readFresh`, and update and retire check the version on the row in the Postgres store.
+- **Settings.** `VERIFICATION_CONFIG_CACHE_TTL_SECONDS`, `VERIFICATION_CONFIG_CACHE_TIMEOUT_MS` (default 250), and `CREDENTIAL_PROVIDERS`: comma-separated lower-case kebab-case provider keys, default empty. With an empty list no config may name a `credential_provider`. The list is served as `verification.credential_providers` on `GET /v1/instance/settings`.
+- **Issuing code** reads the active config of a scope with `findActiveVerificationConfig(configType, profileType, schemaVersion)` from the service index, which uses the same cache.
+
 ## Tests
 
 Mixed convention within this app: most route/service files have a sibling `*.test.ts` (e.g. `aggregator-approvals.test.ts`), but several service subpackages use a `__tests__/` folder instead (`services/idp-admin/__tests__/`, `services/user-store/__tests__/`). Either is fine here; match whichever convention the file you're touching already uses. One `.integration.test.ts` exists (`services/idp-admin/keycloak.integration.test.ts`), excluded from `pnpm -w test` per the repo-wide rule.

@@ -2260,8 +2260,25 @@ describe('console routes /v1/user, /v1/org', () => {
           "profile_types[].identity_fields.name",
           "profile_types[].identity_fields.phone",
           "profile_types[].item_type",
+          "verification.credential_providers[]",
         ]
       `);
+    });
+
+    it('lists the credential providers the deployment allows', async () => {
+      const saved = config.CREDENTIAL_PROVIDERS;
+      const providers = async () =>
+        z
+          .object({ verification: z.object({ credential_providers: z.array(z.string()) }) })
+          .parse((await get('/v1/instance/settings', 'na')).json()).verification
+          .credential_providers;
+      try {
+        expect(await providers()).toEqual([]);
+        config.CREDENTIAL_PROVIDERS = ['ooru', 'cred-issuer-2'];
+        expect(await providers()).toEqual(['ooru', 'cred-issuer-2']);
+      } finally {
+        config.CREDENTIAL_PROVIDERS = saved;
+      }
     });
 
     it('reports Signals as not configured when the URL is set and the key is missing', async () => {

@@ -45,6 +45,8 @@ const BOOT_SAFE_AFTER_UPGRADE = [
   '0044_users_signalstack_org_id_idx',
   '0045_org_onboarder_drop_verify',
   '0046_campaign_account_scope',
+  // Adds the `verification_configs` table; idempotent.
+  '0047_verification_configs',
 ];
 
 const journal: JournalEntry[] = [

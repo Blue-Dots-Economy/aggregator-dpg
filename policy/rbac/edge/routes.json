@@ -154,6 +154,20 @@
     },
     {
       "method": "GET",
+      "path": "/v1/instance/verification/configs/list",
+      "access": {
+        "capability": "network.administer"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/instance/verification/configs/read/:config_id",
+      "access": {
+        "capability": "network.administer"
+      }
+    },
+    {
+      "method": "GET",
       "path": "/v1/links",
       "access": {
         "capability": "profiles.view"
@@ -307,6 +321,13 @@
     },
     {
       "method": "PATCH",
+      "path": "/v1/instance/verification/configs/update/:config_id",
+      "access": {
+        "capability": "network.administer"
+      }
+    },
+    {
+      "method": "PATCH",
       "path": "/v1/links/:id",
       "access": {
         "capability": "profiles.onboard"
@@ -415,6 +436,20 @@
       "path": "/v1/dashboard/export/profiles",
       "access": {
         "capability": "profiles.view_pii"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/instance/verification/configs/create",
+      "access": {
+        "capability": "network.administer"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/instance/verification/configs/retire/:config_id",
+      "access": {
+        "capability": "network.administer"
       }
     },
     {

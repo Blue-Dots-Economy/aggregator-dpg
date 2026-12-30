@@ -43,6 +43,11 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { BecknLocation } from '@aggregator-dpg/shared-primitives/aggregator';
 import type { KnownAsValues } from '@aggregator-dpg/shared-primitives/user-org';
+import type {
+  VerificationConfigAttribute,
+  VerificationConfigStatus,
+  VerificationConfigType,
+} from './schema-types.js';
 
 export type {
   BecknContact,
@@ -1027,3 +1032,61 @@ export const iamAudit = pgTable(
 
 export type UserRoleRow = typeof userRole.$inferSelect;
 export type IamAuditRow = typeof iamAudit.$inferSelect;
+
+// ─── verification_configs ────────────────────────────────────────────────────
+// One row per verification config of a profile type and schema version. The
+// API checks the content on every write; the table checks the allowed
+// `config_type` and `status` values and the `attributes` array shape and size
+// (CHECK constraints in the migration).
+
+export const verificationConfigs = pgTable(
+  'verification_configs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    configType: text('config_type').$type<VerificationConfigType>().notNull(),
+    /** Profile type id from `network.json`, e.g. `seeker`. */
+    profileType: text('profile_type').notNull(),
+    /** Item schema version of the profile type, e.g. `profile_1.0`. */
+    schemaVersion: text('schema_version').notNull(),
+    name: text('name').notNull(),
+    description: text('description'),
+    /** The attributes in display order. */
+    attributes: jsonb('attributes').$type<VerificationConfigAttribute[]>().notNull(),
+    /** SHA-256 hex of the config type, scope and sorted attributes, computed by the API. */
+    attributesHash: text('attributes_hash').notNull(),
+    /** Values that belong to one config type. */
+    settings: jsonb('settings')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    status: text('status').$type<VerificationConfigStatus>().notNull().default('active'),
+    /** Goes up by one on every change. */
+    version: integer('version').notNull().default(1),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    /** The acting admin's user id. */
+    createdBy: text('created_by').notNull(),
+    /** The acting admin's user id. */
+    updatedBy: text('updated_by').notNull(),
+    retiredAt: timestamp('retired_at', { withTimezone: true }),
+    retiredBy: text('retired_by'),
+  },
+  (table) => [
+    index('verification_configs_profile_type_idx').on(
+      table.profileType,
+      table.configType,
+      table.status,
+    ),
+    // One active config per type, profile type and schema version.
+    uniqueIndex('verification_configs_active_scope_uq')
+      .on(table.configType, table.profileType, table.schemaVersion)
+      .where(sql`status = 'active'`),
+    // No two active configs of one type with the same content.
+    uniqueIndex('verification_configs_active_hash_uq')
+      .on(table.configType, table.attributesHash)
+      .where(sql`status = 'active'`),
+  ],
+);
+
+export type VerificationConfigRow = typeof verificationConfigs.$inferSelect;
+export type NewVerificationConfigRow = typeof verificationConfigs.$inferInsert;

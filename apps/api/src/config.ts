@@ -18,6 +18,42 @@ import {
   signalStackConfigFields,
 } from '@aggregator-dpg/shared-primitives/config';
 
+/** Parses `VERIFICATION_CONFIG_CACHE_TIMEOUT_MS`: a positive whole number of milliseconds, default 250. */
+export const VerificationConfigCacheTimeoutSchema = z.coerce.number().int().positive().default(250);
+
+/** A credential provider key: lower-case letters and digits, in groups joined by single hyphens. */
+const CREDENTIAL_PROVIDER_KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * Parses `CREDENTIAL_PROVIDERS`: a comma-separated list of provider keys.
+ *
+ * Entries are trimmed, empty entries are dropped and a repeated key is kept
+ * once. A key that is not lower-case kebab-case fails the parse. The list is
+ * frozen.
+ */
+export const CredentialProvidersSchema = z
+  .string()
+  .default('')
+  .transform((raw, ctx): readonly string[] => {
+    const keys = [
+      ...new Set(
+        raw
+          .split(',')
+          .map((entry) => entry.trim())
+          .filter(Boolean),
+      ),
+    ];
+    for (const key of keys) {
+      if (!CREDENTIAL_PROVIDER_KEY_PATTERN.test(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `CREDENTIAL_PROVIDERS entry "${key}" must be lower-case kebab-case`,
+        });
+      }
+    }
+    return Object.freeze(keys);
+  });
+
 const ConfigSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   /** Deployment environment; falls back to NODE_ENV when unset. */
@@ -319,6 +355,22 @@ const ConfigSchema = z.object({
    * Keep it well under Signals' OPA polling interval (5 to 10 minutes).
    */
   SIGNALS_BUNDLE_CACHE_MS: z.coerce.number().int().min(0).default(60_000),
+  /**
+   * How long a verification config read stays in the Redis cache, in seconds.
+   * A change made on any replica clears the cache at once; this limit only
+   * bounds a stale entry when that clear fails. `0` turns the cache off.
+   */
+  VERIFICATION_CONFIG_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).default(300),
+  /**
+   * Longest wait for one Redis call of the verification config cache, in
+   * milliseconds. After it a read goes to the database and a warning is logged.
+   */
+  VERIFICATION_CONFIG_CACHE_TIMEOUT_MS: VerificationConfigCacheTimeoutSchema,
+  /**
+   * Keys of the credential providers a `vc` verification config may name,
+   * comma-separated. Empty: no config may name a provider.
+   */
+  CREDENTIAL_PROVIDERS: CredentialProvidersSchema,
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

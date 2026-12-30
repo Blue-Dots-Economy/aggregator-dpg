@@ -47,6 +47,14 @@
     "./attributes": {
       "import": "./dist/attributes.js",
       "types": "./dist/attributes.d.ts"
+    },
+    "./verification-config": {
+      "import": "./dist/verification-config.js",
+      "types": "./dist/verification-config.d.ts"
+    },
+    "./verification-config-hash": {
+      "import": "./dist/verification-config-hash.js",
+      "types": "./dist/verification-config-hash.d.ts"
     }
   },
   "scripts": {
