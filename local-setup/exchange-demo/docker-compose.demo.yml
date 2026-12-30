@@ -1,0 +1,35 @@
+# Two-exchange demo, local only: two Blue Dots stacks side by side, each with
+# its own exchange and its network admin's console (aggregator-dpg), connected
+# like two deployments. For one stack with the exchange, use
+# aggregator-dpg/local-setup/docker-compose.yml (full stack) or
+# signals-dpg/local-setup/docker-compose.yml (signals only).
+#
+# Each stack is signals-dpg's local stack (with its exchange, from the
+# exchange-adapter checkout) plus aggregator-dpg's API and web
+# (docker-compose.aggregator.yml). The checkouts sit next to each other:
+#   <parent>/aggregator-dpg      (this repo; run compose from this directory)
+#   <parent>/signals-dpg         (SIGNALS_DPG_DIR)
+#   <parent>/signals-search
+#   <parent>/exchange-adapter    (EXCHANGE_ADAPTER_DIR, relative to
+#                                 signals-dpg/local-setup, or absolute)
+#
+# Once: docker network create bluedots-exchanges
+#       docker volume create bluedots-exchange-tls
+#       cp stack-b.env.example stack-b.env
+#
+#   SENV=../../../signals-dpg/local-setup/.env
+#   export EXCHANGE_TOPOLOGY=peer EXCHANGE_OPERATOR_REALM=aggregator
+#   A() { KEYCLOAK_HOSTNAME=http://exchange-a-kc.localhost:8080 docker compose --env-file "$SENV" -f docker-compose.demo.yml "$@"; }
+#   B() { KEYCLOAK_HOSTNAME=http://exchange-b-kc.localhost:8180 docker compose -p signals-dpg-b --env-file "$SENV" --env-file stack-b.env -f docker-compose.demo.yml "$@"; }
+#   A up -d; B up -d
+#
+# Compose reads settings from the directory it runs in, so signals-dpg's .env
+# (with COMPOSE_PROFILES=keycloak,search,exchange) is passed to both stacks;
+# stack-b.env changes B's ports, names and exchange id. EXCHANGE_TOPOLOGY=peer puts both
+# exchanges on the shared network and CA (docker-compose.peer.yml in
+# exchange-adapter). Runbook: EXCHANGE_DEMO_RUNBOOK.md; checks: EXCHANGE_VERIFY.md.
+name: signals-dpg
+
+include:
+  - ${SIGNALS_DPG_DIR:-../../../signals-dpg}/local-setup/docker-compose.yml
+  - docker-compose.aggregator.yml

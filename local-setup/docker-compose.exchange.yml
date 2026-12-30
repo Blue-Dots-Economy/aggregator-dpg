@@ -1,0 +1,45 @@
+# This stack's exchange: merged over exchange-adapter's
+# deploy/exchange/docker-compose.yml by the include in docker-compose.yml, for
+# what this stack names differently from signals-dpg's (database user and name,
+# the signals Redis, the Keycloak issuer). Not run on its own.
+services:
+  exchange-registry-dbinit:
+    environment:
+      PGUSER: ${POSTGRES_USER:-dpg}
+      PGDATABASE: ${AGGREGATOR_DB:-aggregator}
+
+  exchange-registry:
+    environment:
+      connectionInfo_username: ${POSTGRES_USER:-dpg}
+
+  exchange-config:
+    environment:
+      EXCHANGE_REDIS_ADDR: signals-redis:6379
+      # Keycloak issues every token as http://keycloak:8080 here (KC_HOSTNAME),
+      # the console's included; one realm holds every client.
+      EXCHANGE_OPERATOR_ISSUER: http://keycloak:8080/realms/${KEYCLOAK_REALM:-bluedots}
+      EXCHANGE_OPERATOR_JWKS_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM:-bluedots}/protocol/openid-connect/certs
+      EXCHANGE_KEYCLOAK_TOKEN_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM:-bluedots}/protocol/openid-connect/token
+
+  exchange-adapter:
+    environment:
+      REDIS_PASSWORD: ${SIGNALS_REDIS_PASSWORD:-}
+    depends_on: !override
+      exchange-config:
+        condition: service_completed_successfully
+      exchange-keygen:
+        condition: service_completed_successfully
+      exchange-certs:
+        condition: service_completed_successfully
+      signals-redis:
+        condition: service_healthy
+      exchange-registry:
+        condition: service_started
+
+  exchange-handshake:
+    environment:
+      KEYCLOAK_TOKEN_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM:-bluedots}/protocol/openid-connect/token
+
+  exchange-init:
+    environment:
+      KEYCLOAK_TOKEN_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM:-bluedots}/protocol/openid-connect/token

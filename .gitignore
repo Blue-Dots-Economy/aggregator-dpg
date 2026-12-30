@@ -23,6 +23,8 @@ out/
 # lands in the repo.
 !.env.*.example
 !.env.test
+# Exchange demo stack B's local settings hold a key (stack-b.env.example is the template)
+local-setup/exchange-demo/stack-b.env
 
 # ── Logs ─────────────────────────────────────────────────────────────────────
 logs/

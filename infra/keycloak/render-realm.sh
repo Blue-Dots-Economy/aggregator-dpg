@@ -38,6 +38,10 @@ DST_DIR="/opt/keycloak/data/import"
 : "${SIGNALS_API_SECRET:=signals-api-local-dev-secret}"
 : "${SIGNALSTACK_CLIENT_SECRET:=aggregator-dpg-signals-local-dev-secret}"
 : "${VOICE_DPG_SIGNALS_SECRET:=voice-dpg-signals-local-dev-secret}"
+# Blue Dots Exchange Adapter client (service auth into signals and
+# signals-search). Soft-defaulted like the group above: only local-setup runs
+# the exchange.
+: "${EXCHANGE_ADAPTER_SECRET:=exchange-adapter-dev-secret-change-me}"
 # Back-channel logout URLs: Keycloak calls these server to server when a
 # session ends, so they must be reachable from the Keycloak container, not the
 # browser. Soft-defaulted to the compose service names: the portal's in
@@ -90,6 +94,7 @@ AGGREGATOR_BFF_SECRET_ESC=$(escape "$AGGREGATOR_BFF_SECRET")
 SIGNALS_API_SECRET_ESC=$(escape "$SIGNALS_API_SECRET")
 SIGNALSTACK_CLIENT_SECRET_ESC=$(escape "$SIGNALSTACK_CLIENT_SECRET")
 VOICE_DPG_SIGNALS_SECRET_ESC=$(escape "$VOICE_DPG_SIGNALS_SECRET")
+EXCHANGE_ADAPTER_SECRET_ESC=$(escape "$EXCHANGE_ADAPTER_SECRET")
 CAMPAIGN_MANAGER_SECRET_ESC=$(escape "$CAMPAIGN_MANAGER_SECRET")
 PORTAL_BACKCHANNEL_LOGOUT_URL_ESC=$(escape "$PORTAL_BACKCHANNEL_LOGOUT_URL")
 SIGNALS_BACKCHANNEL_LOGOUT_URL_ESC=$(escape "$SIGNALS_BACKCHANNEL_LOGOUT_URL")
@@ -116,6 +121,7 @@ for src in "$SRC_DIR"/*.json; do
     -e "s|__SIGNALS_API_SECRET__|${SIGNALS_API_SECRET_ESC}|g" \
     -e "s|__SIGNALSTACK_CLIENT_SECRET__|${SIGNALSTACK_CLIENT_SECRET_ESC}|g" \
     -e "s|__VOICE_DPG_SIGNALS_SECRET__|${VOICE_DPG_SIGNALS_SECRET_ESC}|g" \
+    -e "s|__EXCHANGE_ADAPTER_SECRET__|${EXCHANGE_ADAPTER_SECRET_ESC}|g" \
     -e "s|__CAMPAIGN_MANAGER_SECRET__|${CAMPAIGN_MANAGER_SECRET_ESC}|g" \
     -e "s|__PORTAL_BACKCHANNEL_LOGOUT_URL__|${PORTAL_BACKCHANNEL_LOGOUT_URL_ESC}|g" \
     -e "s|__SIGNALS_BACKCHANNEL_LOGOUT_URL__|${SIGNALS_BACKCHANNEL_LOGOUT_URL_ESC}|g" \

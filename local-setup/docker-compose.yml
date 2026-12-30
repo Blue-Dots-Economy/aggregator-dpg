@@ -11,6 +11,15 @@ name: aggregator-dpg
 #   signals-dpg   signals-bootstrap (one-shot: migrate+seed) -> signals-api -> signals-ui
 #   search        NOT here — add docker-compose.search.yml (api + worker + TEI)
 #   aggregator-dpg   aggregator-api (auto-migrates) -> aggregator-web + aggregator-worker
+#   exchange      this instance's Blue Dots Exchange (Adapter, front door, registry,
+#                 Vault) — `exchange` profile; the console's Exchange pages call it
+#
+# The exchange is on by default: .env.example sets COMPOSE_PROFILES=exchange and
+# COMPOSE_FILE=docker-compose.search.yml (the exchange stores other exchanges'
+# records in signals-search). Its services come from the exchange-adapter
+# checkout next to this repo (EXCHANGE_ADAPTER_DIR overrides), which must be
+# present even with the exchange off. docker-compose.exchange.yml adapts them to
+# this stack. The two-exchange demo is in exchange-demo/.
 #
 # This file is for LOCAL DEV ONLY. It intentionally does NOT use the
 # nginx+certbot ingress that aggregator-dpg/docker-compose.yml ships for VM/prod
@@ -73,6 +82,12 @@ name: aggregator-dpg
 #     and the web container resolve the OIDC issuer to the SAME Keycloak.
 #     (macOS/Linux: `echo "127.0.0.1 keycloak" | sudo tee -a /etc/hosts`)
 # ═══════════════════════════════════════════════════════════════════════════
+
+include:
+  - path:
+      - ${EXCHANGE_ADAPTER_DIR:-../../exchange-adapter}/deploy/exchange/docker-compose.yml
+      - ${EXCHANGE_ADAPTER_DIR:-../../exchange-adapter}/deploy/exchange/docker-compose.solo.yml
+      - docker-compose.exchange.yml
 
 services:
   # ───────────────────────────────────────────────────────────────────────
@@ -286,6 +301,9 @@ services:
       PORTAL_BACKCHANNEL_LOGOUT_URL: http://aggregator-web:3000/api/auth/backchannel-logout
       SIGNALSTACK_CLIENT_SECRET: ${SIGNALSTACK_CLIENT_SECRET:-aggregator-dpg-signals-local-dev-secret}
       VOICE_DPG_SIGNALS_SECRET: ${VOICE_DPG_SIGNALS_SECRET:-voice-dpg-signals-local-dev-secret}
+      # The Exchange Adapter's client (service auth into signals and search);
+      # must match EXCHANGE_ADAPTER_CLIENT_SECRET on the Adapter (same var).
+      EXCHANGE_ADAPTER_SECRET: ${EXCHANGE_ADAPTER_CLIENT_SECRET:-exchange-adapter-dev-secret-change-me}
       # Realm name substituted into the realm JSON's "realm" field by
       # render-realm.sh. Per-deployment identity value, same as
       # AGGREGATOR_NETWORK below — not a fixed constant across networks.
@@ -495,7 +513,11 @@ services:
       # rejects it with SERVICE_CLIENT_NOT_ALLOWED ("client is not allowlisted
       # for service access") before even checking for a seeded service org.
       # Matches signals-bootstrap's seed_service_users.ts slug ('aggregator-dpg').
-      KEYCLOAK_SERVICE_CLIENT_IDS: ${KEYCLOAK_SERVICE_CLIENT_IDS:-aggregator-dpg}
+      KEYCLOAK_SERVICE_CLIENT_IDS: ${KEYCLOAK_SERVICE_CLIENT_IDS:-aggregator-dpg,exchange-adapter}
+      # Blue Dots Exchange: the network this exchange serves (copies of other
+      # exchanges' records are shown for it) and actions on those copies (D12).
+      EXCHANGE_NETWORK_ID: ${EXCHANGE_NETWORK_ID:-blue_dot}
+      EXCHANGE_ACTIONS_ENABLED: ${EXCHANGE_ACTIONS_ENABLED:-true}
       # Seeded as the aggregator-dpg org id and the signals-search apikey, so
       # aggregator-api and signals-api use them without copying anything from
       # the seed output.
@@ -668,7 +690,8 @@ services:
       # aggregator-envoy, which refuses protected routes without a catalogue).
       RBAC_MODE: ${RBAC_MODE:-enforce}
       OPA_URL: http://opa:8181
-      EXCHANGE_ADAPTER_URL: ${EXCHANGE_ADAPTER_URL:-}
+      # This stack's Exchange Adapter (Operator APIs), `exchange` profile.
+      EXCHANGE_ADAPTER_URL: ${EXCHANGE_ADAPTER_URL:-http://exchange-adapter:8081}
       EXCHANGE_ADAPTER_TIMEOUT_MS: ${EXCHANGE_ADAPTER_TIMEOUT_MS:-30000}
       EXCHANGE_ADAPTER_RETRIES: ${EXCHANGE_ADAPTER_RETRIES:-1}
       EXCHANGE_ADAPTER_BACKOFF_MS: ${EXCHANGE_ADAPTER_BACKOFF_MS:-200}

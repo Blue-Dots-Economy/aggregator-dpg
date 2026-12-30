@@ -33,11 +33,12 @@ the aggregator-dpg repo at `aggregator-dpg/local-setup/`** and builds both DPGs.
 
 ## 0. Which track are you?
 
-| Track               | You want to…                                                                              | Follow                 |
-| ------------------- | ----------------------------------------------------------------------------------------- | ---------------------- |
-| **A — Docker-only** | Just get everything running to explore/demo the apps. One command.                        | §1 → §2 → §3 → §5      |
-| **B — Hybrid dev**  | Write code with hot-reload; both DPGs run from source.                                    | §1 → §6 (3 steps) → §3 |
-| **A with search**   | Track A plus signals-search (relevance-ranked discover, match scores; ~4 GB more memory). | Track A + §10          |
+| Track               | You want to…                                                                                      | Follow                 |
+| ------------------- | ------------------------------------------------------------------------------------------------- | ---------------------- |
+| **A — Docker-only** | Just get everything running to explore/demo the apps. One command.                                | §1 → §2 → §3 → §5      |
+| **B — Hybrid dev**  | Write code with hot-reload; both DPGs run from source.                                            | §1 → §6 (3 steps) → §3 |
+| **A with search**   | Track A plus signals-search (relevance-ranked discover, match scores; ~4 GB more memory).         | Track A + §10          |
+| **A with exchange** | Track A plus this instance's Blue Dots Exchange and the console's Exchange pages (on by default). | Track A + §10 + §11    |
 
 Both tracks share the same prerequisites (§1). Track A uses the unified
 `docker-compose.yml` in this `local-setup/` directory. Track B runs each app
@@ -144,6 +145,8 @@ compose build contexts (`../../signals-dpg` and `..`) resolve:
 # from a common parent directory of your choosing
 git clone https://github.com/Blue-Dots-Economy/aggregator-dpg.git
 git clone https://github.com/Blue-Dots-Economy/signals-dpg.git
+git clone https://github.com/Blue-Dots-Economy/signals-search.git      # search (§10)
+git clone https://github.com/Blue-Dots-Economy/exchange-adapter.git    # exchange (§11); read even with it off
 ```
 
 If you already have both repos side by side (you do, if you're reading this file
@@ -709,14 +712,15 @@ on a running stack.
 > error-keyed troubleshooting table. This section covers only what differs in
 > the unified stack.
 
-signals-search is **built from its `main` branch on GitHub** on start: no
-`signals-search` checkout, and no image tag to keep current (only release tags
-publish images). The build uses `dhi.io` base images, so it needs the same
+signals-search is **built from the `signals-search` checkout next to this repo**
+on start (the exchange needs its current code), with no image tag to keep
+current (only release tags publish images). The build uses `dhi.io` base images, so it needs the same
 `docker login dhi.io` as the rest of the stack. The first start takes a few
 minutes longer while it builds. To run a published release image instead, set
 `SIGNALS_SEARCH_IMAGE=ghcr.io/blue-dots-economy/signals-search:<release-tag>` and
 `SIGNALS_SEARCH_PULL_POLICY=missing` in `.env`. `SIGNALS_SEARCH_GIT` points the
-build at another branch or fork.
+build at another path or a Git URL (for example
+`https://github.com/Blue-Dots-Economy/signals-search.git#main`).
 
 > **On Apple Silicon / arm64 the embedder runs emulated.** Upstream TEI has no
 > arm64 build, so the compose pins `platform: linux/amd64` on `tei-embeddings`;
@@ -810,3 +814,60 @@ docker compose -f docker-compose.search.yml rm -sf \
 signals-api falls back to native discover on its next request. To wipe
 everything including the search containers, run
 `docker compose -f docker-compose.search.yml down -v`.
+
+## 11. Blue Dots Exchange (on by default)
+
+The full stack includes this instance's exchange, so a new install is ready for
+a handshake, and the console's Exchange pages work:
+
+| Service              | Host port | Purpose                                                                                                     |
+| -------------------- | --------- | ----------------------------------------------------------------------------------------------------------- |
+| `exchange-adapter`   | `8092`    | Signs outgoing and verifies incoming messages; the Operator APIs the console calls (`EXCHANGE_ADAPTER_URL`) |
+| `exchange-edge`      | `8443`    | Front door: TLS, published documents, `https://exchange-a.local`                                            |
+| `exchange-api-front` | `2744`    | Actions through the Adapter, the rest to signals-api (the API host's ingress in a deployment)               |
+| `exchange-registry`  | `8094`    | Sunbird RC: the exchanges it trusts (database `registry` in this stack's Postgres)                          |
+| `exchange-vault`     | `8200`    | Signing keys (OpenBao, kept in the volume `exchange-vault-data`)                                            |
+| `exchange-init`      | –         | First start: registers this exchange and publishes its signed descriptor                                    |
+
+It is on when `.env` has:
+
+```bash
+COMPOSE_FILE=docker-compose.search.yml     # the exchange stores other exchanges' records in search (§10)
+COMPOSE_PROFILES=exchange
+```
+
+The services come from `exchange-adapter/deploy/exchange/docker-compose.yml`
+(checkout next to this repo; `EXCHANGE_ADAPTER_DIR` overrides the path), merged
+with `docker-compose.exchange.yml` here, which adapts them to this stack's
+names. The Adapter signs in to signals and search as Keycloak client
+`exchange-adapter` (in the realm; secret `EXCHANGE_ADAPTER_CLIENT_SECRET`,
+default the local dev secret), and accepts the console's calls from client
+`aggregator-dpg` on the same realm.
+
+```bash
+docker compose up -d --build
+docker logs exchange-a-init                   # registered, then published
+curl -s localhost:8092/health                 # "service":"bluedots-exchange-adapter"
+```
+
+The new exchange trusts no other exchange: nothing is shared until a handshake
+is approved in the console (Exchange pages, network admin). Remove `exchange`
+from `COMPOSE_PROFILES` to run without it.
+
+| Setting (`.env`)                 | Default              | What it is                                                     |
+| -------------------------------- | -------------------- | -------------------------------------------------------------- |
+| `EXCHANGE_ID`                    | `exchange-a.local`   | This exchange's id and front door host name                    |
+| `EXCHANGE_NAME`                  | `Exchange A`         | Name in the published descriptor                               |
+| `EXCHANGE_NETWORK_ID`            | `blue_dot`           | The network whose copies signals-api shows                     |
+| `EXCHANGE_ACTIONS_ENABLED`       | `true`               | Actions on other exchanges' records                            |
+| `EXCHANGE_ADAPTER_CLIENT_SECRET` | the local dev secret | Secret of client `exchange-adapter` (Keycloak and the Adapter) |
+
+The signing keys are in OpenBao, which keeps its data in the volume
+`exchange-vault-data`: restarts and recreated containers keep them. `docker
+compose down -v` deletes them; the registry still holds the old key then, and
+`exchange-init` stops with "the key store was reset". To start the
+exchange afresh, stop `exchange-a-registry`, drop the `registry` database and
+start the stack again.
+
+**Two exchanges.** To connect two stacks like two deployments, use the demo in
+`exchange-demo/` (`README.md` there; runbook and checks alongside).
