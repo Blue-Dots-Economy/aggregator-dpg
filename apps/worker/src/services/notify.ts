@@ -16,7 +16,9 @@ import {
   NotifyAddressSchema,
 } from '@aggregator-dpg/notification-client';
 import {
+  assertNotifyBootSettings,
   notificationClientFromConfig,
+  type NotifyBootLog,
   type NotifyConfig,
   type NotifyKeycloakSettings,
 } from '@aggregator-dpg/notification-client/config';
@@ -31,9 +33,7 @@ export type EmailTransportConfig = NotifyConfig &
   Pick<Config, 'CAMPAIGN_EXPORT_RECIPIENT' | 'EXPORT_NETWORK_ADMIN_EMAIL'>;
 
 /** Where the boot check reports that email is disabled. */
-export interface BootLog {
-  warn(obj: object, msg: string): void;
-}
+export type BootLog = NotifyBootLog;
 
 /**
  * Checks the email settings at boot of a worker running the `campaign` role.
@@ -53,32 +53,7 @@ export function assertEmailTransportConfig(
   log: BootLog,
 ): void {
   if (!roles.has('campaign')) return;
-  const client = notificationClientFromConfig(c);
-  if (c.EMAIL_DISABLED && client.state !== 'disabled') {
-    throw new ConfigError(
-      'notification-service email: EMAIL_DISABLED is true but a notification-service setting is set. Unset EMAIL_DISABLED to send email, or unset NOTIFICATION_SERVICE_ENDPOINT and NOTIFY_CLIENT_SECRET',
-      { code: 'NOTIFY_CONFIG_CONFLICT' },
-    );
-  }
-  if (client.state === 'disabled') {
-    if (!c.EMAIL_DISABLED) {
-      throw new ConfigError(
-        `notification-service email: ${client.missing.join(', ')} not set. Set them, or set EMAIL_DISABLED=true to run with no email`,
-        { code: 'NOTIFY_CONFIG_MISSING' },
-      );
-    }
-    log.warn(
-      { operation: 'config.checkEmailTransport', status: 'skipped', missing: client.missing },
-      'email disabled: EMAIL_DISABLED is true',
-    );
-    return;
-  }
-  if (client.state === 'incomplete') {
-    throw new ConfigError(
-      `notification-service email: ${client.missing.join(', ')} not set. Set them, or unset NOTIFICATION_SERVICE_ENDPOINT and NOTIFY_CLIENT_SECRET and set EMAIL_DISABLED=true to run with no email`,
-      { code: 'NOTIFY_CONFIG_INCOMPLETE' },
-    );
-  }
+  if (assertNotifyBootSettings(c, log) === 'disabled') return;
   if (
     c.CAMPAIGN_EXPORT_RECIPIENT === 'network_admin' &&
     !NotifyAddressSchema.safeParse(c.EXPORT_NETWORK_ADMIN_EMAIL).success

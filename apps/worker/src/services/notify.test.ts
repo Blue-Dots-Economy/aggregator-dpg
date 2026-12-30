@@ -44,16 +44,6 @@ const incomplete: EmailTransportConfig = {
 
 const allRoles = parseWorkerRoles();
 
-/** The `code` of the error `fn` throws. */
-function thrownCode(fn: () => void): unknown {
-  try {
-    fn();
-  } catch (e) {
-    return (e as { code?: unknown }).code;
-  }
-  return undefined;
-}
-
 describe('assertEmailTransportConfig', () => {
   it('accepts a complete setup', () => {
     expect(() => assertEmailTransportConfig(nsConfig, allRoles, silent)).not.toThrow();
@@ -71,29 +61,18 @@ describe('assertEmailTransportConfig', () => {
     expect(captured.entries).toEqual([]);
   });
 
-  it('refuses to boot the campaign role without the notification-service settings, naming them and no value', () => {
-    const captured = capturingLog();
-    const check = () =>
-      assertEmailTransportConfig(
-        { ...incomplete, NOTIFY_CLIENT_SECRET: '', KEYCLOAK_URL: 'http://kc.local' },
-        parseWorkerRoles('campaign'),
-        captured.log,
-      );
-    expect(check).toThrow(
-      /NOTIFICATION_SERVICE_ENDPOINT, NOTIFY_CLIENT_SECRET, KEYCLOAK_REALM not set\. Set them, or set EMAIL_DISABLED=true/,
-    );
-    expect(thrownCode(check)).toBe('NOTIFY_CONFIG_MISSING');
-    expect(captured.entries).toEqual([]);
+  it('refuses to boot the campaign role without the notification-service settings', () => {
+    expect(() =>
+      assertEmailTransportConfig(incomplete, parseWorkerRoles('campaign'), silent),
+    ).toThrow(/Set them, or set EMAIL_DISABLED=true/);
   });
 
-  it('boots the campaign role with EMAIL_DISABLED and no notification-service settings, warning once and naming no value', () => {
+  it('skips the export check with EMAIL_DISABLED, warning once and naming no address', () => {
     const captured = capturingLog();
     expect(() =>
       assertEmailTransportConfig(
         {
           ...incomplete,
-          NOTIFY_CLIENT_SECRET: '',
-          KEYCLOAK_URL: 'http://kc.local',
           CAMPAIGN_EXPORT_RECIPIENT: 'network_admin',
           EXPORT_NETWORK_ADMIN_EMAIL: 'not-an-address',
           EMAIL_DISABLED: true,
@@ -102,64 +81,9 @@ describe('assertEmailTransportConfig', () => {
         captured.log,
       ),
     ).not.toThrow();
-    expect(captured.entries).toEqual([
-      {
-        obj: {
-          operation: 'config.checkEmailTransport',
-          status: 'skipped',
-          missing: ['NOTIFICATION_SERVICE_ENDPOINT', 'NOTIFY_CLIENT_SECRET', 'KEYCLOAK_REALM'],
-        },
-        msg: 'email disabled: EMAIL_DISABLED is true',
-      },
-    ]);
+    expect(captured.entries).toHaveLength(1);
+    expect(captured.entries[0]?.msg).toBe('email disabled: EMAIL_DISABLED is true');
     expect(JSON.stringify(captured.entries)).not.toContain('not-an-address');
-  });
-
-  it.each([
-    ['a complete setup', {}],
-    ['only the endpoint', { NOTIFY_CLIENT_SECRET: undefined }],
-    ['only the secret', { NOTIFICATION_SERVICE_ENDPOINT: undefined }],
-  ])('refuses EMAIL_DISABLED together with %s, naming no value', (_case, over) => {
-    const captured = capturingLog();
-    const check = () =>
-      assertEmailTransportConfig(
-        { ...nsConfig, ...over, EMAIL_DISABLED: true },
-        parseWorkerRoles('campaign'),
-        captured.log,
-      );
-    expect(check).toThrow(/EMAIL_DISABLED is true but a notification-service setting is set/);
-    expect(thrownCode(check)).toBe('NOTIFY_CONFIG_CONFLICT');
-    expect(check).not.toThrow(/not-a-real-secret|notification-service\.local/);
-    expect(captured.entries).toEqual([]);
-  });
-
-  it.each([
-    [
-      'the secret without the endpoint',
-      { NOTIFICATION_SERVICE_ENDPOINT: undefined },
-      /NOTIFICATION_SERVICE_ENDPOINT not set/,
-    ],
-    [
-      'the endpoint without the secret',
-      { NOTIFY_CLIENT_SECRET: '' },
-      /NOTIFY_CLIENT_SECRET not set/,
-    ],
-    [
-      'no Keycloak settings',
-      { KEYCLOAK_URL: undefined, KEYCLOAK_REALM: '' },
-      /KEYCLOAK_URL, KEYCLOAK_REALM not set/,
-    ],
-  ])('refuses to boot the campaign role with %s, naming no value', (_case, over, msg) => {
-    const captured = capturingLog();
-    const check = () =>
-      assertEmailTransportConfig(
-        { ...nsConfig, ...over },
-        parseWorkerRoles('campaign'),
-        captured.log,
-      );
-    expect(check).toThrow(msg);
-    expect(check).not.toThrow(/not-a-real-secret|notification-service\.local/);
-    expect(captured.entries).toEqual([]);
   });
 
   it('ignores a partial setup when this process does not run the campaign role', () => {
