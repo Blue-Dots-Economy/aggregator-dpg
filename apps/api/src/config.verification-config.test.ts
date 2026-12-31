@@ -34,24 +34,51 @@ describe('CREDENTIAL_PROVIDERS', () => {
   it('defaults to no providers', () => {
     expect(config.CREDENTIAL_PROVIDERS).toEqual([]);
     expect(CredentialProvidersSchema.parse(undefined)).toEqual([]);
+    expect(CredentialProvidersSchema.parse(' , ')).toEqual([]);
   });
 
-  it('trims entries, drops empty ones and removes repeats', () => {
-    expect(CredentialProvidersSchema.parse(' ooru , cred-issuer-2,,ooru ,')).toEqual([
-      'ooru',
-      'cred-issuer-2',
+  it('reads the uses of each provider', () => {
+    expect(
+      CredentialProvidersSchema.parse('ooru:vc,snap-kyc:verification,acme:verification+vc'),
+    ).toEqual([
+      { key: 'ooru', uses: ['vc'] },
+      { key: 'snap-kyc', uses: ['verification'] },
+      { key: 'acme', uses: ['verification', 'vc'] },
     ]);
   });
 
-  it('returns a frozen list', () => {
-    expect(Object.isFrozen(CredentialProvidersSchema.parse('ooru'))).toBe(true);
+  it('trims entries, drops empty ones and lists the uses in a fixed order', () => {
+    expect(CredentialProvidersSchema.parse(' ooru : vc + verification ,, acme:vc ,')).toEqual([
+      { key: 'ooru', uses: ['verification', 'vc'] },
+      { key: 'acme', uses: ['vc'] },
+    ]);
+  });
+
+  it('returns a frozen list of frozen entries', () => {
+    const parsed = CredentialProvidersSchema.parse('ooru:vc');
+    expect(Object.isFrozen(parsed)).toBe(true);
+    expect(Object.isFrozen(parsed[0])).toBe(true);
+    expect(Object.isFrozen(parsed[0]?.uses)).toBe(true);
   });
 
   it.each(['Ooru', 'ooru_issuer', 'ooru issuer', '-ooru', 'ooru-', 'a--b'])(
     'refuses the malformed key %s',
     (key) => {
-      const parsed = CredentialProvidersSchema.safeParse(`ooru,${key}`);
-      expect(parsed.success).toBe(false);
+      expect(CredentialProvidersSchema.safeParse(`ooru:vc,${key}:vc`).success).toBe(false);
     },
   );
+
+  it.each([
+    ['an entry without a use', 'ooru'],
+    ['an entry with an empty use', 'ooru:'],
+    ['an unknown use', 'ooru:kyc'],
+    ['an unknown use beside a known one', 'ooru:vc+kyc'],
+    ['a use given twice', 'ooru:vc+vc'],
+    ['a second colon', 'ooru:vc:verification'],
+    ['a key given twice', 'ooru:vc,ooru:verification'],
+  ])('refuses %s', (_name, value) => {
+    const parsed = CredentialProvidersSchema.safeParse(value);
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.message).toContain('CREDENTIAL_PROVIDERS');
+  });
 });

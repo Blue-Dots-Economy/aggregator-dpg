@@ -26,6 +26,8 @@ import {
   pendingRegistrationRetentionMs,
   supportAttachmentLimits,
   supportEmail,
+  CREDENTIAL_PROVIDER_USES,
+  providerKeysFor,
 } from '../config.js';
 import { httpError } from '../errors/http-error.js';
 import { errorResponses } from '../errors/openapi.js';
@@ -101,7 +103,17 @@ export const InstanceSettingsResponseSchema = z.object({
   verification: z.object({
     credential_providers: z
       .array(z.string())
-      .describe('Keys of the credential providers a verification config may name.'),
+      .describe('Keys of the credential providers a VC config may name: those enabled for `vc`.'),
+    providers: z
+      .array(
+        z.object({
+          key: z.string(),
+          uses: z
+            .array(z.enum(CREDENTIAL_PROVIDER_USES))
+            .describe('What the provider is enabled for; at least one.'),
+        }),
+      )
+      .describe('The credential providers of the deployment, in the order of the setting.'),
   }),
 });
 export type InstanceSettingsResponse = z.infer<typeof InstanceSettingsResponseSchema>;
@@ -201,7 +213,10 @@ async function readInstanceSettings(): Promise<InstanceSettingsResponse> {
         region: config.S3_REGION,
       },
     },
-    verification: { credential_providers: [...config.CREDENTIAL_PROVIDERS] },
+    verification: {
+      credential_providers: providerKeysFor(config.CREDENTIAL_PROVIDERS, 'vc'),
+      providers: config.CREDENTIAL_PROVIDERS.map(({ key, uses }) => ({ key, uses: [...uses] })),
+    },
   };
 }
 

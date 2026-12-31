@@ -35,6 +35,7 @@ import { consoleReadOptional, consoleReadOutcome } from '@/lib/console-api.serve
 import {
   loadVcConfigEditor,
   readCredentialProviders,
+  readProviderUses,
   readVcTabConfigs,
   readVerificationConfig,
   readVerificationConfigs,
@@ -264,6 +265,54 @@ describe('readCredentialProviders', () => {
   });
 });
 
+describe('readProviderUses', () => {
+  it('reads each provider with what it is enabled for', async () => {
+    bodies.set('/v1/instance/settings', {
+      verification: {
+        credential_providers: ['ooru'],
+        providers: [
+          { key: 'ooru', uses: ['verification', 'vc'] },
+          { key: 'snap-kyc', uses: ['verification'] },
+        ],
+      },
+    });
+    expect(await readProviderUses()).toEqual([
+      { key: 'ooru', verification: true, vc: true },
+      { key: 'snap-kyc', verification: true, vc: false },
+    ]);
+  });
+
+  it('ignores a use it does not know', async () => {
+    bodies.set('/v1/instance/settings', {
+      verification: { providers: [{ key: 'ooru', uses: ['vc', 'later'] }] },
+    });
+    expect(await readProviderUses()).toEqual([{ key: 'ooru', verification: false, vc: true }]);
+  });
+
+  it('gives an empty list only for a present, empty list', async () => {
+    bodies.set('/v1/instance/settings', { verification: { providers: [] } });
+    expect(await readProviderUses()).toEqual([]);
+  });
+
+  it('gives null when the read failed', async () => {
+    expect(await readProviderUses()).toBeNull();
+    bodies.set('/v1/instance/settings', { verification: { providers: [] } });
+    failing.add('/v1/instance/settings');
+    expect(await readProviderUses()).toBeNull();
+  });
+
+  it.each([
+    ['has no verification block', { onboarding: {} }],
+    ['has no provider list', { verification: { credential_providers: ['ooru'] } }],
+    ['has a list that is not an array', { verification: { providers: 'ooru' } }],
+    ['has an entry without a key', { verification: { providers: [{ uses: ['vc'] }] } }],
+    ['has an entry without uses', { verification: { providers: [{ key: 'ooru' }] } }],
+  ])('gives null when the response %s', async (_name, body) => {
+    bodies.set('/v1/instance/settings', body);
+    expect(await readProviderUses()).toBeNull();
+  });
+});
+
 describe('readVcTabConfigs', () => {
   it('gives the active config and the retired ones', async () => {
     bodies.set(listPath('active'), { data: [record] });
@@ -410,6 +459,7 @@ describe('refusal', () => {
       () => readVerificationConfigs({ ...scope, status: 'active' }),
       () => readVerificationConfig(ID),
       () => readCredentialProviders(),
+      () => readProviderUses(),
       () => readVcTabConfigs(scope),
       () => loadVcConfigEditor({ type: 'seeker', item: 'profile_1.0', config: ID }),
     ];

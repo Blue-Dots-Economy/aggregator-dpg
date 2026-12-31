@@ -1404,7 +1404,6 @@
     "settings": {
       "read_only": "Read-Only",
       "read_only_note": "These values come from the instance configuration and are set at deployment.",
-      "coming_soon": "Coming Soon",
       "yes": "Yes",
       "no": "No",
       "not_set": "—",
@@ -1536,7 +1535,7 @@
         "tabs": {
           "providers": {
             "title": "Credential Providers",
-            "body": "The credential providers this instance works with will be set up here."
+            "body": "The credential providers of this instance, and what each one is enabled for."
           },
           "verification": {
             "title": "Verification Config",
@@ -1546,6 +1545,20 @@
             "title": "VC Config",
             "body": "The attributes of each profile type that go into a credential, and which of them are required."
           }
+        },
+        "providers": {
+          "count": "{count, plural, one {# credential provider} other {# credential providers}}",
+          "uses": {
+            "verification": "Verification",
+            "vc": "VC"
+          },
+          "state": {
+            "on": "Enabled",
+            "off": "Not Enabled"
+          },
+          "none_title": "No Credential Providers",
+          "none_body": "This instance has no credential providers. They are set in the instance configuration at deployment.",
+          "unavailable": "The credential providers are not available right now. Please try again later."
         },
         "status": {
           "on": "Enabled",

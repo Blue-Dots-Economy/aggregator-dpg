@@ -239,17 +239,65 @@ describe('ProfileTypeAttributeView', () => {
 describe('VerificationSettings', () => {
   const profileTypes = [seeker, provider];
 
-  it('shows a placeholder on the Credential Providers tab', async () => {
-    await renderResolved(
-      <VerificationSettings
-        tab="providers"
-        profileTypes={profileTypes}
-        type={undefined}
-        item={undefined}
-      />,
-    );
-    expect(screen.getByText('settings.coming_soon')).toBeInTheDocument();
-    expect(screen.getByText('settings.verification.tabs.providers.body')).toBeInTheDocument();
+  describe('Credential Providers tab', () => {
+    const renderProviders = (providers: Parameters<typeof VerificationSettings>[0]['providers']) =>
+      renderResolved(
+        <VerificationSettings
+          tab="providers"
+          profileTypes={profileTypes}
+          type={undefined}
+          item={undefined}
+          providers={providers}
+        />,
+      );
+    const card = (key: string) => {
+      const section = screen.getByRole('heading', { name: key }).closest('section');
+      if (!section) throw new Error(`no card for ${key}`);
+      return within(section);
+    };
+    const USE = 'settings.verification.providers.uses';
+    const STATE = 'settings.verification.providers.state';
+
+    it('shows one card per provider with what it is enabled for', async () => {
+      await renderProviders([
+        { key: 'ooru', verification: true, vc: true },
+        { key: 'snap-kyc', verification: true, vc: false },
+        { key: 'acme', verification: false, vc: true },
+      ]);
+      expect(screen.getByText('settings.read_only')).toBeInTheDocument();
+      expect(screen.queryByText('settings.coming_soon')).not.toBeInTheDocument();
+      expect(screen.getByText('settings.verification.providers.count {"count":3}')).toBeVisible();
+
+      const valueOf = (key: string, use: string) => {
+        const term = card(key).getByText(`${USE}.${use}`);
+        return term.parentElement?.querySelector('dd')?.textContent;
+      };
+      expect(valueOf('ooru', 'verification')).toBe(`${STATE}.on`);
+      expect(valueOf('ooru', 'vc')).toBe(`${STATE}.on`);
+      expect(valueOf('snap-kyc', 'verification')).toBe(`${STATE}.on`);
+      expect(valueOf('snap-kyc', 'vc')).toBe(`${STATE}.off`);
+      expect(valueOf('acme', 'verification')).toBe(`${STATE}.off`);
+      expect(valueOf('acme', 'vc')).toBe(`${STATE}.on`);
+    });
+
+    it('says so when the instance has no providers', async () => {
+      await renderProviders([]);
+      expect(screen.getByText('settings.verification.providers.none_title')).toBeInTheDocument();
+      expect(screen.getByText('settings.verification.providers.none_body')).toBeInTheDocument();
+    });
+
+    it.each([[null], [undefined]])('says the list is not available for %s', async (providers) => {
+      await renderProviders(providers);
+      expect(screen.getByText('settings.verification.providers.unavailable')).toBeInTheDocument();
+      expect(
+        screen.queryByText('settings.verification.providers.none_title'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('shows no profile type tabs', async () => {
+      await renderProviders([{ key: 'ooru', verification: true, vc: true }]);
+      expect(screen.queryByText(seeker.label)).not.toBeInTheDocument();
+    });
   });
 
   it('shows an enabled config with only its attributes, all required', async () => {

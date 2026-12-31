@@ -171,7 +171,10 @@ describe('verification config routes', () => {
       if (!claims) throw new Error('invalid token');
       return { azp: 'aggregator-portal', ...claims };
     });
-    config.CREDENTIAL_PROVIDERS = ['ooru'];
+    config.CREDENTIAL_PROVIDERS = [
+      { key: 'ooru', uses: ['vc'] },
+      { key: 'snap-kyc', uses: ['verification'] },
+    ];
 
     app = await buildApp();
   });
@@ -287,6 +290,15 @@ describe('verification config routes', () => {
       const stored = await store.read(record.config_id);
       expect(stored.ok && stored.value?.createdBy).toBe(NA);
       expect(stored.ok && stored.value?.updatedBy).toBe(NA);
+    });
+
+    it('refuses a provider that is enabled for verification only', async () => {
+      const res = await create(createBody({ settings: { credential_provider: 'snap-kyc' } }));
+      expect(res.statusCode).toBe(400);
+      expect(problemOf(res).errors?.[0]).toMatchObject({
+        pointer: '/settings/credential_provider',
+        code: 'unknown_credential_provider',
+      });
     });
 
     it('defaults description to null and settings to an empty object', async () => {

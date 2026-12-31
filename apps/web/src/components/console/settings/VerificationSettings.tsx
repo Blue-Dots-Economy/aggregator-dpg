@@ -6,11 +6,13 @@
  * of the profile type it uses and requires. Read-only.
  * VC Config shows the saved VC config of the chosen profile type
  * (`VcConfigTab`), which the network admin creates, edits and retires.
- * Credential Providers is a "Coming Soon" placeholder.
+ * Credential Providers shows the instance's credential providers and what
+ * each is enabled for (`CredentialProvidersTab`). Read-only.
  */
 
 import { getTranslations } from 'next-intl/server';
 import { ConsoleSection, DetailList } from '../ConsoleUi';
+import { CredentialProvidersTab } from './CredentialProvidersTab';
 import { ProfileTypeAttributeView } from './ProfileTypeAttributeView';
 import type { AttributeColumn, ExtraAttributeColumn } from './ProfileTypeAttributes';
 import { SettingsTabs } from './SettingsTabs';
@@ -24,7 +26,7 @@ import {
   type AttributeConfig,
   type ProfileType,
 } from '@/lib/profile-type-attributes';
-import { VC_SETTINGS_PATH } from '@/lib/verification-configs';
+import { VC_SETTINGS_PATH, type ProviderUses } from '@/lib/verification-configs';
 import type { VcTabConfigs } from '@/lib/verification-configs.server';
 import { I, type IconName } from '@/icons';
 
@@ -206,28 +208,6 @@ async function ProfileTypeConfig({
   );
 }
 
-/** The "Coming Soon" card of a tab that has no content yet. */
-function ComingSoon({ tab, t }: Readonly<{ tab: VerificationTab; t: Translate }>) {
-  const Icon = I[TAB_ICON[tab]];
-  return (
-    <ConsoleSection>
-      <div className="flex flex-col items-start gap-2 py-6">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[12px] font-bold text-amber-800">
-          <I.calendar size={12} />
-          {t('settings.coming_soon')}
-        </span>
-        <h2 className="inline-flex items-center gap-2 font-display text-[17px] font-bold text-ink-900">
-          <span className="text-(--bd-primary-600)">
-            <Icon size={17} />
-          </span>
-          {t(`settings.verification.tabs.${tab}.title`)}
-        </h2>
-        <p className="text-[13.5px] text-ink-500">{t(`settings.verification.tabs.${tab}.body`)}</p>
-      </div>
-    </ConsoleSection>
-  );
-}
-
 /**
  * Renders the tab bar and the chosen tab.
  *
@@ -235,6 +215,7 @@ function ComingSoon({ tab, t }: Readonly<{ tab: VerificationTab; t: Translate }>
  * @param props.profileTypes - The instance's profile types; null when the read failed.
  * @param props.type - The `?type=` value; an unknown value opens the first profile type.
  * @param props.item - The `?item=` value.
+ * @param props.providers - The credential providers and their uses, for the Credential Providers tab; null or absent when not read.
  * @param props.vcConfigs - The VC configs of the chosen profile type and schema version, for the VC Config tab; null or absent when not read.
  */
 export async function VerificationSettings({
@@ -242,12 +223,14 @@ export async function VerificationSettings({
   profileTypes,
   type,
   item,
+  providers,
   vcConfigs,
 }: Readonly<{
   tab: VerificationTab;
   profileTypes: readonly ProfileType[] | null;
   type: string | undefined;
   item: string | undefined;
+  providers?: readonly ProviderUses[] | null;
   vcConfigs?: VcTabConfigs | null;
 }>) {
   const t = await getTranslations('console');
@@ -265,7 +248,7 @@ export async function VerificationSettings({
         }))}
       />
       {tab === 'providers' ? (
-        <ComingSoon tab={tab} t={t} />
+        <CredentialProvidersTab providers={providers ?? null} />
       ) : (
         <>
           {profileTypes && profileTypes.length > 1 && profileType ? (
