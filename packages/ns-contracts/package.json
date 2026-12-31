@@ -1,0 +1,25 @@
+{
+  "name": "@aggregator-dpg/ns-contracts",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./interface": {
+      "import": "./dist/interface.js",
+      "types": "./dist/interface.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "lint": "eslint --no-warn-ignored .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@aggregator-dpg/tsconfig": "workspace:*",
+    "@vitest/coverage-v8": "^4.1.12",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.12"
+  }
+}

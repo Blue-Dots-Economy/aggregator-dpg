@@ -8,13 +8,9 @@
 
 import { jwtVerify, createRemoteJWKSet, type JWTPayload } from 'jose';
 import type { FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import { getUserStore } from '../user-store/index.js';
-import { servedDomains } from '../user-store/serves.js';
 import type { ProfileType } from '@aggregator-dpg/shared-primitives/aggregator';
-import { getIdpAdmin } from '../idp-admin/index.js';
-import { KC_ATTR } from '../idp-admin/attributes.js';
-import { getSignalStackWriter } from '../signalstack.js';
-import { getNetworkConfig } from '../network-config.js';
 import { logger } from '../../logger.js';
 import { stripTrailingSlashes } from '@aggregator-dpg/shared-primitives/url';
 import { readUserIdClaim } from '@aggregator-dpg/shared-primitives/user-id-claim';
@@ -45,11 +41,11 @@ export interface AuthContext {
    */
   decisionMade?: 'pending' | 'approved' | 'rejected';
   /**
-   * Signalstack organisation id from the `signalstack_org_id` claim. Written at
-   * approval and backfilled at login when missing, so it may be absent; handlers
-   * that need it should use the fallback helper.
+   * The coordinator's organisation (`organisations.id`), from the
+   * `signals_acting_orgs` claim. Absent on a token issued before the login
+   * carried it; {@link requireApproved} then fills it from the row.
    */
-  signalstackOrgId?: string;
+  orgId?: string;
   email?: string;
   emailVerified?: boolean;
   preferredUsername?: string;
@@ -202,8 +198,8 @@ function hydrateContext(subject: string, userId: string, payload: JWTPayload): A
   if (decision === 'pending' || decision === 'approved' || decision === 'rejected') {
     ctx.decisionMade = decision;
   }
-  const signalstackOrgId = readStringOrFirst(claims.signalstack_org_id);
-  if (signalstackOrgId) ctx.signalstackOrgId = signalstackOrgId;
+  const orgId = readOrgClaim(payload);
+  if (orgId) ctx.orgId = orgId;
   return ctx;
 }
 
@@ -273,8 +269,7 @@ async function actingContext(
   payload: JWTPayload,
 ): Promise<AuthResult> {
   const acting = await resolveActingAccount(sub, accountId);
-  const claims: Record<string, unknown> = payload;
-  const tokenOrgId = readStringOrFirst(claims.signalstack_org_id);
+  const tokenOrgId = readOrgClaim(payload);
   if (!acting.success) {
     logActing(acting.error.code);
     // A login whose coordinator account stopped being usable must not keep
@@ -300,9 +295,9 @@ async function actingContext(
     ...identityOf(payload),
     acting: true,
   };
-  if (row.signalstackOrgId) ctx.signalstackOrgId = row.signalstackOrgId;
-  // The login's token names this org to Signals once it refreshes (#1280).
-  await syncLoginOrg(sub, row.signalstackOrgId ?? null, tokenOrgId);
+  if (row.parentOrgId) ctx.orgId = row.parentOrgId;
+  // The login's token names this org to Signals once it refreshes.
+  await syncLoginOrg(sub, row.parentOrgId, tokenOrgId);
   return { ok: true, context: ctx };
 }
 
@@ -342,27 +337,29 @@ export async function authenticateAllowingActing(req: FastifyRequest): Promise<A
  * unless `decision_made` is `'approved'`. Use on business endpoints; not on
  * `/auth/*` or the profile self-read, which must show "pending".
  *
- * When the token lacks `signalstack_org_id`, backfills it first (signalstack
- * upsert, Keycloak attribute, DB row) and sets it on the context. The user's
- * token carries the claim after the next refresh. Backfill failures are
- * logged and do not block the request.
+ * When the token does not carry the coordinator's organisation, it is read from
+ * the row, set on the context and saved on the login. The user's token carries
+ * it after the next refresh. A failure is logged and does not block the request.
  *
  * An org owner may act as its own coordinator account by sending
  * `x-acting-account` with a token that has no `user_id`. The account
  * must be the coordinator linked to this login, the login must also hold an
  * admin account, and the coordinator and its org must be active. The context
- * then comes from the coordinator row, and neither the backfill nor the
- * login record runs: both would write to the owner's login. A coordinator
+ * then comes from the coordinator row, and the login is not recorded as the
+ * coordinator's: it is the owner's. A coordinator
  * token whose header differs from its claim is refused.
  */
 export async function requireApproved(req: FastifyRequest): Promise<AuthResult> {
   const result = await authenticateAllowingActing(req);
   if (!result.ok) return result;
   if (result.context.acting) {
-    if (result.context.decisionMade !== 'approved' || !result.context.signalstackOrgId) {
+    if (result.context.decisionMade !== 'approved' || !result.context.orgId) {
       return {
         ok: false,
-        error: { code: 'NOT_APPROVED', message: 'acting account has no signalstack organisation' },
+        error: {
+          code: 'NOT_APPROVED',
+          message: 'acting account is not approved or has no organisation',
+        },
       };
     }
     return result;
@@ -376,125 +373,30 @@ export async function requireApproved(req: FastifyRequest): Promise<AuthResult> 
       },
     };
   }
-  if (!result.context.signalstackOrgId) {
-    await backfillSignalstackOrgId(result.context);
-  }
+  if (!result.context.orgId) await fillOrgFromRow(result.context);
   // Record the coordinator's IdP login once per process per user; best-effort.
   await recordLoginIdentity(result.context.userId, result.context.subject, 'auth.recordIdentity');
   return result;
 }
 
 /**
- * Best-effort backfill of `signalstack_org_id` for the authenticated user.
- *
- * Idempotent: the signalstack upsert dedupes on `external_id`. Sets the value
- * on the context when resolved; logs and returns on every failure.
+ * Sets the coordinator's organisation on the context from its row, and saves it
+ * on the login so later tokens carry it. Failures are logged and do not block
+ * the request.
  */
-async function backfillSignalstackOrgId(ctx: AuthContext): Promise<void> {
-  const start = Date.now();
-  const log = logger.child({
-    operation: 'auth.backfillSignalstackOrgId',
-    aggregator_id: ctx.userId,
-    subject: ctx.subject,
-  });
-
-  const signalstack = getSignalStackWriter();
-  if (!signalstack) {
-    log.debug({ status: 'skipped', reason: 'signalstack_disabled' });
+async function fillOrgFromRow(ctx: AuthContext): Promise<void> {
+  const found = await getUserStore().findById(ctx.userId);
+  if (!found.ok || !found.value?.parentOrgId) {
+    logger.warn({
+      operation: 'auth.fillOrgFromRow',
+      status: 'failure',
+      reason: found.ok ? 'no_organisation' : found.error.code,
+      user_id: ctx.userId,
+    });
     return;
   }
-
-  const store = getUserStore();
-  const found = await store.findById(ctx.userId);
-  if (!found.ok) {
-    log.warn(
-      { status: 'failure', sub_operation: 'userStore.findById', code: found.error.code },
-      'aggregator lookup failed during signalstack backfill',
-    );
-    return;
-  }
-  if (!found.value) {
-    log.warn(
-      { status: 'failure', sub_operation: 'userStore.findById', reason: 'not_found' },
-      'aggregator row missing for approved KC user — manual cleanup required',
-    );
-    return;
-  }
-
-  // Every profile type the coordinator serves, filtered by the live network
-  // config so no stale id reaches org.metadata.domains. With none left the
-  // domains are not sent and Signals keeps the org's current list.
-  const networkCfg = await getNetworkConfig();
-  const served = servedDomains(found.value.serves, networkCfg.domainIds);
-  if (served.length === 0) {
-    log.warn(
-      { status: 'skipped', sub_operation: 'signalstack.upsertAggregator.domains' },
-      'coordinator serves no network profile type; domains not sent',
-    );
-  }
-  const upsert = await signalstack.upsertAggregator({
-    external_id: ctx.userId,
-    name: found.value.name,
-    slug: found.value.orgSlug,
-    ...(served.length > 0 ? { domains: served } : {}),
-  });
-  if (!upsert.success) {
-    log.warn(
-      {
-        status: 'failure',
-        sub_operation: 'signalstack.upsertAggregator',
-        code: upsert.error.code,
-        cause: upsert.error.message,
-        latency_ms: Date.now() - start,
-      },
-      'signalstack aggregator upsert failed during login fallback',
-    );
-    return;
-  }
-
-  const idp = getIdpAdmin();
-  const orgId = upsert.value.org_id;
-  // Write both the Keycloak attribute (the claim after refresh) and the DB
-  // column (read by the worker and public-link submit). The context is updated
-  // in memory for the current request.
-  const [attr, dbWrite] = await Promise.all([
-    idp.setAttributes(ctx.subject, { [KC_ATTR.SIGNALSTACK_ORG_ID]: orgId }),
-    store.updateSignalstackOrgId(ctx.userId, orgId, ctx.subject),
-  ]);
-  if (!attr.ok) {
-    log.warn(
-      {
-        status: 'failure',
-        sub_operation: 'idp.setAttributes.signalstack_org_id',
-        code: attr.error.code,
-        cause: attr.error.message,
-      },
-      'failed to stamp signalstack_org_id on KC user during login fallback',
-    );
-  }
-  if (!dbWrite.ok) {
-    log.warn(
-      {
-        status: 'failure',
-        sub_operation: 'store.updateSignalstackOrgId',
-        code: dbWrite.error.code,
-        cause: dbWrite.error.message,
-      },
-      'failed to persist signalstack_org_id on aggregators row during login fallback',
-    );
-  }
-
-  ctx.signalstackOrgId = orgId;
-  if (attr.ok && dbWrite.ok) {
-    log.info(
-      {
-        status: 'success',
-        signalstack_org_id: orgId,
-        latency_ms: Date.now() - start,
-      },
-      'signalstack_org_id backfilled on KC user + aggregators row',
-    );
-  }
+  ctx.orgId = found.value.parentOrgId;
+  await syncLoginOrg(ctx.subject, ctx.orgId, undefined);
 }
 
 /**
@@ -593,6 +495,14 @@ export async function authenticateUserOrSubject(
 function readStringList(v: unknown): string[] {
   const values = Array.isArray(v) ? v : [v];
   return [...new Set(values.filter((x): x is string => typeof x === 'string' && x.length > 0))];
+}
+
+/** The `signals_acting_orgs` claim when it names exactly one organisation id, else `undefined`. */
+function readOrgClaim(payload: JWTPayload): string | undefined {
+  const claims: Record<string, unknown> = payload;
+  const orgs = readStringList(claims.signals_acting_orgs);
+  const org = z.uuid().safeParse(orgs[0]);
+  return orgs.length === 1 && org.success ? org.data : undefined;
 }
 
 function readStringOrFirst(v: unknown): string | undefined {

@@ -49,7 +49,7 @@ const { IdpAdminFake, _setIdpAdmin } = await import('../services/idp-admin/index
 const { SignalStackWriterFake } = await import('@aggregator-dpg/signalstack-writer/testing');
 
 const AGG_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const ORG_A = 'org_aaa_signalstack';
+const ORG_A = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 
 /** Parses the captured sink lines into log records. */
 function records(): Record<string, unknown>[] {
@@ -76,7 +76,6 @@ describe('POST /v1/dashboard/export/profiles unowned-id warning', () => {
     process.env.KEYCLOAK_REALM = 'bluedots';
     process.env.SIGNALSTACK_BASE_URL = 'http://stub-signalstack';
     process.env.SIGNALSTACK_ADMIN_KEY = 'stub-key';
-    process.env.SIGNALSTACK_ACTING_ORG_ID = 'org_platform';
     _setNetworkConfig(buildBlueDotConfig());
 
     const idp = new IdpAdminFake();
@@ -94,7 +93,7 @@ describe('POST /v1/dashboard/export/profiles unowned-id warning', () => {
         orgSlug: 'agg-a',
         name: 'Agg A',
         status: 'active',
-        signalstackOrgId: ORG_A,
+        parentOrgId: ORG_A,
       }),
     ]);
     _setUserStore(userStore);
@@ -110,7 +109,7 @@ describe('POST /v1/dashboard/export/profiles unowned-id warning', () => {
           user_id: AGG_A,
           decision_made: 'approved',
           aggregator_type: ['seeker', 'provider'],
-          signalstack_org_id: ORG_A,
+          signals_acting_orgs: [ORG_A],
         };
       }
       throw new Error('invalid token');
@@ -131,6 +130,7 @@ describe('POST /v1/dashboard/export/profiles unowned-id warning', () => {
   async function seedOwnedProfile(name: string, phone: string): Promise<string> {
     const onboarded = await writer.onboard({
       actingOrgId: ORG_A,
+      coordinatorId: AGG_A,
       name,
       phoneNumber: phone,
       terms_accepted: true,

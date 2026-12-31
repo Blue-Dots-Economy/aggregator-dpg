@@ -18,6 +18,8 @@ export function useDashboard(query?: DashboardQuery) {
   const status = query?.status ?? null;
   const lifecycle = query?.lifecycle ?? null;
   const verification = query?.verification ?? null;
+  const joinedOnFrom = query?.joinedOnFrom ?? null;
+  const joinedOnTo = query?.joinedOnTo ?? null;
   const page = query?.page ?? 1;
   const limit = query?.limit ?? 50;
   const refresh = query?.refresh ?? false;
@@ -30,6 +32,8 @@ export function useDashboard(query?: DashboardQuery) {
       status,
       lifecycle,
       verification,
+      joinedOnFrom,
+      joinedOnTo,
       page,
       limit,
       refresh,

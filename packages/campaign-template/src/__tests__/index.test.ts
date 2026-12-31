@@ -6,7 +6,6 @@ import {
   requiredContactFields,
   placeholderValues,
   substitute,
-  escapeHtml,
 } from '../index.js';
 
 describe('extractPlaceholders', () => {
@@ -74,16 +73,6 @@ describe('substitute', () => {
       last_name: null,
     });
     expect(out).toBe('Hi Asha {{unknown}} ');
-  });
-  it('applies the escape function when provided', () => {
-    const out = substitute('<p>{{name}}</p>', { name: '<b>x</b>' }, escapeHtml);
-    expect(out).toBe('<p>&lt;b&gt;x&lt;/b&gt;</p>');
-  });
-});
-
-describe('escapeHtml', () => {
-  it('escapes all five metacharacters', () => {
-    expect(escapeHtml(`&<>"'`)).toBe('&amp;&lt;&gt;&quot;&#39;');
   });
 });
 

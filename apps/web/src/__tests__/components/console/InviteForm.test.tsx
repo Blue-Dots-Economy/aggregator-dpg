@@ -241,6 +241,30 @@ describe('<InviteForm />', () => {
     expect(screen.queryByText(/is required\./)).toBeNull();
   });
 
+  it('lists invites whose email was not sent, so the inviter sends them again', async () => {
+    global.fetch = respond(
+      { sent: 3, resent: 0, not_emailed: 2, invalid: [], existing: [] },
+      200,
+    ) as never;
+    renderForm();
+    typeAddresses('a@x.org b@x.org c@x.org d@x.org e@x.org');
+    fireEvent.click(sendButton());
+
+    await waitFor(() => expect(screen.getByText('3 invites sent')).toBeInTheDocument());
+    expect(screen.getByText(/^Not sent:/)).toHaveTextContent(
+      "Not sent: 2 invites (created, but their emails couldn't be sent; send them again)",
+    );
+  });
+
+  it('shows no not-sent line when the API omits not_emailed', async () => {
+    global.fetch = respond({ sent: 1, resent: 0, invalid: [], existing: [] }, 200) as never;
+    renderForm();
+    typeAddresses('a@x.org');
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(screen.getByText('1 invite sent')).toBeInTheDocument());
+    expect(screen.queryByText(/^Not sent:/)).toBeNull();
+  });
+
   it('sends text still in the box without pressing Enter first', async () => {
     global.fetch = respond({ sent: 1, resent: 0, invalid: [], existing: [] }, 200) as never;
     renderForm();

@@ -51,11 +51,19 @@ import type {
   Provider,
   Seeker,
 } from '../../../types';
-import { SelectField } from '@/components/ui/SelectField';
 import { VerifyButton } from '@/components/verification/VerifyButton';
 import { VerifyDialog } from '@/components/verification/VerifyDialog';
 import { VerificationStatus } from '@/components/verification/VerificationStatus';
 import { VerificationTabs } from '@/components/verification/VerificationTabs';
+import { SuccessToast } from '@/components/ui/SuccessToast';
+import { DashboardFilters, type FiltersChange } from '@/components/dashboard/DashboardFilters';
+import { AppliedFilters } from '@/components/dashboard/AppliedFilters';
+import {
+  parseUrlFilters,
+  writeUrlFilters,
+  type DashboardFilterValue,
+  type ProfileStatus,
+} from '@/lib/dashboard-url-filters';
 import {
   parseRowVerification,
   parseVerificationCounts,
@@ -391,6 +399,9 @@ const POPOVER_GUTTER = 8;
 /** How far (px) a cell may move before a scroll event closes the popover. */
 const POPOVER_SCROLL_TOLERANCE = 2;
 
+/** No required details, for a domain with verification off; one array so rows do not re-render. */
+const NO_REQUIRED_FIELDS: readonly string[] = [];
+
 /**
  * Open and position state for the portal popovers on table cells (FunnelCell, ProgressTiny).
  *
@@ -580,8 +591,6 @@ function ProgressTiny({ pct, title }: { pct: number; title?: string }) {
 
 type RowKind = 'seeker' | 'provider' | 'opp';
 
-type StatusFilter = string; // 'all' | any key signalstack returns in rollup.by_status
-
 /**
  * Lifecycle dropdown values.
  *
@@ -589,20 +598,24 @@ type StatusFilter = string; // 'all' | any key signalstack returns in rollup.by_
  */
 type LifecycleFilterValue = 'all' | LifecycleFilter;
 
-// Lifecycle states shown: `draft` (<100% complete) and `live` (100%). A new
-// status needs an entry here, a dropdown <option>, and a `filters.lifecycle_<x>` key.
-const LIFECYCLE_FILTER_VALUES: LifecycleFilterValue[] = ['all', 'draft', 'live'];
+/** The lifecycle filter for the chosen profile statuses; both or neither means no limit. */
+function lifecycleOf(statuses: readonly ProfileStatus[]): LifecycleFilterValue {
+  return statuses.length === 1 && statuses[0] ? statuses[0] : 'all';
+}
 
-/** Parses `?lifecycle=` from search params. Unknown values resolve to `'all'`. */
-function parseLifecycleParam(raw: string | null): LifecycleFilterValue {
-  if (!raw) return 'all';
-  return (LIFECYCLE_FILTER_VALUES as readonly string[]).includes(raw)
-    ? (raw as LifecycleFilterValue)
-    : 'all';
+/** The status filter for the panel's lifecycle chips, sent as one comma list. */
+function statusFilterOf(statuses: readonly string[]): string {
+  return statuses.length > 0 ? statuses.join(',') : 'all';
+}
+
+/** A joining-date range, `YYYY-MM-DD`; empty strings mean no limit. */
+interface JoiningDates {
+  from: string;
+  to: string;
 }
 
 interface StatusOption {
-  value: StatusFilter;
+  value: string;
   label: string;
   count?: number;
 }
@@ -798,17 +811,15 @@ interface ParticipantTableProps<R extends ParticipantBase> {
   pageSize?: number | undefined;
   onPageChange?: ((next: number) => void) | undefined;
   /** Server-side status filter. `'all'` sends no `?status=`. */
-  statusFilter?: StatusFilter | undefined;
-  onStatusFilterChange?: ((next: StatusFilter) => void) | undefined;
+  statusFilter: string;
   /** Statuses for this domain, from `rollup.by_status`. */
-  statusOptions?: StatusOption[] | undefined;
+  statusOptions: StatusOption[];
   /** Initiated-column bucket labels from config; falls back to `t('buckets.*')`. */
   initiatedLabels?: Record<string, string> | undefined;
   /** Received-column bucket labels from config; falls back to `t('buckets.*')`. */
   receivedLabels?: Record<string, string> | undefined;
-  /** Active lifecycle dropdown value. `'all'` hides the URL param. */
-  lifecycleFilter?: LifecycleFilterValue | undefined;
-  onLifecycleFilterChange?: ((next: LifecycleFilterValue) => void) | undefined;
+  /** Profile-status filter. `'all'` hides the URL param. */
+  lifecycleFilter: LifecycleFilterValue;
   /**
    * Fetches every row matching the current filter in one call.
    *
@@ -819,6 +830,11 @@ interface ParticipantTableProps<R extends ParticipantBase> {
   verificationCounts?: VerificationCounts | null | undefined;
   verificationTab?: VerificationTab | undefined;
   onVerificationTabChange?: ((next: VerificationTab) => void) | undefined;
+  /** The joining-date range. */
+  joining: JoiningDates;
+  /** The applied filters, as the Filters panel and the chips show them. */
+  filters: DashboardFilterValue;
+  onFiltersChange: FiltersChange;
 }
 
 function ParticipantTable<R extends ParticipantBase>({
@@ -829,25 +845,33 @@ function ParticipantTable<R extends ParticipantBase>({
   page = 1,
   pageSize = 25,
   onPageChange,
-  statusFilter = 'all',
-  onStatusFilterChange,
+  statusFilter,
   statusOptions,
   initiatedLabels = {},
   receivedLabels = {},
-  lifecycleFilter = 'all',
-  onLifecycleFilterChange,
+  lifecycleFilter,
   onSelectAllMatching,
   verificationCounts = null,
   verificationTab = 'all',
   onVerificationTabChange,
+  joining,
+  filters,
+  onFiltersChange,
 }: ParticipantTableProps<R>) {
   const t = useTranslations('dashboard');
   const verificationOn = verificationCounts !== null;
-  const [verifyRow, setVerifyRow] = useState<ParticipantBase | null>(null);
+  const [verifyTarget, setVerifyTarget] = useState<{
+    row: ParticipantBase;
+    fromRowClick: boolean;
+  } | null>(null);
+  const verifyRow = verifyTarget?.row ?? null;
+  const openFromRow = (row: ParticipantBase) => setVerifyTarget({ row, fromRowClick: true });
+  const [verifyToast, setVerifyToast] = useState<string | null>(null);
   const { data: tableCfg = DEFAULT_AGGREGATOR_CONFIG } = useAggregatorConfig();
   // Heading entity label from the network config's singular `label`.
   const domainCfg = tableCfg.domains?.find((d) => d.id === domain);
   const fieldLabels = domainCfg?.verification?.field_labels;
+  const requiredFields = domainCfg?.verification?.required_fields ?? NO_REQUIRED_FIELDS;
   const headingEntity =
     domainCfg?.label ?? (kind === 'provider' ? t('table.provider') : t('table.participant'));
   /** Localised fallback for bucket keys when config-sourced labels are absent. */
@@ -860,26 +884,14 @@ function ParticipantTable<R extends ParticipantBase>({
     };
     return map[key] ?? key;
   };
-  const options: StatusOption[] = statusOptions ?? [
-    { value: 'all', label: t('filters.all_statuses') },
-  ];
+  const statusChoices = statusOptions
+    .filter((o) => o.value !== 'all')
+    .map((o) => ({
+      value: o.value,
+      label: t.has(`statuses.${o.value}`) ? t(`statuses.${o.value}`) : o.label,
+    }));
   const searchId = `bd-search-${kind}`;
   const [query, setQuery] = useState('');
-  const [filterOpen, setFilterOpen] = useState(false);
-  const filterRef = useRef<HTMLDivElement | null>(null);
-
-  // Close the filter popover on outside `mousedown`.
-  useEffect(() => {
-    if (!filterOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (filterRef.current && e.target instanceof Node && !filterRef.current.contains(e.target)) {
-        setFilterOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [filterOpen]);
-
   // Client-side search; filters the current page only.
   const visibleRows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -891,8 +903,6 @@ function ParticipantTable<R extends ParticipantBase>({
       return hay.includes(q);
     });
   }, [rows, query]);
-
-  const filterActive = statusFilter !== 'all';
 
   // Domain id for bulk actions. Falls back to `kind` when no domain is passed.
   const bulkDomain: string = domain ?? (kind === 'seeker' ? 'seeker' : 'provider');
@@ -907,7 +917,7 @@ function ParticipantTable<R extends ParticipantBase>({
   useEffect(() => {
     setSelected(new Map());
     setSelectedAllMatching(false);
-  }, [statusFilter, lifecycleFilter, verificationTab]);
+  }, [statusFilter, lifecycleFilter, verificationTab, joining.from, joining.to]);
 
   // Rows with synthetic `row-<index>` keys are not selectable.
   const isSelectable = (r: ParticipantBase): boolean => !r.id.startsWith('row-');
@@ -982,14 +992,21 @@ function ParticipantTable<R extends ParticipantBase>({
   return (
     <div className="bd-card bd-shadow overflow-hidden">
       <div className="px-5 py-4 flex flex-wrap sm:flex-nowrap items-center gap-3 border-b border-(--bd-border)">
-        <div className="font-display font-bold text-[15px] text-ink-900">
-          {kind === 'opp'
-            ? t('table.opportunityProviders')
-            : `${headingEntity} ${t('table.activitySuffix')}`}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="font-display font-bold text-[15px] text-ink-900">
+            {kind === 'opp'
+              ? t('table.opportunityProviders')
+              : `${headingEntity} ${t('table.activitySuffix')}`}
+          </div>
+          <span className="text-[12px] text-ink-400">
+            {t('table.count', { shown: visibleRows.length, total: total ?? rows.length })}
+          </span>
+          <AppliedFilters
+            value={filters}
+            statusChoices={statusChoices}
+            onChange={onFiltersChange}
+          />
         </div>
-        <span className="text-[12px] text-ink-400">
-          {t('table.count', { shown: visibleRows.length, total: total ?? rows.length })}
-        </span>
 
         {/* Below `sm` the controls wrap onto a full-width row with the filter
             button on the right. From `sm` up they stay on one row. */}
@@ -1014,67 +1031,12 @@ function ParticipantTable<R extends ParticipantBase>({
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          {onLifecycleFilterChange ? (
-            <SelectField
-              aria-label={t('filters.lifecycle_label')}
-              className="w-auto max-w-[170px] flex-1 px-2.5 py-1.5 text-[12.5px] sm:flex-initial"
-              value={lifecycleFilter}
-              onChange={(v) => onLifecycleFilterChange(parseLifecycleParam(v))}
-              options={[
-                { value: 'all', label: t('filters.lifecycle_all') },
-                { value: 'draft', label: t('filters.lifecycle_draft') },
-                { value: 'live', label: t('filters.lifecycle_live') },
-              ]}
+          <div className="ml-auto sm:ml-0">
+            <DashboardFilters
+              value={filters}
+              statusChoices={statusChoices}
+              onChange={onFiltersChange}
             />
-          ) : null}
-          <div ref={filterRef} className="relative ml-auto sm:ml-0">
-            <Button
-              kind={filterActive ? 'primary' : 'ghost'}
-              icon={<I.filter size={14} />}
-              onClick={() => setFilterOpen((v) => !v)}
-              aria-haspopup="menu"
-              aria-expanded={filterOpen}
-              className="whitespace-nowrap px-3 py-1.5 text-[12.5px]"
-            >
-              {filterActive
-                ? (options.find((o) => o.value === statusFilter)?.label ?? 'Filtered')
-                : 'All filters'}
-            </Button>
-            {filterOpen && (
-              <div
-                role="menu"
-                // Max height with its own scroll so every option stays reachable.
-                className="absolute right-0 top-full mt-1 z-20 min-w-[180px] max-w-[calc(100vw-2rem)] max-h-[min(320px,60vh)] overflow-y-auto bg-white border border-(--bd-border) rounded-[10px] bd-shadow-lg p-1"
-              >
-                {options.map((opt) => {
-                  const active = statusFilter === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={active}
-                      onClick={() => {
-                        onStatusFilterChange?.(opt.value);
-                        setFilterOpen(false);
-                      }}
-                      className={`w-full text-left px-2.5 py-1.5 rounded-md text-[12.5px] flex items-center justify-between ${
-                        active
-                          ? 'bg-(--bd-primary-50) text-primary-600 font-semibold'
-                          : 'text-ink-700 hover:bg-ink-50'
-                      }`}
-                    >
-                      <span>{opt.label}</span>
-                      {opt.count !== undefined ? (
-                        <span className="text-[11px] tabular-nums text-ink-400">{opt.count}</span>
-                      ) : active ? (
-                        <I.check size={12} />
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
         </div>
       </div>
@@ -1090,7 +1052,11 @@ function ParticipantTable<R extends ParticipantBase>({
           )}
           <VerifyButton
             selected={selectedRows}
-            onVerify={() => setVerifyRow(selectedRows[0] ?? null)}
+            revoke={verificationTab === 'verified'}
+            onVerify={() => {
+              const row = selectedRows[0];
+              if (row) setVerifyTarget({ row, fromRowClick: false });
+            }}
           />
         </div>
       )}
@@ -1185,8 +1151,19 @@ function ParticipantTable<R extends ParticipantBase>({
           </thead>
           <tbody>
             {visibleRows.map((r) => {
+              const opensPopup = verificationOn && isSelectable(r) && r.verification !== undefined;
               return (
-                <tr key={r.id} className="fade-up">
+                <tr
+                  key={r.id}
+                  className={opensPopup ? 'fade-up cursor-pointer' : 'fade-up'}
+                  onClick={
+                    opensPopup
+                      ? (e) => {
+                          if (!isControl(e.target)) openFromRow(r);
+                        }
+                      : undefined
+                  }
+                >
                   <td
                     className="bd-sticky-col"
                     style={{
@@ -1218,7 +1195,17 @@ function ParticipantTable<R extends ParticipantBase>({
                       <Avatar initials={r.avatar} />
                       <div className="min-w-0">
                         <div className="font-semibold text-ink-900 text-[14px] truncate flex items-center gap-1.5">
-                          {r.name}
+                          {opensPopup ? (
+                            <button
+                              type="button"
+                              onClick={() => openFromRow(r)}
+                              className="truncate rounded-sm text-left hover:underline"
+                            >
+                              {r.name}
+                            </button>
+                          ) : (
+                            r.name
+                          )}
                           {r.profile.verified && (
                             <I.shield
                               size={13}
@@ -1231,7 +1218,8 @@ function ParticipantTable<R extends ParticipantBase>({
                           <div className="mt-1 sm:hidden">
                             <VerificationStatus
                               verification={r.verification}
-                              fieldLabels={fieldLabels}
+                              lifecycle={r.lifecycle_status}
+                              requiredFields={requiredFields}
                             />
                           </div>
                         )}
@@ -1287,7 +1275,8 @@ function ParticipantTable<R extends ParticipantBase>({
                       {r.verification && (
                         <VerificationStatus
                           verification={r.verification}
-                          fieldLabels={fieldLabels}
+                          lifecycle={r.lifecycle_status}
+                          requiredFields={requiredFields}
                         />
                       )}
                     </td>
@@ -1318,12 +1307,18 @@ function ParticipantTable<R extends ParticipantBase>({
           typeLabel={domainCfg?.singular_label ?? headingEntity}
           lifecycle={verifyRow.lifecycle_status}
           rowStatus={verifyRow.verification?.status}
+          revoke={verificationTab === 'verified'}
           fieldLabels={fieldLabels}
-          onClose={(verified) => {
-            setVerifyRow(null);
-            if (verified) clearSelection();
+          onClose={() => setVerifyTarget(null)}
+          onSaved={(message) => {
+            if (!verifyTarget?.fromRowClick) clearSelection();
+            setVerifyTarget(null);
+            setVerifyToast(message);
           }}
         />
+      )}
+      {verifyToast && (
+        <SuccessToast key={verifyToast} message={verifyToast} onDone={() => setVerifyToast(null)} />
       )}
     </div>
   );
@@ -1447,6 +1442,14 @@ function buildPageList(current: number, totalPages: number): Array<number | '…
   return out;
 }
 
+/** Tells whether a click landed on a control inside a row, which handles the click itself. */
+function isControl(target: EventTarget): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('a, button, input, select, textarea, label, [role="button"]') !== null
+  );
+}
+
 function LoadingCard() {
   const t = useTranslations('dashboard');
   return (
@@ -1466,25 +1469,48 @@ function ErrorCard() {
 const PAGE_SIZE = 25;
 
 /**
- * Lifecycle filter state stored in `?lifecycle=`.
+ * Holds the dashboard filters in the page URL; each change returns the list to page one.
  *
- * Updates the URL with `router.replace`. `'all'` removes the param.
+ * Updates the URL with `router.replace`. A bad value in the URL is ignored. Each change builds on
+ * the last one written, so a change made before the URL catches up is not lost.
  *
- * @returns The current value and a setter.
+ * @param setPage - The tab's page setter.
+ * @param knownStatuses - The statuses the network reports; `undefined` until known.
  */
-function useLifecycleUrlFilter(): [LifecycleFilterValue, (next: LifecycleFilterValue) => void] {
+function useUrlFilters(
+  setPage: (page: number) => void,
+  knownStatuses: readonly string[] | undefined,
+) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const value = parseLifecycleParam(searchParams.get('lifecycle'));
-  const setValue = (next: LifecycleFilterValue) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (next === 'all') params.delete('lifecycle');
-    else params.set('lifecycle', next);
-    const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  const query = searchParams.toString();
+  const { filters, statusPending } = parseUrlFilters(searchParams, knownStatuses);
+  const latestQuery = useRef(query);
+  const renderedQuery = useRef(query);
+  if (renderedQuery.current !== query) {
+    renderedQuery.current = query;
+    latestQuery.current = query;
+  }
+  const changeFilters: FiltersChange = (update) => {
+    const prev = new URLSearchParams(latestQuery.current);
+    const next = writeUrlFilters(prev, update(parseUrlFilters(prev, knownStatuses).filters));
+    const nextQuery = next.toString();
+    if (nextQuery === latestQuery.current) return;
+    latestQuery.current = nextQuery;
+    setPage(1);
+    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
   };
-  return [value, setValue];
+  return { filters, statusPending, changeFilters };
+}
+
+/** The status keys the network reports for a domain, from the unfiltered rollup. */
+function knownStatusesOf(
+  data: ReturnType<typeof useDashboard>['data'],
+  domain: string | undefined,
+): string[] | undefined {
+  const byStatus = domain ? data?.by_domain[domain]?.rollup.by_status : undefined;
+  return byStatus ? Object.keys(byStatus) : undefined;
 }
 
 /**
@@ -1517,6 +1543,14 @@ function useVerificationTab(
   return [tab, change];
 }
 
+/** The dashboard query parts of the joining-date range. */
+function joiningQuery(value: JoiningDates) {
+  return {
+    ...(value.from ? { joinedOnFrom: value.from } : {}),
+    ...(value.to ? { joinedOnTo: value.to } : {}),
+  };
+}
+
 /** Props for the participant-profile tab (any `profile_*` domain). */
 interface DomainTabProps {
   /** The active domain the coordinator is working with. */
@@ -1533,24 +1567,24 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
   // fetch.
   const seekerDomainId = domainId;
   const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [lifecycleFilter, setLifecycleFilter] = useLifecycleUrlFilter();
   const [verificationTab, handleVerificationTabChange] = useVerificationTab(setPage);
-  const handleStatusFilterChange = (next: StatusFilter) => {
-    setPage(1);
-    setStatusFilter(next);
-  };
-  const handleLifecycleFilterChange = (next: LifecycleFilterValue) => {
-    setPage(1);
-    setLifecycleFilter(next);
-  };
+  const { data: unfiltered } = useDashboard(
+    seekerDomainId ? { domain: seekerDomainId, page: 1, limit: PAGE_SIZE } : undefined,
+  );
+  const { filters, statusPending, changeFilters } = useUrlFilters(
+    setPage,
+    knownStatusesOf(unfiltered, seekerDomainId),
+  );
+  const statusFilter = statusFilterOf(filters.statuses);
+  const lifecycleFilter = lifecycleOf(filters.profileStatuses);
+  const joining: JoiningDates = { from: filters.from, to: filters.to };
   const filterActive = statusFilter !== 'all';
   const {
     data: dashboard,
     isLoading,
     isError,
   } = useDashboard(
-    seekerDomainId
+    seekerDomainId && !statusPending
       ? {
           domain: seekerDomainId,
           page,
@@ -1560,6 +1594,7 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
             ? { lifecycle: lifecycleFilter }
             : {}),
           ...(verificationTab !== 'all' ? { verification: verificationTab } : {}),
+          ...joiningQuery(joining),
         }
       : undefined,
   );
@@ -1614,6 +1649,7 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
         ? { lifecycle: lifecycleFilter }
         : {}),
       ...(verificationTab !== 'all' ? { verification: verificationTab } : {}),
+      ...joiningQuery(joining),
     });
     const all = (res.by_domain[seekerDomainId]?.items ?? []).map((p, i) =>
       toSeekerRow(p, locale, i),
@@ -1738,7 +1774,7 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
         </MetricGroup>
       </div>
 
-      {isLoading ? (
+      {isLoading || statusPending ? (
         <LoadingCard />
       ) : isError ? (
         <ErrorCard />
@@ -1751,16 +1787,17 @@ function SeekersTab({ domainId }: Readonly<DomainTabProps>) {
           pageSize={PAGE_SIZE}
           onPageChange={setPage}
           statusFilter={statusFilter}
-          onStatusFilterChange={handleStatusFilterChange}
           statusOptions={statusOptions}
           initiatedLabels={initiatedLabels}
           receivedLabels={receivedLabels}
           lifecycleFilter={lifecycleFilter}
-          onLifecycleFilterChange={handleLifecycleFilterChange}
           domain={seekerDomainId}
           onSelectAllMatching={fetchAllSeekers}
           verificationCounts={verificationCounts}
           verificationTab={verificationTab}
+          joining={joining}
+          filters={filters}
+          onFiltersChange={changeFilters}
           onVerificationTabChange={handleVerificationTabChange}
         />
       )}
@@ -1825,6 +1862,7 @@ function toSeekerRow(participant: Record<string, unknown>, locale: string, index
           day: '2-digit',
           month: 'short',
           year: 'numeric',
+          timeZone: 'Asia/Kolkata',
         }).format(new Date(created))
       : '—',
     avatar: avatarInitials(name),
@@ -1902,24 +1940,24 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
   // Same rollup shape and fetch as SeekersTab; only the labels differ.
   const providerDomainId = domainId;
   const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [lifecycleFilter, setLifecycleFilter] = useLifecycleUrlFilter();
   const [verificationTab, handleVerificationTabChange] = useVerificationTab(setPage);
-  const handleStatusFilterChange = (next: StatusFilter) => {
-    setPage(1);
-    setStatusFilter(next);
-  };
-  const handleLifecycleFilterChange = (next: LifecycleFilterValue) => {
-    setPage(1);
-    setLifecycleFilter(next);
-  };
+  const { data: unfiltered } = useDashboard(
+    providerDomainId ? { domain: providerDomainId, page: 1, limit: PAGE_SIZE } : undefined,
+  );
+  const { filters, statusPending, changeFilters } = useUrlFilters(
+    setPage,
+    knownStatusesOf(unfiltered, providerDomainId),
+  );
+  const statusFilter = statusFilterOf(filters.statuses);
+  const lifecycleFilter = lifecycleOf(filters.profileStatuses);
+  const joining: JoiningDates = { from: filters.from, to: filters.to };
   const filterActive = statusFilter !== 'all';
   const {
     data: dashboard,
     isLoading,
     isError,
   } = useDashboard(
-    providerDomainId
+    providerDomainId && !statusPending
       ? {
           domain: providerDomainId,
           page,
@@ -1929,6 +1967,7 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
             ? { lifecycle: lifecycleFilter }
             : {}),
           ...(verificationTab !== 'all' ? { verification: verificationTab } : {}),
+          ...joiningQuery(joining),
         }
       : undefined,
   );
@@ -1970,6 +2009,7 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
         ? { lifecycle: lifecycleFilter }
         : {}),
       ...(verificationTab !== 'all' ? { verification: verificationTab } : {}),
+      ...joiningQuery(joining),
     });
     const all = (res.by_domain[providerDomainId]?.items ?? []).map((p, i) =>
       toProviderRow(p, locale, i),
@@ -2102,7 +2142,7 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
         </MetricGroup>
       </div>
 
-      {isLoading ? (
+      {isLoading || statusPending ? (
         <LoadingCard />
       ) : isError ? (
         <ErrorCard />
@@ -2115,16 +2155,17 @@ function ProvidersTab({ domainId }: Readonly<DomainTabProps>) {
           pageSize={PAGE_SIZE}
           onPageChange={setPage}
           statusFilter={statusFilter}
-          onStatusFilterChange={handleStatusFilterChange}
           statusOptions={statusOptions}
           initiatedLabels={initiatedLabels}
           receivedLabels={receivedLabels}
           lifecycleFilter={lifecycleFilter}
-          onLifecycleFilterChange={handleLifecycleFilterChange}
           domain={providerDomainId}
           onSelectAllMatching={fetchAllProviders}
           verificationCounts={verificationCounts}
           verificationTab={verificationTab}
+          joining={joining}
+          filters={filters}
+          onFiltersChange={changeFilters}
           onVerificationTabChange={handleVerificationTabChange}
         />
       )}

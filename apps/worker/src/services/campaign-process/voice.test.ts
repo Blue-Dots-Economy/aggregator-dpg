@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ok, err } from '@aggregator-dpg/shared-primitives/result';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
 import type { Result } from '@aggregator-dpg/shared-primitives/result';
 import {
   AuthError,
@@ -113,6 +114,9 @@ function row(over: Partial<SignalStackDecryptedProfileRow> = {}): SignalStackDec
       phone: { value: '+919876543210', source: 'item' },
     },
     created_at: '2026-08-01T00:00:00.000Z',
+    verification_status: 'pending',
+    verified_fields: [],
+    signed_at: null,
     updated_at: '2026-08-01T00:00:00.000Z',
     ...over,
   };
@@ -123,7 +127,8 @@ function job(over: Partial<ProcessingJob> = {}): ProcessingJob {
     id: 'job-1',
     channel: 'voice',
     status: 'queued',
-    signalstackOrgId: 'org-1',
+    orgId: 'org-1',
+    requester: { userId: 'user-1', userType: 'coordinator', active: true },
     metadata: [],
     content: { agent_id: 'agent-1' },
     requestedBy: 'user@org.example',
@@ -252,7 +257,7 @@ function harness(
       fetchDecryptedProfiles: async () => ok({ profiles: [], skipped: [] }),
       putObject: async () => undefined,
       signDownloadUrl: async () => ({ url: '', key: '', expiresAt: '' }),
-      sendMail: async () => ({ ok: true, value: { messageId: 'm-1' } }),
+      notify: { client: new NotificationClientFake(), budgetMs: 1_000 },
     },
     voice: {
       fetchDecryptedProfiles: opts.fetchDecryptedProfiles ?? defaultFetch,
@@ -298,12 +303,15 @@ describe('runVoiceForJob (via runCampaignJob)', () => {
     expect(h.fetchQueries[0]!.fields).toEqual(['role']);
   });
 
-  it("I6: the decrypt query is scoped to the job's own signalstackOrgId (cross-org guard)", async () => {
-    const h = harness(job({ signalstackOrgId: 'org-owning-this-job' }));
+  it("I6: the decrypt query is scoped to the job's own organisation (cross-org guard)", async () => {
+    const h = harness(job({ orgId: 'org-owning-this-job' }));
     await runCampaignJob('job-1', h.deps);
 
     expect(h.fetchQueries).toHaveLength(1);
-    expect(h.fetchQueries[0]!.actingOrgId).toBe('org-owning-this-job');
+    expect(h.fetchQueries[0]).toMatchObject({
+      actingOrgId: 'org-owning-this-job',
+      coordinatorId: 'user-1',
+    });
   });
 
   it('omits the fields key (full item_state) when content.variables is unset', async () => {

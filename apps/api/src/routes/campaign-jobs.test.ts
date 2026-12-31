@@ -18,17 +18,14 @@ import {
   buildNetworkAdminActor,
 } from '../services/auth/actor/index.js';
 
-const ORG = 'org_5d3b7fa4-x';
-
 async function seedJob(
   store: InMemoryCampaignJobStore,
-  org: string,
+  userId: string,
   itemIds: string[],
   channel: 'export' | 'email' | 'voice' = 'export',
 ) {
   const created = await store.createJob({
-    userId: 'agg-1',
-    signalstackOrgId: org,
+    userId,
     channel,
     metadata: [{ key: 'purpose', value: 'audit' }],
     content: {},
@@ -56,7 +53,6 @@ describe('campaign job status endpoints', () => {
         return {
           sub: 'u1',
           user_id: 'agg-1',
-          signalstack_org_id: ORG,
           azp: 'campaign-manager',
         };
       }
@@ -67,7 +63,6 @@ describe('campaign job status endpoints', () => {
         return {
           sub: 'u2',
           user_id: 'agg-2',
-          signalstack_org_id: 'org-other',
           azp: 'campaign-manager',
         };
       }
@@ -93,8 +88,8 @@ describe('campaign job status endpoints', () => {
   const auth = { authorization: 'Bearer good' };
 
   it('lists only network jobs for the network admin, and only its own jobs for a coordinator', async () => {
-    const networkJob = await seedJob(store, 'svc', ['a'], 'voice');
-    const coordinatorJob = await seedJob(store, ORG, ['b'], 'voice');
+    const networkJob = await seedJob(store, buildNetworkAdminActor().userId, ['a'], 'voice');
+    const coordinatorJob = await seedJob(store, 'agg-1', ['b'], 'voice');
 
     const asAdmin = await app.inject({
       method: 'GET',
@@ -115,8 +110,8 @@ describe('campaign job status endpoints', () => {
   });
 
   it('lets the network admin poll a network job and answers 403 for a coordinator job', async () => {
-    const networkJob = await seedJob(store, 'svc', ['a'], 'voice');
-    const coordinatorJob = await seedJob(store, ORG, ['b'], 'voice');
+    const networkJob = await seedJob(store, buildNetworkAdminActor().userId, ['a'], 'voice');
+    const coordinatorJob = await seedJob(store, 'agg-1', ['b'], 'voice');
     const headers = { authorization: 'Bearer network-admin' };
 
     const own = await app.inject({
@@ -142,7 +137,7 @@ describe('campaign job status endpoints', () => {
   });
 
   it('GET /:job_id returns the job status and per-item outcomes', async () => {
-    const jobId = await seedJob(store, ORG, ['a', 'b']);
+    const jobId = await seedJob(store, 'agg-1', ['a', 'b']);
     await store.markItem(jobId, 'a', 'resolved');
     await store.markItem(jobId, 'b', 'failed', 'not owned');
     await store.rollUpStatus(jobId);
@@ -173,7 +168,7 @@ describe('campaign job status endpoints', () => {
   });
 
   it('GET /:job_id (voice) returns provider_batch_ref per item and provider_response on the job', async () => {
-    const jobId = await seedJob(store, ORG, ['a'], 'voice');
+    const jobId = await seedJob(store, 'agg-1', ['a'], 'voice');
     await store.markSubmitted(jobId, 'a', { providerBatchRef: 'batch-1', providerRef: 'call-1' });
     await store.setProviderResponse(jobId, { batch_id: 'batch-1', status: 'accepted' });
     await store.rollUpStatus(jobId);
@@ -192,7 +187,7 @@ describe('campaign job status endpoints', () => {
   });
 
   it('GET /:job_id returns 403 for a job owned by another org', async () => {
-    const jobId = await seedJob(store, ORG, ['a']);
+    const jobId = await seedJob(store, 'agg-1', ['a']);
     const res = await app.inject({
       method: 'GET',
       url: `/v1/campaign/export/${jobId}`,
@@ -203,8 +198,8 @@ describe('campaign job status endpoints', () => {
   });
 
   it('GET / lists the org jobs newest-first with derived counts', async () => {
-    const first = await seedJob(store, ORG, ['a']);
-    const second = await seedJob(store, ORG, ['b', 'c']);
+    const first = await seedJob(store, 'agg-1', ['a']);
+    const second = await seedJob(store, 'agg-1', ['b', 'c']);
     const res = await app.inject({ method: 'GET', url: '/v1/campaign/export', headers: auth });
     expect(res.statusCode).toBe(200);
     const body = res.json();
@@ -214,9 +209,9 @@ describe('campaign job status endpoints', () => {
   });
 
   it('GET / paginates via next_cursor and excludes other orgs', async () => {
-    const first = await seedJob(store, ORG, ['a']);
-    const second = await seedJob(store, ORG, ['b']);
-    await seedJob(store, 'org-other', ['x']); // must not appear
+    const first = await seedJob(store, 'agg-1', ['a']);
+    const second = await seedJob(store, 'agg-1', ['b']);
+    await seedJob(store, 'agg-2', ['x']); // must not appear
     const page1 = await app.inject({
       method: 'GET',
       url: '/v1/campaign/export?limit=1',
@@ -235,7 +230,7 @@ describe('campaign job status endpoints', () => {
 
   it('GET /:job_id does not serve a job from another channel (403)', async () => {
     // Regression: the /export path used to return email/voice jobs too.
-    const emailJob = await seedJob(store, ORG, ['a'], 'email');
+    const emailJob = await seedJob(store, 'agg-1', ['a'], 'email');
     const res = await app.inject({
       method: 'GET',
       url: `/v1/campaign/export/${emailJob}`,
@@ -246,9 +241,9 @@ describe('campaign job status endpoints', () => {
   });
 
   it('GET / lists only this channel, never email or voice jobs', async () => {
-    const exportJob = await seedJob(store, ORG, ['a'], 'export');
-    await seedJob(store, ORG, ['b'], 'email');
-    await seedJob(store, ORG, ['c'], 'voice');
+    const exportJob = await seedJob(store, 'agg-1', ['a'], 'export');
+    await seedJob(store, 'agg-1', ['b'], 'email');
+    await seedJob(store, 'agg-1', ['c'], 'voice');
     const res = await app.inject({ method: 'GET', url: '/v1/campaign/export', headers: auth });
     expect(res.statusCode).toBe(200);
     const jobs = res.json().jobs as Array<{ job_id: string; channel: string }>;
@@ -272,7 +267,6 @@ describe('campaign job status endpoints', () => {
           azp: 'campaign-manager',
           preferred_username: 'service-account-campaign-manager',
           user_id: 'agg-1',
-          signalstack_org_id: ORG,
         };
       }
       throw new Error('invalid');
@@ -287,7 +281,7 @@ describe('campaign job status endpoints', () => {
   });
 
   it('GET /:job_id rejects the campaign-manager system token (403)', async () => {
-    const jobId = await seedJob(store, ORG, ['11111111-1111-1111-1111-111111111111']);
+    const jobId = await seedJob(store, 'agg-1', ['11111111-1111-1111-1111-111111111111']);
     _setAccessTokenVerifier(async (token) => {
       if (token === 'good') {
         return {
@@ -295,7 +289,6 @@ describe('campaign job status endpoints', () => {
           azp: 'campaign-manager',
           preferred_username: 'service-account-campaign-manager',
           user_id: 'agg-1',
-          signalstack_org_id: ORG,
         };
       }
       throw new Error('invalid');

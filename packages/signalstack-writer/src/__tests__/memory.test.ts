@@ -30,6 +30,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
   it('returns ok with deterministic ids on first call', async () => {
     const result = await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: 'Asha',
       phoneNumber: '+919876543210',
       terms_accepted: true,
@@ -53,6 +54,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
   it('re-uses the same user when phone matches', async () => {
     await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: 'Asha',
       phoneNumber: '+919876543210',
       terms_accepted: true,
@@ -68,6 +70,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
 
     const second = await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: 'Asha Updated',
       phoneNumber: '+919876543210',
       terms_accepted: true,
@@ -92,6 +95,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
   it('returns SIGNALSTACK_INPUT_INVALID when actingOrgId is missing', async () => {
     const result = await writer.onboard({
       actingOrgId: '',
+      coordinatorId: 'coordinator-1',
       name: 'Asha',
       email: 'asha@example.com',
       terms_accepted: true,
@@ -113,6 +117,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
   it('returns SIGNALSTACK_INPUT_INVALID when neither email nor phone is given', async () => {
     const result = await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: 'Asha',
       terms_accepted: true,
       privacy_accepted: true,
@@ -133,6 +138,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
   it('returns SIGNALSTACK_CONFLICT when email and phone map to different users', async () => {
     await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: 'Asha',
       phoneNumber: '+919876543210',
       terms_accepted: true,
@@ -148,6 +154,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
 
     await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: 'Priya',
       email: 'priya@example.com',
       terms_accepted: true,
@@ -164,6 +171,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
     // Attempt to onboard with phone from user-1 AND email from user-2
     const result = await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: 'Conflict',
       phoneNumber: '+919876543210',
       email: 'priya@example.com',
@@ -186,6 +194,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
   it('returns SIGNALSTACK_INPUT_INVALID when name is missing', async () => {
     const result = await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: '',
       email: 'asha@example.com',
       channel: 'link',
@@ -205,6 +214,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
   it('returns SIGNALSTACK_INPUT_INVALID when channel/source_id are missing', async () => {
     const result = await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: 'Asha',
       email: 'asha@example.com',
       channel: '' as unknown as 'link',
@@ -224,6 +234,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
   it('rejects an under-18 onboard with U18_NOT_ALLOWED', async () => {
     const result = await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: 'Young Person',
       email: 'young@example.com',
       channel: 'link',
@@ -245,6 +256,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
   it('stores profiles accessible via listProfiles()', async () => {
     await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: 'Asha',
       email: 'asha@example.com',
       terms_accepted: true,
@@ -264,6 +276,7 @@ describe('InMemorySignalStackWriter.onboard', () => {
   it('records the onboarded user in listUsers()', async () => {
     await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: 'Asha',
       email: 'asha@example.com',
       channel: 'bulk',
@@ -278,64 +291,6 @@ describe('InMemorySignalStackWriter.onboard', () => {
     const users = writer.listUsers();
     expect(users).toHaveLength(1);
     expect(users[0]!.name).toBe('Asha');
-  });
-});
-
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// upsertAggregator()
-// ---------------------------------------------------------------------------
-
-describe('InMemorySignalStackWriter.upsertAggregator', () => {
-  let writer: InMemorySignalStackWriter;
-
-  beforeEach(() => {
-    writer = new InMemorySignalStackWriter();
-  });
-
-  it('mints a new org_id on first call', async () => {
-    const result = await writer.upsertAggregator({
-      external_id: 'ext-1',
-      name: 'Org One',
-      slug: 'org-one',
-    });
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.org_id).toBe('mem-org-1');
-    expect(result.value.external_id).toBe('ext-1');
-  });
-
-  it('returns the same org_id on a repeated call with the same external_id', async () => {
-    await writer.upsertAggregator({ external_id: 'ext-1', name: 'Org One', slug: 'org-one' });
-    const second = await writer.upsertAggregator({
-      external_id: 'ext-1',
-      name: 'Org One Updated',
-      slug: 'org-one-v2',
-    });
-
-    expect(second.success).toBe(true);
-    if (!second.success) return;
-    expect(second.value.org_id).toBe('mem-org-1');
-    expect(second.value.name).toBe('Org One Updated');
-    expect(second.value.slug).toBe('org-one-v2');
-  });
-
-  it('returns SIGNALSTACK_INPUT_INVALID when external_id is missing', async () => {
-    const result = await writer.upsertAggregator({ external_id: '', name: 'Test', slug: 'test' });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
-  });
-
-  it('records the upserted org in listAggregators()', async () => {
-    await writer.upsertAggregator({ external_id: 'ext-1', name: 'Org One', slug: 'org-one' });
-
-    const aggregators = writer.listAggregators();
-    expect(aggregators).toHaveLength(1);
-    expect(aggregators[0]!.external_id).toBe('ext-1');
   });
 });
 
@@ -365,6 +320,7 @@ describe('InMemorySignalStackWriter.probeUser', () => {
   it('returns SIGNALSTACK_INPUT_INVALID when network/domain are missing', async () => {
     const result = await writer.probeUser({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       email: 'asha@example.com',
     } as never);
 
@@ -375,10 +331,14 @@ describe('InMemorySignalStackWriter.probeUser', () => {
 
   it('reports an own user with no item yet (seeded without an item)', async () => {
     const fake = new SignalStackWriterFake();
-    fake.seedOwnUser({ actingOrgId: 'org-1', email: 'no-item@example.com' });
+    fake.seedOwnUser({
+      actingOrgId: 'org-1',
+      email: 'no-item@example.com',
+    });
 
     const result = await fake.probeUser({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       email: 'no-item@example.com',
       network: 'blue_dot',
       domain: 'seeker',
@@ -400,7 +360,10 @@ describe('InMemorySignalStackWriter.probeUser', () => {
 describe('InMemorySignalStackWriter.fetchDashboard — canonical empty shape', () => {
   it('synthesises seeker and provider slices with the new rollup shape', async () => {
     const writer = new InMemorySignalStackWriter();
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-x' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-x',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(true);
     if (!result.success) return;
@@ -435,7 +398,7 @@ describe('InMemorySignalStackWriter.fetchDashboard — canonical empty shape', (
 
   it('returns SIGNALSTACK_INPUT_INVALID when actingOrgId is missing', async () => {
     const writer = new InMemorySignalStackWriter();
-    const result = await writer.fetchDashboard({ actingOrgId: '' });
+    const result = await writer.fetchDashboard({ actingOrgId: '', coordinatorId: 'coordinator-1' });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -502,7 +465,10 @@ describe('SignalStackWriterFake.seed — pinned dashboard', () => {
       dashboards: [{ acting_org_id: 'org-pinned', page: pinnedPage }],
     });
 
-    const result = await fake.fetchDashboard({ actingOrgId: 'org-pinned' });
+    const result = await fake.fetchDashboard({
+      actingOrgId: 'org-pinned',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(true);
     if (!result.success) return;
@@ -534,7 +500,10 @@ describe('SignalStackWriterFake.seed — pinned dashboard', () => {
   it('falls back to the synthesised empty shape for an unregistered actingOrgId', async () => {
     const fake = new SignalStackWriterFake();
 
-    const result = await fake.fetchDashboard({ actingOrgId: 'org-not-seeded' });
+    const result = await fake.fetchDashboard({
+      actingOrgId: 'org-not-seeded',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(true);
     if (!result.success) return;
@@ -552,7 +521,10 @@ describe('SignalStackWriterFake.seed — pinned csv export', () => {
     const csv = 'name,status\nAsha,active\nPriya,new';
     fake.seed({ dashboardExports: [{ acting_org_id: 'org-1', csv }] });
 
-    const result = await fake.exportDashboardCsv({ actingOrgId: 'org-1' });
+    const result = await fake.exportDashboardCsv({
+      actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(true);
     if (!result.success) return;
@@ -564,7 +536,11 @@ describe('SignalStackWriterFake.seed — pinned csv export', () => {
     const fake = new SignalStackWriterFake();
     fake.seed({ dashboardExports: [{ acting_org_id: 'org-1', csv: 'name,status\nAsha,active' }] });
 
-    const result = await fake.exportDashboardCsv({ actingOrgId: 'org-1', status: 'active' });
+    const result = await fake.exportDashboardCsv({
+      actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
+      status: 'active',
+    });
 
     expect(result.success).toBe(true);
     if (!result.success) return;
@@ -574,7 +550,10 @@ describe('SignalStackWriterFake.seed — pinned csv export', () => {
   it('returns SIGNALSTACK_BAD_RESPONSE when no csv is seeded', async () => {
     const fake = new SignalStackWriterFake();
 
-    const result = await fake.exportDashboardCsv({ actingOrgId: 'org-no-csv' });
+    const result = await fake.exportDashboardCsv({
+      actingOrgId: 'org-no-csv',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -584,7 +563,10 @@ describe('SignalStackWriterFake.seed — pinned csv export', () => {
   it('returns SIGNALSTACK_INPUT_INVALID when actingOrgId is missing', async () => {
     const fake = new SignalStackWriterFake();
 
-    const result = await fake.exportDashboardCsv({ actingOrgId: '' });
+    const result = await fake.exportDashboardCsv({
+      actingOrgId: '',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -599,9 +581,38 @@ describe('InMemorySignalStackWriter.fetchDecryptedProfiles', () => {
     writer = new InMemorySignalStackWriter();
   });
 
+  it("skips another coordinator's profile in the same org", async () => {
+    const onboarded = await writer.onboard({
+      actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
+      name: 'Velu',
+      phoneNumber: '+919876801011',
+      channel: 'link',
+      source_id: 'link-1',
+      idempotencyKey: 'link-1:row',
+      network: 'blue_dot',
+      domain: 'seeker',
+      item_type: 'profile_1.0',
+      profile: { name: 'Velu Murugan' },
+    });
+    if (!onboarded.success) throw onboarded.error;
+    const itemIds = [onboarded.value.profile_item_id];
+
+    const colleague = await writer.fetchDecryptedProfiles({
+      actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-2',
+      itemIds,
+    });
+
+    if (!colleague.success) throw colleague.error;
+    expect(colleague.value.profiles).toEqual([]);
+    expect(colleague.value.skipped).toHaveLength(1);
+  });
+
   it('returns the seeded item_state for its own items, skips the rest', async () => {
     const onboarded = await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: 'Velu',
       phoneNumber: '+919876801011',
       terms_accepted: true,
@@ -620,6 +631,7 @@ describe('InMemorySignalStackWriter.fetchDecryptedProfiles', () => {
 
     const result = await writer.fetchDecryptedProfiles({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       itemIds: [itemId, 'missing-item'],
     });
 
@@ -634,6 +646,7 @@ describe('InMemorySignalStackWriter.fetchDecryptedProfiles', () => {
   it('skips items owned by a different acting org', async () => {
     const onboarded = await writer.onboard({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       name: 'Velu',
       phoneNumber: '+919876801011',
       terms_accepted: true,
@@ -649,7 +662,11 @@ describe('InMemorySignalStackWriter.fetchDecryptedProfiles', () => {
     if (!onboarded.success) return;
     const itemId = onboarded.value.profile_item_id;
 
-    const result = await writer.fetchDecryptedProfiles({ actingOrgId: 'org-2', itemIds: [itemId] });
+    const result = await writer.fetchDecryptedProfiles({
+      actingOrgId: 'org-2',
+      coordinatorId: 'coordinator-1',
+      itemIds: [itemId],
+    });
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.value.profiles).toEqual([]);
@@ -657,12 +674,20 @@ describe('InMemorySignalStackWriter.fetchDecryptedProfiles', () => {
   });
 
   it('returns ValidationError on empty itemIds', async () => {
-    const result = await writer.fetchDecryptedProfiles({ actingOrgId: 'org-1', itemIds: [] });
+    const result = await writer.fetchDecryptedProfiles({
+      actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
+      itemIds: [],
+    });
     expect(result.success).toBe(false);
   });
 
   it('returns ValidationError when actingOrgId is missing', async () => {
-    const result = await writer.fetchDecryptedProfiles({ actingOrgId: '', itemIds: ['item-1'] });
+    const result = await writer.fetchDecryptedProfiles({
+      actingOrgId: '',
+      coordinatorId: 'coordinator-1',
+      itemIds: ['item-1'],
+    });
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
@@ -690,6 +715,7 @@ describe('InMemorySignalStackWriter.fetchDecryptedProfiles', () => {
 
     const result = await fake.fetchDecryptedProfiles({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       itemIds: ['item-1'],
       fields: [],
       contact: ['name', 'email', 'phone'],
@@ -728,6 +754,7 @@ describe('InMemorySignalStackWriter.fetchDecryptedProfiles', () => {
 
     const result = await fake.fetchDecryptedProfiles({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       itemIds: ['item-1'],
       fields: ['name'], // keep only 'name' (present); phone/extra dropped
       contact: true, // → resolves all three canonical fields
@@ -760,7 +787,11 @@ describe('InMemorySignalStackWriter.fetchDecryptedProfiles', () => {
       ],
     });
 
-    const result = await fake.fetchDecryptedProfiles({ actingOrgId: 'org-1', itemIds: ['item-1'] });
+    const result = await fake.fetchDecryptedProfiles({
+      actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
+      itemIds: ['item-1'],
+    });
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.value.profiles[0]!.contact).toBeUndefined();

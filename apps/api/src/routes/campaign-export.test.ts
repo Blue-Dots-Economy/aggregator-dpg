@@ -6,8 +6,6 @@ process.env.SIGNALSTACK_ACTING_ORG_ID = 'svc';
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { InMemoryJobTokenStore } from '@aggregator-dpg/queue/job-token/testing';
-import { _setJobTokenStore } from '../services/job-tokens/index.js';
 import { buildApp } from '../app.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import { UserStoreFake, buildCoordinator, _setUserStore } from '../services/user-store/index.js';
@@ -64,7 +62,6 @@ describe('POST /v1/campaign/export', () => {
         return {
           sub: 'u1',
           user_id: 'agg-1',
-          signalstack_org_id: 'org_5d3b7fa4-x',
           azp: 'campaign-manager',
         };
       }
@@ -116,26 +113,16 @@ describe('POST /v1/campaign/export', () => {
     const { job_id } = res.json();
     expect(job_id).toMatch(/^[0-9a-f-]{36}$/);
 
-    const view = await store.getJob(job_id, 'org_5d3b7fa4-x');
+    const view = await store.getJob(job_id, 'agg-1');
     expect(view.ok && view.value?.counts.total).toBe(1);
     expect(view.ok && view.value?.metadata).toEqual([{ key: 'purpose', value: 'audit' }]);
 
     expect(enqueueCampaignProcessMock).toHaveBeenCalledTimes(1);
     expect(enqueueCampaignProcessMock.mock.calls[0]![0]).toEqual({ jobId: job_id });
-  });
-
-  it('stores no job token: campaign jobs run on the service token', async () => {
-    const tokens = new InMemoryJobTokenStore();
-    _setJobTokenStore(tokens);
-    try {
-      const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
-      const offline = `${b64({})}.${b64({ sub: 'u1', azp: 'aggregator-portal', typ: 'Offline' })}.s`;
-      const res = await post({ item_ids: [VALID_UUID] }, { 'x-job-refresh-token': offline });
-      expect(res.statusCode).toBe(202);
-      expect(tokens.tokens.size).toBe(0);
-    } finally {
-      _setJobTokenStore(undefined);
-    }
+    expect(enqueueCampaignProcessMock.mock.calls[0]![1]).toEqual({
+      attempts: 3,
+      backoffMs: 30_000,
+    });
   });
 
   it('stores the requesting token email as the job recipient over the DB contact_email', async () => {
@@ -144,7 +131,6 @@ describe('POST /v1/campaign/export', () => {
         return {
           sub: 'u1',
           user_id: 'agg-1',
-          signalstack_org_id: 'org_5d3b7fa4-x',
           azp: 'campaign-manager',
           email: 'user@sanketika.in',
         };
@@ -192,12 +178,11 @@ describe('POST /v1/campaign/export', () => {
     expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
   });
 
-  it('returns 429 CAMPAIGN_ACTIVE_LIMIT when the org already has the max active jobs', async () => {
-    // Seed the per-org active-job cap (default 3) so the request is the 4th.
+  it('returns 429 CAMPAIGN_ACTIVE_LIMIT when the account already has the max active jobs', async () => {
+    // Seed the per-account active-job cap (default 3) so the request is the 4th.
     for (let i = 0; i < 3; i++) {
       await store.createJob({
         userId: 'agg-1',
-        signalstackOrgId: 'org_5d3b7fa4-x',
         channel: 'export',
         metadata: [],
         content: {},
@@ -217,7 +202,6 @@ describe('POST /v1/campaign/export', () => {
         return {
           sub: 'u1',
           user_id: 'agg-1',
-          signalstack_org_id: 'org_5d3b7fa4-x',
           azp: 'aggregator-portal',
         };
       }
@@ -259,16 +243,6 @@ describe('POST /v1/campaign/export', () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it('returns 403 when the token has no signalstack_org_id claim', async () => {
-    _setAccessTokenVerifier(async (token) => {
-      if (token === 'good') return { sub: 'u1', user_id: 'agg-1', azp: 'campaign-manager' };
-      throw new Error('invalid');
-    });
-    const res = await post({ item_ids: [VALID_UUID] });
-    expect(res.statusCode).toBe(403);
-    expect(res.json().error.fields.reason).toBe('MISSING_SIGNALSTACK_ORG');
-  });
-
   it('returns 400 for a non-uuid item id', async () => {
     const res = await post({ item_ids: ['not-a-uuid'] });
     expect(res.statusCode).toBe(400);
@@ -294,12 +268,12 @@ describe('POST /v1/campaign/export', () => {
     // `queued` would be a lie no worker will ever correct — and it would keep
     // consuming the org's active-job slot, so a run of Redis blips would wedge
     // the org out of exporting entirely.
-    const list = await store.listJobs('org_5d3b7fa4-x', { channel: 'export', limit: 10 });
+    const list = await store.listJobs('agg-1', { channel: 'export', limit: 10 });
     const jobs = list.ok ? list.value.jobs : [];
     expect(jobs).toHaveLength(1);
     expect(jobs[0]!.status).toBe('failed');
 
-    const active = await store.countActiveJobs('org_5d3b7fa4-x', 'export');
+    const active = await store.countActiveJobs('agg-1', 'export');
     expect(active.ok && active.value).toBe(0);
   });
 
@@ -324,7 +298,7 @@ describe('POST /v1/campaign/export', () => {
     expect(res.json().error.fields.reason).toBe('SYSTEM_TOKEN_NOT_PERMITTED');
   });
 
-  it('rejects a MISPROVISIONED system token that does carry org claims', async () => {
+  it('rejects a MISPROVISIONED system token that does carry a user_id', async () => {
     // The state a real realm was found in: org attributes set on the
     // service-account user. Only the preferred_username guard stops this one.
     _setAccessTokenVerifier(async (token) => {
@@ -334,7 +308,6 @@ describe('POST /v1/campaign/export', () => {
           azp: 'campaign-manager',
           preferred_username: 'service-account-campaign-manager',
           user_id: 'agg-1',
-          signalstack_org_id: 'org_5d3b7fa4-x',
         };
       }
       throw new Error('invalid');

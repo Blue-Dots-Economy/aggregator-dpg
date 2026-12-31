@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { verificationService } from '../services/verification.service';
+import { verificationService, type VerifySaveInput } from '../services/verification.service';
 
 /**
  * Reads one profile's verify screen while the popup is open.
@@ -17,12 +17,12 @@ export function useVerificationScreen(itemId: string | null) {
   });
 }
 
-/** Verifies a profile and refreshes the participant list and its tab counts. */
+/** Saves a profile's ticks and refreshes the participant list and its tab counts. */
 export function useVerifyProfile() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ itemId, reviewVersion }: { itemId: string; reviewVersion: string }) =>
-      verificationService.verify(itemId, reviewVersion),
+    mutationFn: ({ itemId, ...input }: VerifySaveInput & { itemId: string }) =>
+      verificationService.verify(itemId, input),
     onSettled: (_data, _error, { itemId }) => {
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
       void qc.invalidateQueries({ queryKey: ['verification', 'screen', itemId] });

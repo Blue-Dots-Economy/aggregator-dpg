@@ -117,7 +117,6 @@ describe('POST /v1/campaign/voice', () => {
         return {
           sub: 'u1',
           user_id: 'agg-1',
-          signalstack_org_id: 'org_5d3b7fa4-x',
           azp: 'campaign-manager',
         };
       }
@@ -157,7 +156,7 @@ describe('POST /v1/campaign/voice', () => {
       config.SIGNALSTACK_ACTING_ORG_ID = previousActingOrg;
     });
 
-    it('creates a network job: the network Signals org, the root org and the admin as requester', async () => {
+    it('creates a network job: the root org and the admin as requester', async () => {
       const createJob = vi.spyOn(store, 'createJob');
       const res = await post(
         { item_ids: [VALID_UUID], content: CONTENT },
@@ -167,17 +166,16 @@ describe('POST /v1/campaign/voice', () => {
       expect(createJob.mock.calls[0]![0]).toMatchObject({
         userId: admin.userId,
         orgId: NETWORK_ROOT_ORG_ID,
-        signalstackOrgId: 'svc',
         requestedBy: 'admin@network.example',
       });
       expect(enqueueCampaignProcessMock).toHaveBeenCalledTimes(1);
     });
 
-    it('rate-limits and caps active jobs on the network Signals org', async () => {
+    it('rate-limits and caps active jobs per network admin account', async () => {
       const countActive = vi.spyOn(store, 'countActiveJobs');
       await post({ item_ids: [VALID_UUID], content: CONTENT }, { authorization: 'Bearer admin' });
-      expect(consumeMock.mock.calls[0]![0]).toMatchObject({ key: 'svc' });
-      expect(countActive).toHaveBeenCalledWith('svc', 'voice');
+      expect(consumeMock.mock.calls[0]![0]).toMatchObject({ key: admin.userId });
+      expect(countActive).toHaveBeenCalledWith(admin.userId, 'voice');
     });
 
     it('refuses a token with no user_id whose login is not the network admin', async () => {
@@ -284,7 +282,6 @@ describe('POST /v1/campaign/voice', () => {
         return {
           sub: 'u1',
           user_id: 'agg-1',
-          signalstack_org_id: 'org_5d3b7fa4-x',
           azp: 'aggregator-portal',
         };
       }
@@ -294,16 +291,6 @@ describe('POST /v1/campaign/voice', () => {
     expect(res.statusCode).toBe(401);
     expect(res.json().error.code).toBe('UNAUTHORIZED');
     expect(enqueueCampaignProcessMock).not.toHaveBeenCalled();
-  });
-
-  it('returns 403 when the token has no signalstack_org_id claim', async () => {
-    _setAccessTokenVerifier(async (token) => {
-      if (token === 'good') return { sub: 'u1', user_id: 'agg-1', azp: 'campaign-manager' };
-      throw new Error('invalid');
-    });
-    const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
-    expect(res.statusCode).toBe(403);
-    expect(res.json().error.fields.reason).toBe('MISSING_SIGNALSTACK_ORG');
   });
 
   it('returns 429 CAMPAIGN_RATE_LIMITED when the ingress limiter trips', async () => {
@@ -316,12 +303,11 @@ describe('POST /v1/campaign/voice', () => {
     expect(consumeMock.mock.calls[0]![0]).toMatchObject({ namespace: 'campaign-submit-voice' });
   });
 
-  it('returns 429 CAMPAIGN_ACTIVE_LIMIT when the org already has the max active voice jobs', async () => {
-    // Seed the per-org active-job cap (default 3) so the request is the 4th.
+  it('returns 429 CAMPAIGN_ACTIVE_LIMIT when the account already has the max active voice jobs', async () => {
+    // Seed the per-account active-job cap (default 3) so the request is the 4th.
     for (let i = 0; i < 3; i++) {
       await store.createJob({
         userId: 'agg-1',
-        signalstackOrgId: 'org_5d3b7fa4-x',
         channel: 'voice',
         metadata: [],
         content: {},

@@ -34,7 +34,7 @@ import { AuthProvider } from '@/lib/auth-context';
 import messages from '@/i18n/messages/en.json';
 import { ResponseShapeError } from '@/lib/response-shape-error';
 import { HttpError } from '@/services/http';
-import { chooseOption } from '@/__tests__/test-utils';
+import type * as DashboardServiceModule from '@/services/dashboard.service';
 
 // ---------------------------------------------------------------------------
 // next/navigation — locally overridden (not the global setup.ts stub) so the
@@ -150,7 +150,8 @@ vi.mock('@/hooks/useProfile', () => ({
 }));
 
 const mockDashboardServiceDashboard = vi.fn();
-vi.mock('@/services/dashboard.service', () => ({
+vi.mock('@/services/dashboard.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof DashboardServiceModule>()),
   dashboardService: {
     dashboard: (...args: unknown[]) => mockDashboardServiceDashboard(...args),
   },
@@ -511,6 +512,19 @@ describe('<DashboardPageRoot />', () => {
       expect(screen.getByText('Bob Draft')).toBeInTheDocument();
     });
 
+    it('shows the joining day in India time, as the date filter reads it', () => {
+      mockUseDashboard.mockReturnValue({
+        data: dashboardPageFixture({
+          items: [rawItem({ profile_created_at: '2026-11-30T20:00:00.000Z' })],
+        }),
+        isLoading: false,
+        isError: false,
+      });
+      renderPage();
+      expect(screen.getByText('Dec 01, 2026')).toBeInTheDocument();
+      expect(screen.queryByText('Nov 30, 2026')).toBeNull();
+    });
+
     it('renders the empty state (zero rows, dash-fallback stat cards)', () => {
       mockUseDashboard.mockReturnValue({
         data: dashboardPageFixture({
@@ -529,96 +543,259 @@ describe('<DashboardPageRoot />', () => {
     });
   });
 
-  describe('lifecycle filter', () => {
-    it('narrows table rows by lifecycle while the stat cards keep reflecting the full rollup', async () => {
+  describe('filters panel', () => {
+    async function openFilters() {
+      await userEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+      return screen.getByRole('dialog', { name: 'All filters' });
+    }
+
+    it('keeps only the search box and the Filters button in the bar', () => {
       renderPage();
-      const select = screen.getByLabelText('Lifecycle');
-      expect(screen.getByText('Alice Seeker')).toBeInTheDocument();
-      expect(screen.getByText('Bob Draft')).toBeInTheDocument();
-
-      await chooseOption(select, messages.dashboard.filters.lifecycle_draft);
-      expect(screen.queryByText('Alice Seeker')).not.toBeInTheDocument();
-      expect(screen.getByText('Bob Draft')).toBeInTheDocument();
-      // The rollup-driven total is unaffected by the row-level filter.
-      expect(screen.getByText('120 total')).toBeInTheDocument();
-      expect(mockReplace).toHaveBeenCalledWith('/dashboard?lifecycle=draft', { scroll: false });
-
-      await chooseOption(select, messages.dashboard.filters.lifecycle_live);
-      expect(screen.getByText('Alice Seeker')).toBeInTheDocument();
-      expect(screen.queryByText('Bob Draft')).not.toBeInTheDocument();
-
-      await chooseOption(select, messages.dashboard.filters.lifecycle_all);
-      expect(screen.getByText('Alice Seeker')).toBeInTheDocument();
-      expect(screen.getByText('Bob Draft')).toBeInTheDocument();
-      expect(mockReplace).toHaveBeenLastCalledWith('/dashboard', { scroll: false });
+      expect(screen.queryByLabelText('Lifecycle')).toBeNull();
+      expect(screen.queryByLabelText('From')).toBeNull();
+      expect(screen.queryByRole('combobox', { name: /joined/i })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Filters' })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
     });
 
-    it('reads the initial lifecycle value from the URL on mount', () => {
+    it('shows the sections in order, with no Apply or Cancel', async () => {
+      renderPage();
+      const panel = await openFilters();
+      const legends = within(panel)
+        .getAllByRole('group')
+        .map((g) => g.querySelector('legend')?.textContent);
+      expect(legends).toEqual(['Lifecycle', 'Profile status', 'Date joined']);
+      expect(within(panel).getByRole('button', { name: 'Clear all' })).toBeInTheDocument();
+      expect(within(panel).queryByRole('button', { name: 'Cancel' })).toBeNull();
+      expect(within(panel).queryByRole('button', { name: 'Apply' })).toBeNull();
+      expect(within(panel).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    });
+
+    it('narrows rows by profile status at once, keeps the rollup and counts the filter', async () => {
+      renderPage();
+      const panel = await openFilters();
+      await userEvent.click(within(panel).getByRole('button', { name: 'Draft' }));
+      expect(screen.getByRole('dialog', { name: 'All filters' })).toBeInTheDocument();
+      expect(screen.queryByText('Alice Seeker')).not.toBeInTheDocument();
+      expect(screen.getByText('Bob Draft')).toBeInTheDocument();
+      expect(screen.getByText('120 total')).toBeInTheDocument();
+      expect(mockReplace).toHaveBeenLastCalledWith('/dashboard?lifecycle=draft', { scroll: false });
+      expect(screen.getByRole('button', { name: /^Filters\s*1$/ })).toBeInTheDocument();
+      await userEvent.click(within(panel).getByRole('button', { name: 'Draft' }));
+      expect(screen.getByText('Alice Seeker')).toBeInTheDocument();
+      expect(mockReplace).toHaveBeenLastCalledWith('/dashboard', { scroll: false });
+      expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument();
+    });
+
+    it('reads the profile status from the URL on mount', async () => {
       nav.resetSearchParams('lifecycle=draft');
       renderPage();
-      expect(screen.getByLabelText('Lifecycle')).toHaveTextContent(
-        messages.dashboard.filters.lifecycle_draft,
-      );
       expect(screen.queryByText('Alice Seeker')).not.toBeInTheDocument();
-      expect(screen.getByText('Bob Draft')).toBeInTheDocument();
+      const panel = await openFilters();
+      expect(within(panel).getByRole('button', { name: 'Draft' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
     });
 
-    it('falls back an unknown lifecycle URL value to "all"', () => {
+    it('treats an unknown profile status in the URL as no filter', async () => {
       nav.resetSearchParams('lifecycle=bogus');
       renderPage();
-      expect(screen.getByLabelText('Lifecycle')).toHaveTextContent(
-        messages.dashboard.filters.lifecycle_all,
-      );
       expect(screen.getByText('Alice Seeker')).toBeInTheDocument();
       expect(screen.getByText('Bob Draft')).toBeInTheDocument();
-    });
-  });
-
-  describe('status filter popover', () => {
-    it('bounds its own height so options stay reachable on a short page', async () => {
-      // The panel hangs below a trigger that sits at the bottom of the
-      // toolbar. Applying a filter that matches nothing collapses the table,
-      // so the page stops scrolling and anything past the fold used to be
-      // unreachable — no page scroll, and the panel did not scroll either.
-      renderPage();
-      await userEvent.click(screen.getByRole('button', { name: /All filters/i }));
-
-      const menu = screen.getByRole('menu');
-      expect(menu.className).toContain('overflow-y-auto');
-      expect(menu.className).toMatch(/max-h-/);
+      const panel = await openFilters();
+      for (const name of ['Live', 'Draft']) {
+        expect(within(panel).getByRole('button', { name })).toHaveAttribute(
+          'aria-pressed',
+          'false',
+        );
+      }
     });
 
-    it('labels the reset option distinctly from the lifecycle filter', async () => {
-      // "All statuses" sat next to "All lifecycles" and read as its twin.
+    it('lists the rollup statuses as lifecycle chips and refetches with the chosen one', async () => {
       renderPage();
-      await userEvent.click(screen.getByRole('button', { name: /All filters/i }));
-
-      const menu = screen.getByRole('menu');
-      expect(within(menu).getByText('Any status')).toBeInTheDocument();
-      expect(within(menu).queryByText('All statuses')).toBeNull();
-    });
-
-    it('closes on a click outside it and stays open on a click inside it', async () => {
-      renderPage();
-      await userEvent.click(screen.getByRole('button', { name: /All filters/i }));
-      fireEvent.mouseDown(within(screen.getByRole('menu')).getByText('Any status'));
-      expect(screen.getByRole('menu')).toBeInTheDocument();
-      fireEvent.mouseDown(document.body);
-      expect(screen.queryByRole('menu')).toBeNull();
-    });
-
-    it('lists rollup-derived status options and refetches with the selected status', async () => {
-      renderPage();
-      await userEvent.click(screen.getByRole('button', { name: /All filters/i }));
-      const menu = screen.getByRole('menu');
-      expect(within(menu).getByText('At Risk')).toBeInTheDocument();
-      await userEvent.click(within(menu).getByText('At Risk'));
-
+      const panel = await openFilters();
+      expect(within(panel).queryByRole('button', { name: 'Any status' })).toBeNull();
+      await userEvent.click(within(panel).getByRole('button', { name: 'At Risk' }));
       await waitFor(() =>
         expect(mockUseDashboard).toHaveBeenLastCalledWith(
           expect.objectContaining({ domain: 'seeker', page: 1, status: 'at_risk' }),
         ),
       );
+    });
+
+    it('sends several lifecycle chips as one comma list and counts each', async () => {
+      renderPage();
+      const panel = await openFilters();
+      await userEvent.click(within(panel).getByRole('button', { name: 'At Risk' }));
+      await userEvent.click(within(panel).getByRole('button', { name: 'New' }));
+      await waitFor(() =>
+        expect(mockUseDashboard).toHaveBeenLastCalledWith(
+          expect.objectContaining({ domain: 'seeker', page: 1, status: 'new,at_risk' }),
+        ),
+      );
+      expect(screen.getByRole('button', { name: /^Filters\s*2$/ })).toBeInTheDocument();
+      await userEvent.click(within(panel).getByRole('button', { name: 'New' }));
+      await userEvent.click(within(panel).getByRole('button', { name: 'At Risk' }));
+      await waitFor(() =>
+        expect(mockUseDashboard).toHaveBeenLastCalledWith(
+          expect.not.objectContaining({ status: expect.anything() }),
+        ),
+      );
+    });
+
+    it('keeps Live and Draft both picked but sends no profile-status filter', async () => {
+      nav.resetSearchParams('lifecycle=draft');
+      renderPage();
+      const panel = await openFilters();
+      await userEvent.click(within(panel).getByRole('button', { name: 'Live' }));
+      expect(mockReplace).toHaveBeenLastCalledWith('/dashboard?lifecycle=live%2Cdraft', {
+        scroll: false,
+      });
+      for (const name of ['Live', 'Draft']) {
+        expect(within(panel).getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+      }
+      expect(mockUseDashboard.mock.calls.at(-1)?.[0]).not.toHaveProperty('lifecycle');
+      expect(screen.getByText('Alice Seeker')).toBeInTheDocument();
+      expect(screen.getByText('Bob Draft')).toBeInTheDocument();
+    });
+
+    it('refetches from page one with the joining date range once each day is complete', async () => {
+      renderPage();
+      const panel = await openFilters();
+      fireEvent.change(within(panel).getByLabelText('From'), { target: { value: '0202-11-01' } });
+      expect(mockReplace).not.toHaveBeenCalled();
+      fireEvent.change(within(panel).getByLabelText('From'), { target: { value: '2026-11-01' } });
+      fireEvent.change(within(panel).getByLabelText('To'), { target: { value: '2026-11-30' } });
+      expect(within(panel).getByLabelText('From')).toHaveAttribute('max', '2026-11-30');
+      await waitFor(() =>
+        expect(mockUseDashboard).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            domain: 'seeker',
+            page: 1,
+            joinedOnFrom: '2026-11-01',
+            joinedOnTo: '2026-11-30',
+          }),
+        ),
+      );
+    });
+
+    it('keeps every filter in the URL, one replace per change, and restores it on a reload', async () => {
+      const { unmount } = renderPage();
+      const panel = await openFilters();
+      await userEvent.click(within(panel).getByRole('button', { name: 'New' }));
+      await userEvent.click(within(panel).getByRole('button', { name: 'Active' }));
+      await userEvent.click(within(panel).getByRole('button', { name: 'Draft' }));
+      fireEvent.change(within(panel).getByLabelText('From'), { target: { value: '2026-11-01' } });
+      expect(mockReplace).toHaveBeenCalledTimes(4);
+      expect(mockReplace).toHaveBeenLastCalledWith(
+        '/dashboard?status=new%2Cactive&lifecycle=draft&joined_from=2026-11-01',
+        { scroll: false },
+      );
+      unmount();
+      mockUseDashboard.mockClear();
+
+      renderPage();
+      await waitFor(() =>
+        expect(mockUseDashboard).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            page: 1,
+            status: 'new,active',
+            lifecycle: 'draft',
+            joinedOnFrom: '2026-11-01',
+          }),
+        ),
+      );
+      expect(screen.getByRole('button', { name: /^Filters\s*4$/ })).toBeInTheDocument();
+      const reopened = await openFilters();
+      for (const name of ['New', 'Active', 'Draft']) {
+        expect(within(reopened).getByRole('button', { name })).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        );
+      }
+      expect(within(reopened).getByLabelText('From')).toHaveValue('2026-11-01');
+    });
+
+    it('ignores bad filter values in the URL and never sends them', async () => {
+      nav.resetSearchParams('status=bogus,new,new&lifecycle=paused&joined_from=2026-02-30');
+      renderPage();
+      await waitFor(() =>
+        expect(mockUseDashboard).toHaveBeenLastCalledWith(
+          expect.objectContaining({ domain: 'seeker', status: 'new' }),
+        ),
+      );
+      const last = mockUseDashboard.mock.calls.at(-1)?.[0];
+      expect(last).not.toHaveProperty('lifecycle');
+      expect(last).not.toHaveProperty('joinedOnFrom');
+      expect(screen.getByRole('button', { name: /^Filters\s*1$/ })).toBeInTheDocument();
+    });
+
+    it('closes on Escape and a tap outside, keeping what was applied', async () => {
+      renderPage();
+      let panel = await openFilters();
+      await userEvent.click(within(panel).getByRole('button', { name: 'At Risk' }));
+      await userEvent.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      panel = await openFilters();
+      expect(within(panel).getByRole('button', { name: 'At Risk' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      const backdrop = panel.parentElement?.querySelector('button[aria-hidden="true"]');
+      await userEvent.click(backdrop!);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+    });
+
+    it('clears every filter at once with Clear all in the panel', async () => {
+      nav.resetSearchParams('lifecycle=draft&status=at_risk&joined_from=2026-11-01');
+      renderPage();
+      expect(screen.getByRole('button', { name: /^Filters\s*3$/ })).toBeInTheDocument();
+      const panel = await openFilters();
+      await userEvent.click(within(panel).getByRole('button', { name: 'Clear all' }));
+      expect(within(panel).getByLabelText('From')).toHaveValue('');
+      await waitFor(() => {
+        const last = mockUseDashboard.mock.calls.at(-1)?.[0];
+        expect(last).not.toHaveProperty('status');
+        expect(last).not.toHaveProperty('joinedOnFrom');
+      });
+      expect(mockReplace).toHaveBeenLastCalledWith('/dashboard', { scroll: false });
+    });
+  });
+
+  describe('applied filter chips', () => {
+    it('shows nothing without a filter', () => {
+      renderPage();
+      expect(screen.queryByRole('group', { name: 'Applied filters' })).toBeNull();
+    });
+
+    it('shows a chip per applied value beside the title; × removes one, Clear all removes all', async () => {
+      nav.resetSearchParams('status=new,active&lifecycle=live&joined_from=2026-11-01');
+      renderPage();
+      const chips = screen.getByRole('group', { name: 'Applied filters' });
+      for (const text of ['New', 'Active', 'Live', 'From Nov 1, 2026']) {
+        expect(chips).toHaveTextContent(text);
+      }
+      await userEvent.click(within(chips).getByRole('button', { name: 'Remove New' }));
+      expect(mockReplace).toHaveBeenLastCalledWith(
+        '/dashboard?status=active&lifecycle=live&joined_from=2026-11-01',
+        { scroll: false },
+      );
+      await waitFor(() =>
+        expect(mockUseDashboard).toHaveBeenLastCalledWith(
+          expect.objectContaining({ page: 1, status: 'active', lifecycle: 'live' }),
+        ),
+      );
+      await userEvent.click(
+        within(screen.getByRole('group', { name: 'Applied filters' })).getByRole('button', {
+          name: 'Clear all',
+        }),
+      );
+      expect(mockReplace).toHaveBeenLastCalledWith('/dashboard', { scroll: false });
+      expect(screen.queryByRole('group', { name: 'Applied filters' })).toBeNull();
     });
   });
 
@@ -978,17 +1155,41 @@ describe('<DashboardPageRoot />', () => {
       can_verify: true,
       changed_fields: [],
       fields_to_check_again: [],
+      required_verified: 1,
+      has_check_again: false,
+      needs_review: true,
+      verified_fields: ['name'],
       verified_at: null,
       verified_by: null,
     };
     const verifiedBlock = {
       ...pendingBlock,
       status: 'verified',
-      can_verify: true,
       fields_to_check_again: ['skills'],
+      required_verified: 3,
+      verified_fields: ['name', 'phone', 'dob'],
       verified_at: '2026-12-01T00:00:00.000Z',
       verified_by: 'org-1',
     };
+    const withRequired = (required_fields: string[]) => ({
+      data: {
+        ...CFG_FIXTURE,
+        domains: [
+          {
+            id: 'seeker',
+            label: 'Seekers',
+            plural_label: 'Seekers',
+            item_type: 'profile_1.0',
+            verification: {
+              enabled: true,
+              bulk_upload_confirmation: 'optional',
+              field_labels: {},
+              required_fields,
+            },
+          },
+        ],
+      },
+    });
 
     beforeEach(() => {
       mockUseDashboard.mockReturnValue({
@@ -1023,11 +1224,17 @@ describe('<DashboardPageRoot />', () => {
       expect(screen.getByText('Needs Review (4)')).toBeInTheDocument();
       expect(screen.getByText('Verified (9)')).toBeInTheDocument();
       expect(screen.getByRole('columnheader', { name: 'Verification' })).toBeInTheDocument();
-      expect(within(rowOf('Alice Seeker')).getByLabelText('Verified')).toBeInTheDocument();
-      expect(
-        within(rowOf('Alice Seeker')).getAllByText('New detail to check: Skills'),
-      ).not.toHaveLength(0);
+      expect(within(rowOf('Alice Seeker')).getAllByText('Verified')).not.toHaveLength(0);
+      expect(within(rowOf('Alice Seeker')).getAllByText('New detail to check')).not.toHaveLength(0);
       expect(within(rowOf('Bob Draft')).getAllByText('Pending verification')).not.toHaveLength(0);
+      expect(within(rowOf('Bob Draft')).getAllByText('To check')).not.toHaveLength(0);
+    });
+
+    it('shows "N of M verified" on Pending rows only, M from the config', () => {
+      mockUseAggregatorConfig.mockReturnValue(withRequired(['name', 'phone', 'dob', 'email']));
+      renderPage();
+      expect(within(rowOf('Bob Draft')).getAllByText('1 of 4 verified')).not.toHaveLength(0);
+      expect(within(rowOf('Alice Seeker')).queryByText(/of 4 verified/)).toBeNull();
     });
 
     it('asks the API for the picked tab from page one', async () => {
@@ -1048,7 +1255,7 @@ describe('<DashboardPageRoot />', () => {
       await userEvent.click(verify);
       expect(screen.getByRole('dialog', { name: 'Bob Draft' })).toBeInTheDocument();
       expect(mockVerificationScreen).toHaveBeenCalledWith('p2');
-      await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await userEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]!);
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
@@ -1088,7 +1295,8 @@ describe('<DashboardPageRoot />', () => {
             rawItem({
               profile_item_id: 'p2',
               name: 'Bob Draft',
-              verification: { ...verifiedBlock, can_verify: false, fields_to_check_again: [] },
+              lifecycle_status: 'draft',
+              verification: pendingBlock,
             }),
           ],
         }),
@@ -1098,12 +1306,38 @@ describe('<DashboardPageRoot />', () => {
       rerenderPage();
       await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
       expect(
-        screen.getByText('This profile is already verified and has nothing new to check.'),
+        screen.getByText('This profile is still a draft. It can be verified once it is live.'),
       ).toBeInTheDocument();
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    it('clears the selection when the popup closes after a verify', async () => {
+    it('reads Verify for a Verified profile in the All tab and Revoke in the Verified tab', async () => {
+      mockUseDashboard.mockReturnValue({
+        data: dashboardPageFixture({
+          rollup: { verification: { needs_review: 0, verified: 1 } },
+          items: [
+            rawItem({
+              profile_item_id: 'p1',
+              name: 'Alice Seeker',
+              verification: { ...verifiedBlock, needs_review: false, fields_to_check_again: [] },
+            }),
+          ],
+        }),
+        isLoading: false,
+        isError: false,
+      });
+      renderPage();
+      await userEvent.click(within(rowOf('Alice Seeker')).getByRole('checkbox'));
+      expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+      const dialog = screen.getByRole('dialog', { name: 'Alice Seeker' });
+      await userEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0]!);
+      await userEvent.click(screen.getByRole('button', { name: /^Verified \(/ }));
+      expect(screen.getByRole('button', { name: 'Revoke' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Verify' })).toBeNull();
+    });
+
+    it('closes the popup, shows the toast and clears the selection after a save', async () => {
       mockVerificationScreen.mockResolvedValue({
         item_id: 'p2',
         values: { name: 'Bob Draft' },
@@ -1117,52 +1351,103 @@ describe('<DashboardPageRoot />', () => {
         verified_by_name: null,
         verified_at: null,
         review_version: 'rv-1',
+        fields: { name: { state: 'not_checked', required: true } },
+        needs_review: true,
+        required_verified: 0,
+        required_total: 1,
+        signed_at: null,
       });
-      mockVerify.mockResolvedValue({ status: 'verified', verified_at: '2026-12-10T10:00:00Z' });
+      mockVerify.mockResolvedValue({
+        status: 'verified',
+        verified_at: '2026-12-10T10:00:00Z',
+        signed: true,
+        signed_at: '2026-12-10T10:00:00Z',
+        verified_fields: ['name'],
+      });
       renderPage();
       await userEvent.click(within(rowOf('Bob Draft')).getByRole('checkbox'));
       await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
       const dialog = screen.getByRole('dialog', { name: 'Bob Draft' });
-      await userEvent.click(await within(dialog).findByRole('button', { name: 'Verify' }));
-      expect(await within(dialog).findByText('Verified.')).toBeInTheDocument();
-      await userEvent.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!);
+      await userEvent.click(
+        await within(dialog).findByRole('button', { name: 'Tick all filled details' }),
+      );
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Verify 1 detail' }));
+      expect(await screen.findByText('Bob Draft is now Verified.')).toBeInTheDocument();
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(screen.queryByText('1 selected')).toBeNull();
       expect(within(rowOf('Bob Draft')).getByRole('checkbox')).not.toBeChecked();
     });
 
-    it('opens the popup only from the Verify button, never from a row click', async () => {
+    it('opens the popup from a row click or the name, without touching the selection', async () => {
       renderPage();
-      await userEvent.click(within(rowOf('Alice Seeker')).getByText('Alice Seeker'));
-      expect(screen.queryByRole('dialog')).toBeNull();
       await userEvent.click(within(rowOf('Alice Seeker')).getByRole('checkbox'));
       expect(screen.queryByRole('dialog')).toBeNull();
-      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
-      expect(screen.getByRole('dialog', { name: 'Alice Seeker' })).toBeInTheDocument();
+      await userEvent.click(within(rowOf('Bob Draft')).getAllByRole('cell')[2]!);
+      expect(screen.getByRole('dialog', { name: 'Bob Draft' })).toBeInTheDocument();
+      await userEvent.keyboard('{Escape}');
+      expect(within(rowOf('Alice Seeker')).getByRole('checkbox')).toBeChecked();
+      expect(within(rowOf('Bob Draft')).getByRole('checkbox')).not.toBeChecked();
+
+      expect(rowOf('Bob Draft')).toHaveClass('cursor-pointer');
+      const name = within(rowOf('Bob Draft')).getByRole('button', { name: 'Bob Draft' });
+      name.focus();
+      await userEvent.keyboard('{Enter}');
+      expect(screen.getByRole('dialog', { name: 'Bob Draft' })).toBeInTheDocument();
     });
 
-    it("names a verified profile's new detail by the field's schema title", async () => {
-      mockUseAggregatorConfig.mockReturnValue({
-        data: {
-          ...CFG_FIXTURE,
-          domains: [
-            {
-              id: 'seeker',
-              label: 'Seekers',
-              plural_label: 'Seekers',
-              item_type: 'profile_1.0',
-              verification: {
-                enabled: true,
-                bulk_upload_confirmation: 'optional',
-                field_labels: { skills: 'Key Skills' },
-              },
-            },
+    it('opens a row in Revoke mode in the Verified tab and keeps the selection after a save', async () => {
+      mockUseDashboard.mockReturnValue({
+        data: dashboardPageFixture({
+          rollup: { verification: { needs_review: 0, verified: 1 } },
+          items: [
+            rawItem({
+              profile_item_id: 'p1',
+              name: 'Alice Seeker',
+              verification: { ...verifiedBlock, needs_review: false, fields_to_check_again: [] },
+            }),
+            rawItem({ profile_item_id: 'p9', name: 'Zed Other' }),
           ],
-        },
+        }),
+        isLoading: false,
+        isError: false,
+      });
+      mockVerificationScreen.mockResolvedValue({
+        item_id: 'p1',
+        values: { name: 'Alice Seeker' },
+        status: 'verified',
+        required: ['name'],
+        optional: [],
+        missing_required: [],
+        changed_fields: [],
+        fields_to_check_again: [],
+        verified_by: 'org-1',
+        verified_by_name: 'Org',
+        verified_at: '2026-12-01T00:00:00Z',
+        review_version: 'rv-1',
+        fields: { name: { state: 'verified', required: true } },
+        needs_review: false,
+        required_verified: 1,
+        required_total: 1,
+        signed_at: null,
+      });
+      mockVerify.mockResolvedValue({
+        status: 'pending',
+        verified_at: null,
+        signed: false,
+        signed_at: null,
+        verified_fields: [],
       });
       renderPage();
-      expect(screen.getAllByText('New detail to check: Key Skills').length).toBeGreaterThan(0);
-      expect(screen.queryByText('New detail to check: Skills')).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: /^Verified \(/ }));
+      await userEvent.click(within(rowOf('Zed Other')).getByRole('checkbox'));
+      await userEvent.click(within(rowOf('Alice Seeker')).getAllByRole('cell')[2]!);
+      const dialog = screen.getByRole('dialog', { name: 'Alice Seeker' });
+      await within(dialog).findByText('To take a tick off, use Remove tick next to the detail.');
+      expect(within(dialog).getByRole('button', { name: 'Revoke' })).toHaveClass('text-rose-600');
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Remove tick from / }));
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Save: remove 1/ }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(within(rowOf('Zed Other')).getByRole('checkbox')).toBeChecked();
     });
 
     it("names the profile type in the popup with the domain's singular label", async () => {

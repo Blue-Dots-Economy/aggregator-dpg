@@ -122,13 +122,6 @@ const ONBOARD_RESPONSE = {
 };
 
 /** Minimal valid upsert aggregator response */
-const UPSERT_AGGREGATOR_RESPONSE = {
-  org_id: 'org-123',
-  external_id: 'ext-abc',
-  name: 'Test Aggregator',
-  slug: 'test-aggregator',
-};
-
 // ---------------------------------------------------------------------------
 // constructor
 // ---------------------------------------------------------------------------
@@ -178,7 +171,10 @@ describe('HttpSignalStackWriter.fetchDashboard — happy path', () => {
   it('returns ok with canonical new-shape payload', async () => {
     fetchMock.mockResolvedValueOnce(okJsonResponse(CANONICAL_DASHBOARD_PAYLOAD));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(true);
     if (!result.success) return;
@@ -216,23 +212,43 @@ describe('HttpSignalStackWriter.fetchDashboard — happy path', () => {
     expect(result.value.metadata.refreshed).toBe(false);
   });
 
-  it('passes x-acting-org-id header to signalstack', async () => {
+  it('names the org and the coordinator in the headers', async () => {
     fetchMock.mockResolvedValueOnce(okJsonResponse(CANONICAL_DASHBOARD_PAYLOAD));
 
-    await writer.fetchDashboard({ actingOrgId: 'org-xyz' });
+    await writer.fetchDashboard({ actingOrgId: 'org-xyz', coordinatorId: 'coordinator-1' });
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
-        headers: expect.objectContaining({ 'x-acting-org-id': 'org-xyz' }),
+        headers: expect.objectContaining({
+          'x-acting-org-id': 'org-xyz',
+          'x-acting-coordinator-id': 'coordinator-1',
+        }),
       }),
     );
+  });
+
+  it('sends no coordinator header for a network-admin call', async () => {
+    fetchMock.mockResolvedValueOnce(okJsonResponse({ profiles: [], skipped: [] }));
+
+    await writer.fetchDecryptedProfiles({
+      actingOrgId: 'network-org',
+      coordinatorId: null,
+      itemIds: ['item-1'],
+    });
+
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(headers.get('x-acting-org-id')).toBe('network-org');
+    expect(headers.has('x-acting-coordinator-id')).toBe(false);
   });
 
   it('item row carries directional maps + identity fields', async () => {
     fetchMock.mockResolvedValueOnce(okJsonResponse(CANONICAL_DASHBOARD_PAYLOAD));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
     expect(result.success).toBe(true);
     if (!result.success) return;
 
@@ -275,7 +291,11 @@ describe('HttpSignalStackWriter.fetchDashboard — refresh flag', () => {
   it('appends ?refresh=true when query.refresh is true', async () => {
     fetchMock.mockResolvedValueOnce(okJsonResponse(CANONICAL_DASHBOARD_PAYLOAD));
 
-    await writer.fetchDashboard({ actingOrgId: 'org-abc', refresh: true });
+    await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+      refresh: true,
+    });
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('refresh=true'),
@@ -286,16 +306,37 @@ describe('HttpSignalStackWriter.fetchDashboard — refresh flag', () => {
   it('forwards a comma-separated ?lifecycle= filter when provided', async () => {
     fetchMock.mockResolvedValueOnce(okJsonResponse(CANONICAL_DASHBOARD_PAYLOAD));
 
-    await writer.fetchDashboard({ actingOrgId: 'org-abc', lifecycle: ['live', 'paused'] });
+    await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+      lifecycle: ['live', 'paused'],
+    });
 
     const url = String(fetchMock.mock.calls[0]?.[0]);
     expect(url).toContain('lifecycle=live%2Cpaused');
   });
 
+  it('forwards a comma-separated ?status= filter when provided', async () => {
+    fetchMock.mockResolvedValueOnce(okJsonResponse(CANONICAL_DASHBOARD_PAYLOAD));
+
+    await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+      status: 'new,active',
+    });
+
+    const url = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    expect(url.searchParams.get('status')).toBe('new,active');
+  });
+
   it('does NOT append lifecycle when unset or empty', async () => {
     fetchMock.mockResolvedValueOnce(okJsonResponse(CANONICAL_DASHBOARD_PAYLOAD));
 
-    await writer.fetchDashboard({ actingOrgId: 'org-abc', lifecycle: [] });
+    await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+      lifecycle: [],
+    });
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.not.stringContaining('lifecycle='),
@@ -306,7 +347,7 @@ describe('HttpSignalStackWriter.fetchDashboard — refresh flag', () => {
   it('does NOT append refresh when query.refresh is unset', async () => {
     fetchMock.mockResolvedValueOnce(okJsonResponse(CANONICAL_DASHBOARD_PAYLOAD));
 
-    await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    await writer.fetchDashboard({ actingOrgId: 'org-abc', coordinatorId: 'coordinator-1' });
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.not.stringContaining('refresh='),
@@ -317,7 +358,11 @@ describe('HttpSignalStackWriter.fetchDashboard — refresh flag', () => {
   it('does NOT append refresh when query.refresh is false', async () => {
     fetchMock.mockResolvedValueOnce(okJsonResponse(CANONICAL_DASHBOARD_PAYLOAD));
 
-    await writer.fetchDashboard({ actingOrgId: 'org-abc', refresh: false });
+    await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+      refresh: false,
+    });
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.not.stringContaining('refresh='),
@@ -349,7 +394,10 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
   it('returns SIGNALSTACK_BAD_RESPONSE when by_domain is missing', async () => {
     fetchMock.mockResolvedValueOnce(okJsonResponse({ metadata: {} }));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -373,7 +421,10 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
       }),
     );
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -400,7 +451,10 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
 
     fetchMock.mockResolvedValueOnce(okJsonResponse(payload));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -423,7 +477,10 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
 
     fetchMock.mockResolvedValueOnce(okJsonResponse(payload));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -450,7 +507,10 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
 
     fetchMock.mockResolvedValueOnce(okJsonResponse(payload));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -478,7 +538,10 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
 
     fetchMock.mockResolvedValueOnce(okJsonResponse(payload));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -487,7 +550,7 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
   });
 
   it('returns SIGNALSTACK_INPUT_INVALID when actingOrgId is empty', async () => {
-    const result = await writer.fetchDashboard({ actingOrgId: '' });
+    const result = await writer.fetchDashboard({ actingOrgId: '', coordinatorId: 'coordinator-1' });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -501,7 +564,10 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
     };
     fetchMock.mockResolvedValueOnce(okJsonResponse(payload));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -528,7 +594,10 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
     };
     fetchMock.mockResolvedValueOnce(okJsonResponse(payload));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -555,7 +624,10 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
     };
     fetchMock.mockResolvedValueOnce(okJsonResponse(payload));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -566,7 +638,10 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
   it('returns a bare status message when the non-ok body carries no upstream message', async () => {
     fetchMock.mockResolvedValueOnce(errTextResponse(500, ''));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -578,7 +653,10 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
     abortError.name = 'AbortError';
     fetchMock.mockRejectedValueOnce(abortError);
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -588,7 +666,10 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
   it('maps 503 to SIGNALSTACK_SERVER_ERROR', async () => {
     fetchMock.mockResolvedValueOnce(errTextResponse(503, 'Service Unavailable'));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -598,7 +679,10 @@ describe('HttpSignalStackWriter.fetchDashboard — malformed payload', () => {
   it('returns SIGNALSTACK_TRANSPORT_FAILED on network error', async () => {
     fetchMock.mockRejectedValueOnce(new Error('connection refused'));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -634,7 +718,10 @@ describe('HttpSignalStackWriter.exportDashboardCsv', () => {
       text: async () => csvBody,
     } as unknown as Response);
 
-    const result = await writer.exportDashboardCsv({ actingOrgId: 'org-abc' });
+    const result = await writer.exportDashboardCsv({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(true);
     if (!result.success) return;
@@ -650,7 +737,11 @@ describe('HttpSignalStackWriter.exportDashboardCsv', () => {
       text: async () => csvBody,
     } as unknown as Response);
 
-    await writer.exportDashboardCsv({ actingOrgId: 'org-abc', refresh: true });
+    await writer.exportDashboardCsv({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+      refresh: true,
+    });
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('refresh=true'),
@@ -666,7 +757,7 @@ describe('HttpSignalStackWriter.exportDashboardCsv', () => {
       text: async () => csvBody,
     } as unknown as Response);
 
-    await writer.exportDashboardCsv({ actingOrgId: 'org-abc' });
+    await writer.exportDashboardCsv({ actingOrgId: 'org-abc', coordinatorId: 'coordinator-1' });
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.not.stringContaining('refresh='),
@@ -675,7 +766,10 @@ describe('HttpSignalStackWriter.exportDashboardCsv', () => {
   });
 
   it('returns SIGNALSTACK_INPUT_INVALID when actingOrgId is missing', async () => {
-    const result = await writer.exportDashboardCsv({ actingOrgId: '' });
+    const result = await writer.exportDashboardCsv({
+      actingOrgId: '',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -689,7 +783,10 @@ describe('HttpSignalStackWriter.exportDashboardCsv', () => {
       text: async () => '',
     } as unknown as Response);
 
-    const result = await writer.exportDashboardCsv({ actingOrgId: 'org-abc' });
+    const result = await writer.exportDashboardCsv({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -699,7 +796,10 @@ describe('HttpSignalStackWriter.exportDashboardCsv', () => {
   it('maps a non-2xx response to UpstreamError', async () => {
     fetchMock.mockResolvedValueOnce(errJsonResponse(503, { error: 'DOWN', message: 'try later' }));
 
-    const result = await writer.exportDashboardCsv({ actingOrgId: 'org-abc' });
+    const result = await writer.exportDashboardCsv({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -710,7 +810,10 @@ describe('HttpSignalStackWriter.exportDashboardCsv', () => {
   it('falls back to a bare status message when the error body has no upstream message', async () => {
     fetchMock.mockResolvedValueOnce(errTextResponse(500, ''));
 
-    const result = await writer.exportDashboardCsv({ actingOrgId: 'org-abc' });
+    const result = await writer.exportDashboardCsv({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -720,141 +823,9 @@ describe('HttpSignalStackWriter.exportDashboardCsv', () => {
   it('returns SIGNALSTACK_TRANSPORT_FAILED when fetch throws', async () => {
     fetchMock.mockRejectedValueOnce(new Error('network down'));
 
-    const result = await writer.exportDashboardCsv({ actingOrgId: 'org-abc' });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_TRANSPORT_FAILED');
-  });
-
-  it('maps an aborted (timed-out) request to SIGNALSTACK_TIMEOUT', async () => {
-    const abortError = new Error('The operation was aborted');
-    abortError.name = 'AbortError';
-    fetchMock.mockRejectedValueOnce(abortError);
-
-    const result = await writer.exportDashboardCsv({ actingOrgId: 'org-abc' });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_TIMEOUT');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// upsertAggregator()
-// ---------------------------------------------------------------------------
-
-describe('HttpSignalStackWriter.upsertAggregator', () => {
-  let fetchMock: ReturnType<typeof vi.fn>;
-  let writer: HttpSignalStackWriter;
-
-  beforeEach(() => {
-    fetchMock = vi.fn();
-    writer = new HttpSignalStackWriter({
-      baseUrl: 'http://signalstack.test',
-      apiKey: 'test-key',
-      actingOrgId: 'platform-org-1',
-      fetchImpl: fetchMock as unknown as typeof fetch,
-      maxRetries: 0,
-    });
-  });
-
-  it('returns ok with org_id on success', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse(UPSERT_AGGREGATOR_RESPONSE));
-
-    const result = await writer.upsertAggregator({
-      external_id: 'ext-abc',
-      name: 'Test Aggregator',
-      slug: 'test-aggregator',
-    });
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value.org_id).toBe('org-123');
-  });
-
-  it('returns SIGNALSTACK_CONFIG_MISSING when actingOrgId is not configured', async () => {
-    const writerNoOrg = new HttpSignalStackWriter({
-      baseUrl: 'http://signalstack.test',
-      apiKey: 'test-key',
-      fetchImpl: fetchMock as unknown as typeof fetch,
-    });
-
-    const result = await writerNoOrg.upsertAggregator({
-      external_id: 'ext-abc',
-      name: 'Test',
-      slug: 'test',
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_CONFIG_MISSING');
-  });
-
-  it('returns SIGNALSTACK_INPUT_INVALID when external_id is missing', async () => {
-    const result = await writer.upsertAggregator({
-      external_id: '',
-      name: 'Test',
-      slug: 'test',
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_INPUT_INVALID');
-  });
-
-  it('maps a non-2xx response to UpstreamError', async () => {
-    fetchMock.mockResolvedValueOnce(
-      errJsonResponse(409, { error: 'DUPLICATE_SLUG', message: 'slug taken' }),
-    );
-
-    const result = await writer.upsertAggregator({
-      external_id: 'ext-abc',
-      name: 'Test Aggregator',
-      slug: 'test-aggregator',
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_CONFLICT');
-    expect(result.error.message).toContain('slug taken');
-  });
-
-  it('falls back to a bare status message when the error body has no upstream message', async () => {
-    fetchMock.mockResolvedValueOnce(errTextResponse(500, ''));
-
-    const result = await writer.upsertAggregator({
-      external_id: 'ext-abc',
-      name: 'Test Aggregator',
-      slug: 'test-aggregator',
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.message).toBe('signalstack aggregator upsert returned 500');
-  });
-
-  it('returns SIGNALSTACK_BAD_RESPONSE when org_id is missing from payload', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse({ external_id: 'ext-abc', name: 'Test' }));
-
-    const result = await writer.upsertAggregator({
-      external_id: 'ext-abc',
-      name: 'Test',
-      slug: 'test',
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(result.error.code).toBe('SIGNALSTACK_BAD_RESPONSE');
-  });
-
-  it('returns SIGNALSTACK_TRANSPORT_FAILED when fetch throws', async () => {
-    fetchMock.mockRejectedValueOnce(new Error('network down'));
-
-    const result = await writer.upsertAggregator({
-      external_id: 'ext-abc',
-      name: 'Test',
-      slug: 'test',
+    const result = await writer.exportDashboardCsv({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
     });
 
     expect(result.success).toBe(false);
@@ -867,10 +838,9 @@ describe('HttpSignalStackWriter.upsertAggregator', () => {
     abortError.name = 'AbortError';
     fetchMock.mockRejectedValueOnce(abortError);
 
-    const result = await writer.upsertAggregator({
-      external_id: 'ext-abc',
-      name: 'Test',
-      slug: 'test',
+    const result = await writer.exportDashboardCsv({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
     });
 
     expect(result.success).toBe(false);
@@ -878,8 +848,6 @@ describe('HttpSignalStackWriter.upsertAggregator', () => {
     expect(result.error.code).toBe('SIGNALSTACK_TIMEOUT');
   });
 });
-
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // requestWithRetry — transient-failure retry/backoff (error-handling.md rule)
@@ -905,7 +873,10 @@ describe('HttpSignalStackWriter — retry/backoff', () => {
       .mockResolvedValueOnce(errTextResponse(503, 'Service Unavailable'))
       .mockResolvedValueOnce(okJsonResponse(CANONICAL_DASHBOARD_PAYLOAD));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -916,7 +887,10 @@ describe('HttpSignalStackWriter — retry/backoff', () => {
       .mockResolvedValueOnce(errTextResponse(429, 'Too Many Requests'))
       .mockResolvedValueOnce(okJsonResponse(CANONICAL_DASHBOARD_PAYLOAD));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -925,7 +899,10 @@ describe('HttpSignalStackWriter — retry/backoff', () => {
   it('exhausts retries on a persistent 5xx and maps the final status', async () => {
     fetchMock.mockResolvedValue(errTextResponse(500, 'Internal Server Error'));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -939,7 +916,10 @@ describe('HttpSignalStackWriter — retry/backoff', () => {
       .mockRejectedValueOnce(new Error('connection reset'))
       .mockResolvedValueOnce(okJsonResponse(CANONICAL_DASHBOARD_PAYLOAD));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -948,7 +928,10 @@ describe('HttpSignalStackWriter — retry/backoff', () => {
   it('exhausts retries on a persistent transport error → SIGNALSTACK_TRANSPORT_FAILED', async () => {
     fetchMock.mockRejectedValue(new Error('connection refused'));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -959,7 +942,10 @@ describe('HttpSignalStackWriter — retry/backoff', () => {
   it('does NOT retry a non-transient 4xx (400)', async () => {
     fetchMock.mockResolvedValue(errJsonResponse(400, { error: 'BAD' }));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -979,7 +965,10 @@ describe('HttpSignalStackWriter — retry/backoff', () => {
       .mockResolvedValueOnce(errTextResponse(503, 'Service Unavailable'))
       .mockResolvedValueOnce(okJsonResponse(CANONICAL_DASHBOARD_PAYLOAD));
 
-    const result = await delayedWriter.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await delayedWriter.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -999,7 +988,6 @@ describe('HttpSignalStackWriter correlation-id forwarding', () => {
     writer = new HttpSignalStackWriter({
       baseUrl: 'http://signalstack.test',
       apiKey: 'test-key',
-      actingOrgId: 'org-default',
       fetchImpl: fetchMock as unknown as typeof fetch,
       maxRetries: 0,
     });
@@ -1014,6 +1002,7 @@ describe('HttpSignalStackWriter correlation-id forwarding', () => {
     fetchMock.mockResolvedValueOnce(okJsonResponse(ONBOARD_RESPONSE));
     await writer.onboard({
       actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
       requestId: 'trace-xyz-1',
       name: 'Asha',
       phoneNumber: '+919876543210',
@@ -1037,6 +1026,7 @@ describe('HttpSignalStackWriter correlation-id forwarding', () => {
     fetchMock.mockResolvedValueOnce(okJsonResponse(ONBOARD_RESPONSE));
     await writer.onboard({
       actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
       name: 'Asha',
       phoneNumber: '+919876543210',
       terms_accepted: true,
@@ -1069,7 +1059,6 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
     writer = new HttpSignalStackWriter({
       baseUrl: 'http://signalstack.test',
       apiKey: 'test-key',
-      actingOrgId: 'platform-org-1',
       fetchImpl: fetchMock as unknown as typeof fetch,
       maxRetries: 0,
     });
@@ -1077,6 +1066,7 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
 
   const onboardInput = {
     actingOrgId: 'org-abc',
+    coordinatorId: 'coordinator-1',
     name: 'Asha',
     phoneNumber: PARTICIPANT_PHONE,
     channel: 'bulk' as const,
@@ -1087,27 +1077,6 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
     item_type: 'profile_1.0',
     profile: { name: 'Asha' },
   };
-
-  it('upsertAggregator builds the aggregator from the input when Signals returns { org_id, created }', async () => {
-    fetchMock.mockResolvedValueOnce(okJsonResponse({ org_id: 'org_1', created: true }));
-
-    const result = await writer.upsertAggregator({
-      external_id: 'ext-abc',
-      name: 'Test Aggregator',
-      slug: 'test-aggregator',
-      metadata: { region: 'south' },
-    });
-
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.value).toEqual({
-      org_id: 'org_1',
-      external_id: 'ext-abc',
-      name: 'Test Aggregator',
-      slug: 'test-aggregator',
-      metadata: { region: 'south' },
-    });
-  });
 
   it('onboard does not put participant data on a malformed account reply', async () => {
     fetchMock.mockResolvedValueOnce(
@@ -1139,6 +1108,7 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
 
     const result = await writer.probeUser({
       actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
       phoneNumber: PARTICIPANT_PHONE,
       network: 'blue_dot',
       domain: 'seeker',
@@ -1157,6 +1127,7 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
 
     const result = await writer.probeUser({
       actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
       email: 'asha@example.com',
       network: 'blue_dot',
       domain: 'seeker',
@@ -1185,7 +1156,10 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
     };
     fetchMock.mockResolvedValueOnce(okJsonResponse(payload));
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(true);
     if (!result.success) return;
@@ -1202,7 +1176,10 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
       }),
     );
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -1223,6 +1200,8 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
         name: { value: 'Asha', source: 'item' },
         phone: { value: null, source: null },
       },
+      verification_status: 'pending',
+      verified_fields: [],
       created_at: '2026-06-26T12:03:04.686Z',
       updated_at: '2026-06-26T12:03:04.686Z',
     };
@@ -1232,13 +1211,14 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
 
     const result = await writer.fetchDecryptedProfiles({
       actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
       itemIds: ['item-1'],
       contact: true,
     });
 
     expect(result.success).toBe(true);
     if (!result.success) return;
-    expect(result.value).toEqual({ profiles: [row], skipped: [] });
+    expect(result.value).toEqual({ profiles: [{ ...row, signed_at: null }], skipped: [] });
   });
 
   it('fetchDecryptedProfiles rejects a row whose item_state is not an object, without its values', async () => {
@@ -1251,6 +1231,9 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
             item_domain: 'seeker',
             item_type: 'profile_1.0',
             item_state: PARTICIPANT_PHONE,
+            verification_status: 'pending',
+            verified_fields: [],
+            signed_at: null,
             created_at: '2026-06-26T12:03:04.686Z',
             updated_at: '2026-06-26T12:03:04.686Z',
           },
@@ -1260,6 +1243,7 @@ describe('HttpSignalStackWriter — Signals response contract', () => {
 
     const result = await writer.fetchDecryptedProfiles({
       actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
       itemIds: ['item-1'],
     });
 
@@ -1289,7 +1273,6 @@ describe('HttpSignalStackWriter — error bodies', () => {
     writer = new HttpSignalStackWriter({
       baseUrl: 'http://signalstack.test',
       apiKey: 'test-key',
-      actingOrgId: 'platform-org-1',
       fetchImpl: fetchMock as unknown as typeof fetch,
       maxRetries: 0,
     });
@@ -1297,6 +1280,7 @@ describe('HttpSignalStackWriter — error bodies', () => {
 
   const onboardInput = {
     actingOrgId: 'org-abc',
+    coordinatorId: 'coordinator-1',
     name: 'Asha',
     phoneNumber: PARTICIPANT_PHONE,
     channel: 'bulk' as const,
@@ -1314,19 +1298,24 @@ describe('HttpSignalStackWriter — error bodies', () => {
   > = [
     ['account create', (w) => w.onboard(onboardInput)],
     [
-      'aggregator upsert',
-      (w) => w.upsertAggregator({ external_id: 'ext', name: 'Agg', slug: 'agg' }),
+      'dashboard',
+      (w) => w.fetchDashboard({ actingOrgId: 'org-abc', coordinatorId: 'coordinator-1' }),
     ],
-    ['dashboard', (w) => w.fetchDashboard({ actingOrgId: 'org-abc' })],
     [
       'profile read',
-      (w) => w.fetchDecryptedProfiles({ actingOrgId: 'org-abc', itemIds: ['item-1'] }),
+      (w) =>
+        w.fetchDecryptedProfiles({
+          actingOrgId: 'org-abc',
+          coordinatorId: 'coordinator-1',
+          itemIds: ['item-1'],
+        }),
     ],
     [
       'probe',
       (w) =>
         w.probeUser({
           actingOrgId: 'org-abc',
+          coordinatorId: 'coordinator-1',
           phoneNumber: PARTICIPANT_PHONE,
           network: 'blue_dot',
           domain: 'seeker',
@@ -1397,7 +1386,10 @@ describe('HttpSignalStackWriter — error bodies', () => {
   it('a non-Error AbortError thrown by fetch maps to SIGNALSTACK_TIMEOUT', async () => {
     fetchMock.mockRejectedValueOnce({ name: 'AbortError', message: 'aborted' });
 
-    const result = await writer.fetchDashboard({ actingOrgId: 'org-abc' });
+    const result = await writer.fetchDashboard({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -1410,7 +1402,11 @@ describe('HttpSignalStackWriter — error bodies', () => {
       okJsonResponse({ data: Array.from({ length: 15 }, () => badRow) }),
     );
 
-    const result = await writer.fetchDecryptedProfiles({ actingOrgId: 'org-abc', itemIds: ['i'] });
+    const result = await writer.fetchDecryptedProfiles({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+      itemIds: ['i'],
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -1429,6 +1425,9 @@ describe('HttpSignalStackWriter — error bodies', () => {
             item_type: 'profile_1.0',
             item_state: {},
             contact: { phone: { value: PARTICIPANT_PHONE, source: PARTICIPANT_PHONE } },
+            verification_status: 'pending',
+            verified_fields: [],
+            signed_at: null,
             created_at: '2026-06-26T12:03:04.686Z',
             updated_at: '2026-06-26T12:03:04.686Z',
           },
@@ -1436,7 +1435,11 @@ describe('HttpSignalStackWriter — error bodies', () => {
       }),
     );
 
-    const result = await writer.fetchDecryptedProfiles({ actingOrgId: 'org-abc', itemIds: ['i'] });
+    const result = await writer.fetchDecryptedProfiles({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+      itemIds: ['i'],
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -1456,7 +1459,10 @@ describe('HttpSignalStackWriter.exportDashboardCsv — error body', () => {
       maxRetries: 0,
     });
 
-    const result = await writer.exportDashboardCsv({ actingOrgId: 'org-abc' });
+    const result = await writer.exportDashboardCsv({
+      actingOrgId: 'org-abc',
+      coordinatorId: 'coordinator-1',
+    });
 
     expect(result.success).toBe(false);
     if (result.success) return;
@@ -1476,7 +1482,6 @@ describe('HttpSignalStackWriter — non-JSON error bodies', () => {
     writer = new HttpSignalStackWriter({
       baseUrl: 'http://signalstack.test',
       apiKey: 'test-key',
-      actingOrgId: 'platform-org-1',
       fetchImpl: fetchMock as unknown as typeof fetch,
       maxRetries: 0,
     });
@@ -1488,6 +1493,7 @@ describe('HttpSignalStackWriter — non-JSON error bodies', () => {
       (w) =>
         w.onboard({
           actingOrgId: 'org-abc',
+          coordinatorId: 'coordinator-1',
           name: 'Asha',
           phoneNumber: PARTICIPANT_PHONE,
           channel: 'bulk',
@@ -1499,15 +1505,29 @@ describe('HttpSignalStackWriter — non-JSON error bodies', () => {
           profile: { name: 'Asha' },
         }),
     ],
-    ['aggregator upsert', (w) => w.upsertAggregator({ external_id: 'e', name: 'n', slug: 's' })],
-    ['dashboard', (w) => w.fetchDashboard({ actingOrgId: 'org-abc' })],
-    ['dashboard export', (w) => w.exportDashboardCsv({ actingOrgId: 'org-abc' })],
-    ['profile read', (w) => w.fetchDecryptedProfiles({ actingOrgId: 'org-abc', itemIds: ['i'] })],
+    [
+      'dashboard',
+      (w) => w.fetchDashboard({ actingOrgId: 'org-abc', coordinatorId: 'coordinator-1' }),
+    ],
+    [
+      'dashboard export',
+      (w) => w.exportDashboardCsv({ actingOrgId: 'org-abc', coordinatorId: 'coordinator-1' }),
+    ],
+    [
+      'profile read',
+      (w) =>
+        w.fetchDecryptedProfiles({
+          actingOrgId: 'org-abc',
+          coordinatorId: 'coordinator-1',
+          itemIds: ['i'],
+        }),
+    ],
     [
       'probe',
       (w) =>
         w.probeUser({
           actingOrgId: 'org-abc',
+          coordinatorId: 'coordinator-1',
           phoneNumber: PARTICIPANT_PHONE,
           network: 'blue_dot',
           domain: 'seeker',

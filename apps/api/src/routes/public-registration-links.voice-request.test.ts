@@ -125,6 +125,7 @@ function buildFakeDb(rows: StoredRow[], bodies: Record<string, unknown>[]): unkn
 
 const baseLink = {
   userId: AGG_ID,
+  orgId: ORG_ID,
   domain: 'seeker' as const,
   context: {},
   qrObjectKey: null,
@@ -216,7 +217,6 @@ async function bootApp(cfg: ResolvedNetworkConfig): Promise<Harness> {
       orgSlug: ORG_SLUG,
       name: 'Acme',
       status: 'active',
-      signalstackOrgId: ORG_ID,
     }),
   ]);
   _setUserStore(aggStore);
@@ -277,6 +277,7 @@ describe('POST /public/v1/aggregators/:org/voice-requests/:slug', () => {
         channel: 'link',
         source_id: LINK_ID,
         actingOrgId: ORG_ID,
+        coordinatorId: AGG_ID,
         phoneNumber: '+919876543210',
         compliance: [
           { key: 'user_terms', value: true },
@@ -334,7 +335,10 @@ describe('POST /public/v1/aggregators/:org/voice-requests/:slug', () => {
     });
 
     it('creates nothing for a phone this coordinator already has', async () => {
-      h.writer.seedOwnUser({ actingOrgId: ORG_ID, phoneNumber: '+919876543210' });
+      h.writer.seedOwnUser({
+        actingOrgId: ORG_ID,
+        phoneNumber: '+919876543210',
+      });
       const onboard = vi.spyOn(h.writer, 'onboard');
       const r = await request(h.app, ADULT);
       expect(r.statusCode).toBe(200);
@@ -344,7 +348,10 @@ describe('POST /public/v1/aggregators/:org/voice-requests/:slug', () => {
     });
 
     it('normalises the phone before the probe', async () => {
-      h.writer.seedOwnUser({ actingOrgId: ORG_ID, phoneNumber: '+919876543210' });
+      h.writer.seedOwnUser({
+        actingOrgId: ORG_ID,
+        phoneNumber: '+919876543210',
+      });
       const r = await request(h.app, { ...ADULT, phone: '098765 43210' });
       expect(r.statusCode).toBe(200);
       expect(r.json().existing).toBe(true);
@@ -357,7 +364,10 @@ describe('POST /public/v1/aggregators/:org/voice-requests/:slug', () => {
     });
 
     it('finds an existing person stored with a landline-range number', async () => {
-      h.writer.seedOwnUser({ actingOrgId: ORG_ID, phoneNumber: '+918020123456' });
+      h.writer.seedOwnUser({
+        actingOrgId: ORG_ID,
+        phoneNumber: '+918020123456',
+      });
       const onboard = vi.spyOn(h.writer, 'onboard');
       const r = await request(h.app, { ...ADULT, phone: '+918020123456' });
       expect(r.statusCode).toBe(200);

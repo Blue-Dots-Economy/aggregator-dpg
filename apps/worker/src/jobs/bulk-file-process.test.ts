@@ -19,6 +19,7 @@ import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 // ─── Mocks (declared before importing the SUT) ──────────────────────────────
 
 const calls: string[] = [];
+const usersTable = vi.hoisted(() => ({ id: 'id', status: 'status' }));
 
 const hset = vi.fn(async (key: string, ...args: unknown[]) => {
   if (key.endsWith(':meta') && args.includes('reader_done')) calls.push('reader_done');
@@ -31,6 +32,7 @@ const enqueueRowProcessBulk = vi.fn(async () => {
 });
 
 const uploadRow = { status: 'uploaded' };
+let uploaderStatus = 'active';
 const updates: Array<Record<string, unknown>> = [];
 let selectRowMissing = false;
 
@@ -38,35 +40,32 @@ let selectRowMissing = false;
 // and also exposes `.limit` for the select path.
 function makeDb() {
   const chain: Record<string, unknown> = {};
-  for (const m of ['select', 'from', 'update']) chain[m] = () => chain;
+  let readsUsers = false;
+  for (const m of ['select', 'update']) chain[m] = () => chain;
+  chain['from'] = (table: unknown) => {
+    readsUsers = table === usersTable;
+    return chain;
+  };
   chain['set'] = (v: Record<string, unknown>) => {
     updates.push(v);
     return chain;
   };
   chain['where'] = () => chain;
-  chain['limit'] = async () => (selectRowMissing ? [] : [uploadRow]);
+  chain['limit'] = async () => {
+    if (readsUsers) return [{ status: uploaderStatus }];
+    return selectRowMissing ? [] : [uploadRow];
+  };
   chain['then'] = (resolve: (v: unknown) => void) => resolve(undefined);
   return chain;
 }
 
 vi.mock('../db.js', () => ({
   getDb: () => makeDb(),
-  schema: { bulkUploads: { id: 'id' } },
+  schema: { bulkUploads: { id: 'id' }, users: usersTable },
 }));
 vi.mock('../services/redis.js', () => ({ getRedis: () => ({ hset, expire }) }));
 vi.mock('../services/bulk-queue.js', () => ({ enqueueRowProcessBulk }));
-const jobTokenCheck = vi.fn(async () => ({ success: true, value: undefined }) as const);
-const getJobWriter = vi.fn(async () => ({
-  success: true as const,
-  value: { writer: {}, as: 'coordinator', check: jobTokenCheck },
-}));
 const logWarn = vi.fn();
-const forgetJobToken = vi.fn(async () => ({ success: true, value: undefined }));
-vi.mock('../services/job-writer.js', () => ({
-  getJobWriter,
-  forgetJobToken,
-  JOB_TOKEN_MISSING: 'JOB_TOKEN_MISSING',
-}));
 const getValidator = vi.fn(async () => ({ success: true, value: {} }));
 const getSchema = vi.fn(async () => ({
   success: true,
@@ -86,7 +85,6 @@ vi.mock('../config.js', () => ({
     BULK_UPLOAD_REDIS_TTL_SECONDS: 86_400,
     LOG_LEVEL: 'silent',
     NODE_ENV: 'test',
-    JOB_TOKEN_KEY: 'set',
   },
 }));
 
@@ -116,6 +114,7 @@ beforeEach(() => {
   calls.length = 0;
   updates.length = 0;
   uploadRow.status = 'uploaded';
+  uploaderStatus = 'active';
   selectRowMissing = false;
   vi.clearAllMocks();
 });
@@ -332,59 +331,18 @@ describe('processBulkFile — idempotency + failure', () => {
   });
 });
 
-describe('processBulkFile — job token', () => {
-  it("checks the uploading coordinator's token before reading the file", async () => {
-    const res = await processBulkFile(JOB);
-    expect(res.status).toBe('enqueued');
-    expect(getJobWriter).toHaveBeenCalledWith('bu:up-1:token');
-    expect(jobTokenCheck).toHaveBeenCalled();
-    expect(forgetJobToken).not.toHaveBeenCalled();
-  });
-
-  it('fails the file as coordinator_access_ended when Keycloak refuses the token', async () => {
-    jobTokenCheck.mockResolvedValueOnce({
-      success: false,
-      error: new UpstreamError('refused', { code: 'USER_TOKEN_REFUSED' }),
-    } as never);
-    const res = await processBulkFile(JOB);
-    expect(res).toEqual({ status: 'failed', reason: 'coordinator_access_ended' });
-    expect(updates.at(-1)).toMatchObject({
-      status: 'file_failed',
-      statusReason: 'coordinator_access_ended',
-    });
-    expect(enqueueRowProcessBulk).not.toHaveBeenCalled();
-    expect(forgetJobToken).toHaveBeenCalledWith('bu:up-1:token');
-  });
-
-  it('fails the file as system_error when the stored token cannot be read', async () => {
-    getJobWriter.mockResolvedValueOnce({
-      success: false,
-      error: new UpstreamError('x', { code: 'JOB_TOKEN_UNREADABLE' }),
-    } as never);
-    forgetJobToken.mockResolvedValueOnce({
-      success: false,
-      error: new UpstreamError('down', { code: 'JOB_TOKEN_STORE_UNAVAILABLE' }),
-    } as never);
-    const res = await processBulkFile(JOB);
-    expect(res).toEqual({ status: 'failed', reason: 'system_error' });
-  });
-
-  it('fails the file as coordinator_token_missing when a token is required and none was stored', async () => {
-    getJobWriter.mockResolvedValueOnce({
-      success: false,
-      error: new UpstreamError('none', { code: 'JOB_TOKEN_MISSING' }),
-    } as never);
-    const res = await processBulkFile(JOB);
-    expect(res).toEqual({ status: 'failed', reason: 'coordinator_token_missing' });
-  });
-
-  it('warns, naming the upload, when the file runs on the service token', async () => {
-    getJobWriter.mockResolvedValueOnce({
-      success: true,
-      value: { writer: {}, as: 'service', check: jobTokenCheck },
-    } as never);
-    const res = await processBulkFile(JOB);
-    expect(res.status).toBe('enqueued');
-    expect(logWarn).toHaveBeenCalledWith(expect.objectContaining({ reason: 'no_job_token' }));
-  });
+describe('processBulkFile — uploader account', () => {
+  it.each(['inactive', 'retired'])(
+    'fails the file as coordinator_access_ended when the uploader is %s',
+    async (status) => {
+      uploaderStatus = status;
+      const res = await processBulkFile(JOB);
+      expect(res).toEqual({ status: 'failed', reason: 'coordinator_access_ended' });
+      expect(updates.at(-1)).toMatchObject({
+        status: 'file_failed',
+        statusReason: 'coordinator_access_ended',
+      });
+      expect(enqueueRowProcessBulk).not.toHaveBeenCalled();
+    },
+  );
 });

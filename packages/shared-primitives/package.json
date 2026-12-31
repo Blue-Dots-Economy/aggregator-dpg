@@ -60,6 +60,10 @@
       "import": "./dist/user-id-claim/index.js",
       "types": "./dist/user-id-claim/index.d.ts"
     },
+    "./bulk-reasons": {
+      "import": "./dist/bulk-reasons/index.js",
+      "types": "./dist/bulk-reasons/index.d.ts"
+    },
     "./bulk-columns": {
       "import": "./dist/bulk-columns/index.js",
       "types": "./dist/bulk-columns/index.d.ts"

@@ -15,6 +15,7 @@
  */
 
 import { and, desc, eq, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { z } from 'zod';
 import type { AggregatorStatus, BecknContact } from '@aggregator-dpg/shared-primitives/aggregator';
 import { logger } from '../../logger.js';
 import {
@@ -286,38 +287,6 @@ export class PostgresUserStore extends UserStoreBase {
     }
   }
 
-  async updateSignalstackOrgId(
-    id: string,
-    signalstackOrgId: string,
-    updatedBy: string,
-  ): Promise<StoreResult<Coordinator>> {
-    const start = Date.now();
-    try {
-      const rows = await getDb()
-        .update(users)
-        .set({
-          signalstackOrgId,
-          updatedBy,
-          updatedAt: new Date(),
-        })
-        .where(coordinator(eq(users.id, id)))
-        .returning({ id: users.id });
-      if (!rows[0]) return { ok: false, error: { code: 'NOT_FOUND', message: id } };
-      const updated = await this.reread('userStore.updateSignalstackOrgId', id);
-      if (updated.ok) {
-        logger.info({
-          operation: 'userStore.updateSignalstackOrgId',
-          status: 'success',
-          latency_ms: Date.now() - start,
-          aggregator_id: id,
-        });
-      }
-      return updated;
-    } catch (err: unknown) {
-      return this.mapWriteError('userStore.updateSignalstackOrgId', err, id, start);
-    }
-  }
-
   async deleteById(id: string): Promise<StoreResult<void>> {
     try {
       const rows = await getDb()
@@ -424,21 +393,20 @@ export class PostgresUserStore extends UserStoreBase {
     }
   }
 
-  async namesBySignalstackOrgId(
-    signalstackOrgIds: string[],
-  ): Promise<StoreResult<Record<string, string>>> {
-    if (signalstackOrgIds.length === 0) return { ok: true, value: {} };
+  async namesByIds(ids: readonly string[]): Promise<StoreResult<Record<string, string>>> {
+    const uuids = ids.filter((id) => z.uuid().safeParse(id).success);
+    if (uuids.length === 0) return { ok: true, value: {} };
     try {
       const rows = await getDb()
-        .select({ orgId: users.signalstackOrgId, name: contact.name })
+        .select({ id: users.id, name: contact.name })
         .from(users)
         .innerJoin(contact, eq(contact.id, users.contactId))
-        .where(coordinator(inArray(users.signalstackOrgId, signalstackOrgIds)));
+        .where(coordinator(inArray(users.id, uuids)));
       const out: Record<string, string> = {};
-      for (const r of rows) if (r.orgId && r.name) out[r.orgId] = r.name;
+      for (const r of rows) if (r.name) out[r.id] = r.name;
       return { ok: true, value: out };
     } catch (err: unknown) {
-      return this.mapReadError('userStore.namesBySignalstackOrgId', err);
+      return this.mapReadError('userStore.namesByIds', err);
     }
   }
 
@@ -665,7 +633,6 @@ function toDomain(row: JoinedRow): Coordinator {
     updatedBy: a.updatedBy,
     createdAt: a.createdAt,
     updatedAt: a.updatedAt,
-    signalstackOrgId: a.signalstackOrgId,
     parentOrgId: a.orgId,
     inviteEmail: row.inviteEmail,
     inviteId: a.inviteId,

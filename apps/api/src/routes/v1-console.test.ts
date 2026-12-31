@@ -26,22 +26,45 @@ import {
   type KnownAsValues,
 } from '@aggregator-dpg/shared-primitives/user-org';
 import { IdpAdminFake, _setIdpAdmin, KC_ATTR } from '../services/idp-admin/index.js';
-import { FakeMailer, _setMailer } from '@aggregator-dpg/mailer';
+import { DisabledNotificationClient } from '@aggregator-dpg/notification-client';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import { getIdentityStore } from '../services/identity-store/index.js';
+import { z } from 'zod';
 import { _setNetworkConfig } from '../services/network-config.js';
+import { PLACEHOLDER_OWNER_EMAIL } from '../services/organisation-root.js';
 import { _setSignalStackWriter } from '../services/signalstack.js';
 import { buildBlueDotConfig } from '@aggregator-dpg/network-config/testing';
-import { SignalStackWriterFake } from '@aggregator-dpg/signalstack-writer/testing';
+import { InstanceProfileTypesResponseSchema } from './v1-instance.js';
 import { _setConsoleWriteRateChecker } from '../services/console-rate.js';
 import {
   RegistrationInvitesStoreFake,
   _setRegistrationInvitesStore,
 } from '../services/registration-invites-store/index.js';
-import { err } from '@aggregator-dpg/shared-primitives/result';
+import { ok } from '@aggregator-dpg/shared-primitives/result';
 import { ConsentLedgerFake } from '@aggregator-dpg/consent-ledger/testing';
 import { _setConsentLedger } from '../services/consent-ledger/index.js';
-import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
+
+/**
+ * Lists the field paths of a JSON value, with `[]` for array items.
+ *
+ * @param value - The parsed JSON.
+ * @param prefix - The path so far.
+ * @returns One path per leaf field.
+ */
+function fieldPaths(value: unknown, prefix = ''): string[] {
+  if (Array.isArray(value)) {
+    const paths = value.flatMap((item) => fieldPaths(item, `${prefix}[]`));
+    return paths.length > 0 ? [...new Set(paths)] : [`${prefix}[]`];
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.entries(value).flatMap(([key, child]) =>
+      fieldPaths(child, prefix ? `${prefix}.${key}` : key),
+    );
+  }
+  return [prefix];
+}
 
 /** A store `err` result (the aggregator / org fakes use `{ ok, ... }`). */
 // A forced store failure for any store method. The concrete error unions differ
@@ -97,7 +120,7 @@ describe('console routes /v1/user, /v1/org', () => {
   let coordinators: UserStoreFake;
   let orgs: OrganisationStoreFake;
   let idp: IdpAdminFake;
-  let mailer: FakeMailer;
+  let notify: NotificationClientFake;
 
   /** The coordinator's Keycloak user, found by its `user_id`. */
   async function kcUserOf(id: string) {
@@ -171,7 +194,7 @@ describe('console routes /v1/user, /v1/org', () => {
     coordinators = new UserStoreFake();
     orgs = new OrganisationStoreFake();
     idp = new IdpAdminFake();
-    mailer = new FakeMailer();
+    notify = new NotificationClientFake();
 
     orgs.seedRoot(
       buildOrganisation({
@@ -259,9 +282,8 @@ describe('console routes /v1/user, /v1/org', () => {
     _setUserStore(coordinators);
     _setOrganisationStore(orgs);
     _setIdpAdmin(idp);
-    _setMailer(mailer);
+    _setEmailTransport(new NotifyEmailTransport(notify, 15_000));
     _setNetworkConfig(buildBlueDotConfig());
-    _setSignalStackWriter(new SignalStackWriterFake());
     _setRegistrationInvitesStore(new RegistrationInvitesStoreFake());
     _setConsoleWriteRateChecker(async () => ({ allowed: true, retryAfterSeconds: 0 }));
     _setAccessTokenVerifier(async (token) => {
@@ -278,9 +300,8 @@ describe('console routes /v1/user, /v1/org', () => {
     _setUserStore(null);
     _setOrganisationStore(null);
     _setIdpAdmin(null);
-    _setMailer(null);
+    _setEmailTransport(null);
     _setNetworkConfig(null);
-    _setSignalStackWriter(null);
     _setRegistrationInvitesStore(null);
     _setConsoleWriteRateChecker(null);
     _setAccessTokenVerifier(null);
@@ -1034,7 +1055,7 @@ describe('console routes /v1/user, /v1/org', () => {
       _setConsentLedger(null);
     });
 
-    it("adds the owner as an active coordinator of its org, writing only the login's Signals org", async () => {
+    it("adds the owner as an active coordinator of its org, writing only the login's organisation", async () => {
       const spies = spyUserWrites();
 
       const res = await selfAdd('a', { org_id: ORG_A });
@@ -1042,11 +1063,10 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(201);
       const body = res.json() as { id: string; status: string; serves: string[] };
       expect(body).toMatchObject({ status: 'active', serves: ['seeker'] });
-      // #1280: only `signalstack_org_id`, so the owner's token names the org to Signals.
       for (const spy of spies) {
         for (const call of spy.mock.calls) {
           expect(spy.getMockName()).toBe('setAttributes');
-          expect(Object.keys(call[1] as object)).toEqual(['signalstack_org_id']);
+          expect(Object.keys(call[1] as object)).toEqual(['org_id']);
         }
       }
       expect(await getIdentityStore().accountsOf('keycloak', 'sub-a')).toEqual({
@@ -1139,9 +1159,6 @@ describe('console routes /v1/user, /v1/org', () => {
 
     it("changes the self account's profile types without touching the owner's Keycloak user", async () => {
       const added = (await selfAdd('a', { org_id: ORG_A })).json() as { id: string };
-      const ss = new SignalStackWriterFake();
-      _setSignalStackWriter(ss);
-      const upsert = vi.spyOn(ss, 'upsertAggregator');
       const spies = [...spyUserWrites(), vi.spyOn(idp, 'findByAttribute')];
 
       const res = await patch(`/v1/user/metadata/update/${added.id}`, 'a', {
@@ -1151,9 +1168,6 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(200);
       expect((res.json() as { serves: string[] }).serves).toEqual(['seeker', 'provider']);
       for (const spy of spies) expect(spy).not.toHaveBeenCalled();
-      expect(upsert).toHaveBeenCalledWith(
-        expect.objectContaining({ external_id: added.id, domains: ['seeker', 'provider'] }),
-      );
     });
 
     it("writes Keycloak for a legacy coordinator on the owner's login whose user carries user_id", async () => {
@@ -1167,7 +1181,6 @@ describe('console routes /v1/user, /v1/org', () => {
       await getIdentityStore().link(C4, 'keycloak', 'sub-a', 'coordinator');
       // The owner's login is that Keycloak user: it carries the coordinator's pointer.
       vi.spyOn(idp, 'findById').mockResolvedValue({ ok: true, value: kc.value });
-      _setSignalStackWriter(new SignalStackWriterFake());
 
       const res = await patch(`/v1/user/metadata/update/${C4}`, 'a', { serves: ['seeker'] });
 
@@ -1203,7 +1216,33 @@ describe('console routes /v1/user, /v1/org', () => {
       });
       expect(res.statusCode).toBe(200);
       expect((res.json() as { sent: number }).sent).toBe(1);
-      expect(mailer.outbox.at(-1)?.html).toContain('/register/coordinator?invite=');
+      expect(notify.sent.at(-1)?.variables.inviteUrl).toContain('/register/coordinator?invite=');
+    });
+
+    it('reports invites under not_emailed when notification-service is not configured', async () => {
+      _setEmailTransport(new NotifyEmailTransport(new DisabledNotificationClient(), 15_000));
+      const res = await post('/v1/user/invite', 'a', {
+        org_id: ORG_A,
+        recipients: [{ email: 'new@x.org' }],
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ sent: 0, resent: 0, not_emailed: 1 });
+    });
+
+    it('reports an invite whose email failed under not_emailed', async () => {
+      notify.enqueue(ok({ ok: false, status: 400, error: 'invalid_request', kind: 'caller' }));
+      const res = await post('/v1/user/invite', 'a', {
+        org_id: ORG_A,
+        recipients: [{ email: 'drop@x.org' }, { email: 'new@x.org' }],
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({
+        sent: 1,
+        resent: 0,
+        not_emailed: 1,
+        invalid: [],
+        existing: [],
+      });
     });
 
     it('answers 404 for an org out of reach', async () => {
@@ -1222,7 +1261,7 @@ describe('console routes /v1/user, /v1/org', () => {
       });
       expect(res.statusCode).toBe(200);
       expect((res.json() as { sent: number }).sent).toBe(1);
-      expect(mailer.outbox.at(-1)?.html).toContain('/register/coordinator?invite=');
+      expect(notify.sent.at(-1)?.variables.inviteUrl).toContain('/register/coordinator?invite=');
     });
 
     it('answers 404 to another owner inviting into the network admin org', async () => {
@@ -1246,7 +1285,18 @@ describe('console routes /v1/user, /v1/org', () => {
       const body = res.json() as { sent: number; invalid: Array<{ reason: string }> };
       expect(body.sent).toBe(1);
       expect(body.invalid).toEqual([expect.objectContaining({ reason: 'invalid_email' })]);
-      expect(mailer.outbox.at(-1)?.html).toContain('/register/owner?invite=');
+      expect(notify.sent.at(-1)?.variables.inviteUrl).toContain('/register/owner?invite=');
+    });
+
+    it('reports an org invite whose email failed under not_emailed', async () => {
+      useHierarchy();
+      notify.enqueue(ok({ ok: false, status: 400, error: 'invalid_request', kind: 'caller' }));
+      const res = await post('/v1/org/invite', 'a', {
+        parent_id: ORG_A,
+        recipients: [{ email: 'child@x.org' }],
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ sent: 0, resent: 0, not_emailed: 1 });
     });
 
     it('lets the network admin invite top-level organisations under the root', async () => {
@@ -1279,7 +1329,7 @@ describe('console routes /v1/user, /v1/org', () => {
       });
       expect(res.statusCode).toBe(409);
       expect((res.json() as { error: { code: string } }).error.code).toBe('ORG_DEPTH_LIMIT');
-      expect(mailer.outbox).toHaveLength(0);
+      expect(notify.sent).toHaveLength(0);
     });
 
     it('refuses more recipients than the per-request cap with 400', async () => {
@@ -1501,7 +1551,7 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(403);
       const after = await orgs.findById(ORG_A);
       expect(after.ok ? after.value?.displayName : undefined).not.toBe('Alpha Two');
-      expect(mailer.outbox.find((m) => m.to === 'a@a.org')).toBeUndefined();
+      expect(notify.sent.find((m) => m.to.email === 'a@a.org')).toBeUndefined();
     });
 
     it('answers ORG_NAME_TAKEN for a duplicate name', async () => {
@@ -1725,9 +1775,10 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ id: ORG_B, known_as: 'taluk', known_as_name: 'Taluk' });
       expect(res.json()).not.toHaveProperty('known_as_values');
-      const notice = mailer.outbox.find((m) => m.to === 'b@b.org');
-      expect(notice?.html).toContain('The owner of <strong>Alpha</strong> changed what');
-      expect(notice?.html).not.toContain('Taluk');
+      const notice = notify.sent.find((m) => m.to.email === 'b@b.org');
+      expect(notice?.event_type).toBe('aggregator.org.known_as');
+      expect(notice?.variables).toMatchObject({ orgName: 'Beta', parentName: 'Alpha' });
+      expect(JSON.stringify(notice?.variables)).not.toContain('Taluk');
       const stored = await orgs.findById(ORG_B);
       expect(stored.ok && stored.value?.updatedBy).toBe(OWNER_A);
     });
@@ -1736,12 +1787,13 @@ describe('console routes /v1/user, /v1/org', () => {
       const res = await setKnownAs('na', { known_as: 'state' }, ORG_A);
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ known_as: 'state', known_as_name: 'State' });
-      const notice = mailer.outbox.find((m) => m.to === 'a@a.org');
-      expect(notice?.html).toContain(
-        'network administrator made this change to <strong>Alpha</strong>: changed what the organisation is known as.',
-      );
-      expect(notice?.html).not.toContain('The owner of');
-      expect(notice?.html).not.toContain('State');
+      const notice = notify.sent.find((m) => m.to.email === 'a@a.org');
+      expect(notice?.event_type).toBe('aggregator.org.admin_action');
+      expect(notice?.variables).toMatchObject({
+        orgName: 'Alpha',
+        action: 'changed what the organisation is known as',
+      });
+      expect(JSON.stringify(notice?.variables)).not.toContain('State');
     });
 
     it('answers 404 to the network admin on a depth-2 org, which it cannot see', async () => {
@@ -1790,7 +1842,7 @@ describe('console routes /v1/user, /v1/org', () => {
       });
       const res = await setKnownAs('a', { known_as: 'block' }, ORG_P);
       expect(res.statusCode).toBe(200);
-      expect(mailer.outbox).toHaveLength(0);
+      expect(notify.sent).toHaveLength(0);
     });
 
     it.each([['the network', ROOT]])('refuses %s (409)', async (_label, id) => {
@@ -1804,7 +1856,7 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ id: ORG_B, known_as: 'taluk', known_as_name: 'Taluk' });
       expect(write).not.toHaveBeenCalled();
-      expect(mailer.outbox).toHaveLength(0);
+      expect(notify.sent).toHaveLength(0);
     });
 
     it('refuses a rejected org (409)', async () => {
@@ -1866,7 +1918,7 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(await knownAsOf(ORG_B)).toEqual(['block', 'Block']);
       expect(await knownAsOf(ORG_P)).toEqual(['ward', 'Ward']);
       expect(res.json()).toMatchObject({ reset_count: 1 });
-      expect(mailer.outbox).toHaveLength(0);
+      expect(notify.sent).toHaveLength(0);
     });
 
     it('resets to aggregator when the list has no default', async () => {
@@ -1983,8 +2035,8 @@ describe('console routes /v1/user, /v1/org', () => {
         parent_name: 'Beta',
         depth: 2,
       });
-      const notice = mailer.outbox.find((m) => m.to === 'a@a.org');
-      expect(notice?.html).toContain('moved it under Beta');
+      const notice = notify.sent.find((m) => m.to.email === 'a@a.org');
+      expect(notice?.variables.action).toContain('moved it under Beta');
     });
 
     it('keeps a key the new parent has and takes the default for one it lacks', async () => {
@@ -2000,7 +2052,7 @@ describe('console routes /v1/user, /v1/org', () => {
     it('does not tell the owner when nothing moved', async () => {
       const res = await move('na', { parent_id: ROOT });
       expect(res.statusCode).toBe(200);
-      expect(mailer.outbox.find((m) => m.to === 'a@a.org')).toBeUndefined();
+      expect(notify.sent.find((m) => m.to.email === 'a@a.org')).toBeUndefined();
     });
 
     it('refuses known_as in the body (400)', async () => {
@@ -2172,6 +2224,270 @@ describe('console routes /v1/user, /v1/org', () => {
     });
   });
 
+  describe('GET /v1/instance/settings', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('gives the network admin the grouped settings, without secrets', async () => {
+      const res = await get('/v1/instance/settings', 'na');
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as {
+        profile_types: { domain: string; identity_fields: { name: string } }[];
+        onboarding: {
+          registration_pending_kept_ms: number;
+          phone_countries: { country: string; code: string }[];
+        };
+        access: { rbac_mode: string; network_admin_email: string | null };
+        integrations: { storage: { bucket: string } };
+      };
+      expect(body.profile_types.map((p) => p.domain)).toEqual(buildBlueDotConfig().domainIds);
+      expect(body.profile_types[0]?.identity_fields.name).toBeTruthy();
+      // The worker applies its own row limit, so this response does not report one.
+      expect(body.onboarding).not.toHaveProperty('bulk_max_rows');
+      expect(body.onboarding.phone_countries[0]).toEqual({ country: 'IN', code: '+91' });
+      expect(body.onboarding.registration_pending_kept_ms).toBe(
+        config.APPROVAL_TOKEN_TTL_SECONDS * 1000 + config.REGISTRATION_PENDING_GRACE_MS,
+      );
+      expect(body.access.rbac_mode).toBe(config.RBAC_MODE);
+      // The owner of the root organisation, not the configured address list.
+      expect(body.access.network_admin_email).toBe('na@net.org');
+      expect(body.access).not.toHaveProperty('admin_emails');
+      expect(body.integrations.storage.bucket).toBe(config.S3_BUCKET);
+      expect(res.body).not.toMatch(/secret|password|admin_key|access_key/i);
+    });
+
+    it('returns exactly the documented fields', async () => {
+      const res = await get('/v1/instance/settings', 'na');
+      expect(fieldPaths(res.json()).sort()).toMatchInlineSnapshot(`
+        [
+          "access.network_admin_email",
+          "access.rbac_mode",
+          "communication.campaigns.email.max_active_per_org",
+          "communication.campaigns.email.max_items",
+          "communication.campaigns.email.submit_max",
+          "communication.campaigns.email.submit_window_seconds",
+          "communication.campaigns.export.max_active_per_org",
+          "communication.campaigns.export.max_items",
+          "communication.campaigns.export.submit_max",
+          "communication.campaigns.export.submit_window_seconds",
+          "communication.campaigns.voice.max_active_per_org",
+          "communication.campaigns.voice.max_items",
+          "communication.campaigns.voice.submit_max",
+          "communication.campaigns.voice.submit_window_seconds",
+          "communication.support.attachment_max_files",
+          "communication.support.attachment_max_total_bytes",
+          "communication.support.email",
+          "communication.support.enabled",
+          "instance.description",
+          "instance.environment",
+          "instance.portal_url",
+          "instance.public_link_base_url",
+          "integrations.signals.acting_org_id",
+          "integrations.signals.auth_mode",
+          "integrations.signals.base_url",
+          "integrations.signals.configured",
+          "integrations.signals.item_network",
+          "integrations.storage.bucket",
+          "integrations.storage.provider",
+          "integrations.storage.region",
+          "onboarding.csv_array_delimiter",
+          "onboarding.invite_max_recipients",
+          "onboarding.phone_countries[].code",
+          "onboarding.phone_countries[].country",
+          "onboarding.presume_consent",
+          "onboarding.public_submit_rate.max",
+          "onboarding.public_submit_rate.window_seconds",
+          "onboarding.registration_pending_kept_ms",
+          "profile_types[].domain",
+          "profile_types[].identity_fields.email",
+          "profile_types[].identity_fields.name",
+          "profile_types[].identity_fields.phone",
+          "profile_types[].item_type",
+        ]
+      `);
+    });
+
+    it('reports Signals as not configured when the URL is set and the key is missing', async () => {
+      const saved = { url: config.SIGNALSTACK_BASE_URL, key: config.SIGNALSTACK_ADMIN_KEY };
+      const signals = async () => {
+        const body = z
+          .object({ integrations: z.object({ signals: z.object({ configured: z.boolean() }) }) })
+          .parse((await get('/v1/instance/settings', 'na')).json());
+        return body.integrations.signals.configured;
+      };
+      try {
+        config.SIGNALSTACK_BASE_URL = 'http://signals.test';
+        config.SIGNALSTACK_ADMIN_KEY = undefined;
+        _setSignalStackWriter(undefined);
+        expect(await signals()).toBe(false);
+
+        config.SIGNALSTACK_ADMIN_KEY = 'test-key';
+        _setSignalStackWriter(undefined);
+        expect(await signals()).toBe(true);
+      } finally {
+        config.SIGNALSTACK_BASE_URL = saved.url;
+        config.SIGNALSTACK_ADMIN_KEY = saved.key;
+        _setSignalStackWriter(null);
+      }
+    });
+
+    it('answers 503 when the root organisation cannot be read', async () => {
+      vi.spyOn(orgs, 'findRoot').mockResolvedValue(storeErr());
+      expect((await get('/v1/instance/settings', 'na')).statusCode).toBe(503);
+    });
+
+    it('answers 503 when only the network admin read fails', async () => {
+      const real = orgs.findRoot.bind(orgs);
+      // The route reads the root last, after the caller check has read it.
+      const counting = vi.spyOn(orgs, 'findRoot');
+      expect((await get('/v1/instance/settings', 'na')).statusCode).toBe(200);
+      const readsPerRequest = counting.mock.calls.length;
+      let reads = 0;
+      counting.mockImplementation(() => {
+        reads += 1;
+        return reads === readsPerRequest ? Promise.resolve(storeErr()) : real();
+      });
+      const res = await get('/v1/instance/settings', 'na');
+      expect(res.statusCode).toBe(503);
+      expect(reads).toBe(readsPerRequest);
+    });
+
+    it('gives no network admin while the root still has the placeholder owner', async () => {
+      const root = await orgs.findRoot();
+      if (!root.ok || !root.value) throw new Error('fixture has no root');
+      vi.spyOn(orgs, 'findRoot').mockResolvedValue({
+        ok: true,
+        value: { ...root.value, ownerEmail: PLACEHOLDER_OWNER_EMAIL },
+      });
+      const res = await get('/v1/instance/settings', 'na');
+      expect(res.statusCode).toBe(200);
+      const body = z
+        .object({ access: z.object({ network_admin_email: z.string().nullable() }) })
+        .parse(res.json());
+      expect(body.access.network_admin_email).toBeNull();
+    });
+
+    it('refuses an org owner and a coordinator with 403', async () => {
+      expect((await get('/v1/instance/settings', 'a')).statusCode).toBe(403);
+      expect((await get('/v1/instance/settings', 'coord')).statusCode).toBe(403);
+    });
+  });
+
+  describe('GET /v1/instance/profile-types', () => {
+    it('gives the network admin the attributes of each profile type', async () => {
+      const base = buildBlueDotConfig();
+      const firstId = base.domainIds[0] ?? '';
+      const first = base.domains[firstId];
+      if (!first) throw new Error('fixture has no profile type');
+      const schema = {
+        title: 'Seeker Profile',
+        required: ['name'],
+        'x-form-layout': { sections: [{ title: 'Personal', fields: ['name'] }] },
+        properties: {
+          name: { type: 'string', title: 'Full Name', private: true },
+          age: { type: 'integer', minimum: 14 },
+        },
+      };
+      _setNetworkConfig({
+        ...base,
+        domains: { ...base.domains, [firstId]: { ...first, schema } },
+        features: {
+          domains: {
+            [firstId]: {
+              verification: {
+                enabled: true,
+                level: 'verification',
+                bulk_upload_confirmation: 'optional',
+                fields: { required: ['name'], optional: ['age'] },
+              },
+            },
+          },
+        },
+      });
+
+      const res = await get('/v1/instance/profile-types', 'na');
+      expect(res.statusCode).toBe(200);
+      const body = InstanceProfileTypesResponseSchema.parse(res.json());
+      expect(body.profile_types.map((p) => p.domain)).toEqual(base.domainIds);
+      expect(body.profile_types[0]?.verification).toEqual({
+        configured: true,
+        enabled: true,
+        level: 'verification',
+        bulk_upload_confirmation: 'optional',
+        required: ['name'],
+        optional: ['age'],
+      });
+      expect(body.profile_types[0]).not.toHaveProperty('vc');
+      expect(body.profile_types[1]?.verification.configured).toBe(false);
+      expect(body.profile_types[0]?.item_types).toEqual([
+        {
+          item_type: first.itemType,
+          default: true,
+          title: 'Seeker Profile',
+          attribute_count: 2,
+          sections: [
+            {
+              title: 'Personal',
+              attributes: [
+                {
+                  key: 'name',
+                  label: 'Full Name',
+                  type: 'text',
+                  list: false,
+                  required: true,
+                  private: true,
+                  conditional: false,
+                  rules: [],
+                },
+              ],
+            },
+            {
+              title: null,
+              attributes: [
+                {
+                  key: 'age',
+                  label: 'age',
+                  type: 'whole_number',
+                  list: false,
+                  required: false,
+                  private: false,
+                  conditional: false,
+                  rules: [{ rule: 'min', value: '14' }],
+                },
+              ],
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('gives the same answer on a repeat call, and a new one for a replaced config', async () => {
+      const base = buildBlueDotConfig();
+      const firstId = base.domainIds[0] ?? '';
+      const first = base.domains[firstId];
+      if (!first) throw new Error('fixture has no profile type');
+      const withTitle = (title: string) => ({
+        ...base,
+        domains: { ...base.domains, [firstId]: { ...first, schema: { title, properties: {} } } },
+      });
+      const titleOf = async () =>
+        InstanceProfileTypesResponseSchema.parse(
+          (await get('/v1/instance/profile-types', 'na')).json(),
+        ).profile_types[0]?.item_types[0]?.title;
+
+      _setNetworkConfig(withTitle('First'));
+      expect(await titleOf()).toBe('First');
+      expect(await titleOf()).toBe('First');
+
+      _setNetworkConfig(withTitle('Second'));
+      expect(await titleOf()).toBe('Second');
+    });
+
+    it('refuses an org owner and a coordinator with 403', async () => {
+      expect((await get('/v1/instance/profile-types', 'a')).statusCode).toBe(403);
+      expect((await get('/v1/instance/profile-types', 'coord')).statusCode).toBe(403);
+    });
+  });
+
   describe('GET /v1/org/hierarchy', () => {
     beforeEach(() => {
       useHierarchy({ max_children: 10 });
@@ -2338,7 +2654,6 @@ describe('console routes /v1/user, /v1/org', () => {
 
   const ORG_X = '00000000-0000-4000-8000-00000000000f'; // never seeded
   const C4 = '00000000-0000-4000-8000-0000000000c4'; // ORG_A, active, null contact
-  const C5 = '00000000-0000-4000-8000-0000000000c5'; // ORG_A, pending
   const C6 = '00000000-0000-4000-8000-0000000000c6'; // ORG_A, rejected, null contact
   const C7 = '00000000-0000-4000-8000-0000000000c7'; // NA_ORG, pending
 
@@ -2460,30 +2775,8 @@ describe('console routes /v1/user, /v1/org', () => {
     });
   });
 
-  describe('v1-user: metadata update signalstack and store edges', () => {
-    it('updates with no signalstack writer configured', async () => {
-      _setSignalStackWriter(null);
-      const res = await patch(`/v1/user/metadata/update/${C3}`, 'a', { serves: ['seeker'] });
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('sends Signals exactly the profile types saved', async () => {
-      const ss = new SignalStackWriterFake();
-      const upsert = vi.spyOn(ss, 'upsertAggregator');
-      _setSignalStackWriter(ss);
-      const res = await patch(`/v1/user/metadata/update/${C3}`, 'a', {
-        serves: ['provider', 'seeker'],
-      });
-      expect(res.statusCode).toBe(200);
-      expect(upsert).toHaveBeenCalledWith(
-        expect.objectContaining({ domains: ['provider', 'seeker'] }),
-      );
-    });
-
+  describe('v1-user: metadata update store edges', () => {
     it('503 IDP_UNAVAILABLE when the Keycloak write fails, and nothing else changes', async () => {
-      const ss = new SignalStackWriterFake();
-      const upsert = vi.spyOn(ss, 'upsertAggregator');
-      _setSignalStackWriter(ss);
       const update = vi.spyOn(coordinators, 'update');
       idp.setAttributes = async () => ({
         ok: false,
@@ -2492,7 +2785,6 @@ describe('console routes /v1/user, /v1/org', () => {
       const res = await patch(`/v1/user/metadata/update/${C3}`, 'a', { serves: ['seeker'] });
       expect(res.statusCode).toBe(503);
       expect((res.json() as { error: { code: string } }).error.code).toBe('IDP_UNAVAILABLE');
-      expect(upsert).not.toHaveBeenCalled();
       expect(update).not.toHaveBeenCalled();
     });
 
@@ -2511,95 +2803,28 @@ describe('console routes /v1/user, /v1/org', () => {
       expect(res.statusCode).toBe(200);
     });
 
-    it('502 when the signalstack push fails for an active coordinator, and Keycloak is restored', async () => {
+    it('503 when the metadata store update fails, and Keycloak gets the old types back', async () => {
       const kc = await kcUserOf(C3);
       await idp.setAttributes(kc.id, { [KC_ATTR.AGGREGATOR_TYPE]: ['provider'] });
       const found = await coordinators.findById(C3);
       if (!found.ok || !found.value) throw new Error('seed');
       coordinators.seed([{ ...found.value, serves: ['provider'], type: 'provider' }]);
-      const ss = new SignalStackWriterFake();
-      ss.upsertAggregator = async () => err(new UpstreamError('down', { code: 'SS_DOWN' }));
-      _setSignalStackWriter(ss);
-      const res = await patch(`/v1/user/metadata/update/${C3}`, 'a', { serves: ['seeker'] });
-      expect(res.statusCode).toBe(502);
-      expect((res.json() as { error: { code: string } }).error.code).toBe(
-        'SIGNALSTACK_PUSH_FAILED',
-      );
-      expect((await kcUserOf(C3)).attributes?.[KC_ATTR.AGGREGATOR_TYPE]).toEqual(['provider']);
-      expect(idp.logouts.get(kc.id)).toBeUndefined();
-    });
-
-    it('503 when the metadata store update fails, and Keycloak and Signals get the old types back', async () => {
-      const kc = await kcUserOf(C3);
-      await idp.setAttributes(kc.id, { [KC_ATTR.AGGREGATOR_TYPE]: ['provider'] });
-      const found = await coordinators.findById(C3);
-      if (!found.ok || !found.value) throw new Error('seed');
-      coordinators.seed([{ ...found.value, serves: ['provider'], type: 'provider' }]);
-      const ss = new SignalStackWriterFake();
-      const upsert = vi.spyOn(ss, 'upsertAggregator');
-      _setSignalStackWriter(ss);
       coordinators.update = async () => storeErr();
       const res = await patch(`/v1/user/metadata/update/${C3}`, 'a', { serves: ['seeker'] });
       expect(res.statusCode).toBe(503);
       expect((res.json() as { error: { code: string } }).error.code).toBe('DB_UNAVAILABLE');
       expect((await kcUserOf(C3)).attributes?.[KC_ATTR.AGGREGATOR_TYPE]).toEqual(['provider']);
-      expect(upsert.mock.calls.map(([input]) => input.domains)).toEqual([['seeker'], ['provider']]);
       expect(idp.logouts.get(kc.id)).toBeUndefined();
-    });
-
-    it('503 on a store failure for a pending coordinator: Keycloak restored, Signals untouched', async () => {
-      coordinators.seed([{ ...coordinator(C5, ORG_A, 'pending', 5), serves: ['provider'] }]);
-      await idp.createUser({
-        email: 'c5@x.org',
-        enabled: false,
-        attributes: { [KC_ATTR.USER_ID]: C5, [KC_ATTR.AGGREGATOR_TYPE]: ['provider'] },
-      });
-      const ss = new SignalStackWriterFake();
-      const upsert = vi.spyOn(ss, 'upsertAggregator');
-      _setSignalStackWriter(ss);
-      coordinators.update = async () => storeErr();
-      const res = await patch(`/v1/user/metadata/update/${C5}`, 'a', { serves: ['seeker'] });
-      expect(res.statusCode).toBe(503);
-      expect((await kcUserOf(C5)).attributes?.[KC_ATTR.AGGREGATOR_TYPE]).toEqual(['provider']);
-      expect(upsert).not.toHaveBeenCalled();
     });
 
     it('removes the Keycloak attribute on rollback when the old types were empty', async () => {
       const found = await coordinators.findById(C3);
       if (!found.ok || !found.value) throw new Error('seed');
       coordinators.seed([{ ...found.value, serves: [], type: null }]);
-      const ss = new SignalStackWriterFake();
-      const upsert = vi.spyOn(ss, 'upsertAggregator');
-      _setSignalStackWriter(ss);
       coordinators.update = async () => storeErr();
       const res = await patch(`/v1/user/metadata/update/${C3}`, 'a', { serves: ['seeker'] });
       expect(res.statusCode).toBe(503);
       expect((await kcUserOf(C3)).attributes?.[KC_ATTR.AGGREGATOR_TYPE]).toBeUndefined();
-      // Signals is not sent an empty list.
-      expect(upsert).toHaveBeenCalledTimes(1);
-    });
-
-    it('502 when a coordinator is approved mid-update and the re-push fails', async () => {
-      coordinators.seed([coordinator(C5, ORG_A, 'pending', 5)]);
-      await idp.createUser({
-        email: 'c5@x.org',
-        enabled: false,
-        attributes: { [KC_ATTR.USER_ID]: C5 },
-      });
-      const ss = new SignalStackWriterFake();
-      ss.upsertAggregator = async () => err(new UpstreamError('down', { code: 'SS_DOWN' }));
-      _setSignalStackWriter(ss);
-      coordinators.update = async () => ({
-        ok: true,
-        value: { ...coordinator(C5, ORG_A, 'active', 5), serves: ['seeker'] },
-      });
-      const res = await patch(`/v1/user/metadata/update/${C5}`, 'a', { serves: ['seeker'] });
-      expect(res.statusCode).toBe(502);
-      expect((res.json() as { error: { code: string } }).error.code).toBe(
-        'SIGNALSTACK_PUSH_FAILED',
-      );
-      // The types were saved, so the sessions are still ended.
-      expect(idp.logouts.get((await kcUserOf(C5)).id)).toBe(1);
     });
   });
 

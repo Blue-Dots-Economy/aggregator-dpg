@@ -51,6 +51,12 @@ DST_DIR="/opt/keycloak/data/import"
 # system and developers specifically testing campaign routes — so booting the
 # standalone stack must not require inventing a secret for it.
 : "${CAMPAIGN_MANAGER_SECRET:=campaign-manager-local-dev-secret}"
+# aggregator-notify client secret. local-setup sets it from NOTIFY_CLIENT_SECRET,
+# the value the api and worker use. Nothing in the aggregator-only compose sends
+# through notification-service, so when unset it gets a random value nobody
+# knows: a fixed default would be a public secret on any VM that exposes /auth/.
+# Never log this value.
+: "${AGGREGATOR_NOTIFY_SECRET:=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
 
 # SMTP placeholders. Empty values are valid: when SMTP_AUTH=false, Keycloak
 # ignores SMTP_USER/SMTP_PASSWORD even if they are empty strings.
@@ -87,6 +93,7 @@ BRAND_LONG_NAME_ESC=$(escape "$BRAND_LONG_NAME")
 AGGREGATOR_API_SECRET_ESC=$(escape "$AGGREGATOR_API_SECRET")
 AGGREGATOR_PORTAL_SECRET_ESC=$(escape "$AGGREGATOR_PORTAL_SECRET")
 AGGREGATOR_BFF_SECRET_ESC=$(escape "$AGGREGATOR_BFF_SECRET")
+AGGREGATOR_NOTIFY_SECRET_ESC=$(escape "$AGGREGATOR_NOTIFY_SECRET")
 SIGNALS_API_SECRET_ESC=$(escape "$SIGNALS_API_SECRET")
 SIGNALSTACK_CLIENT_SECRET_ESC=$(escape "$SIGNALSTACK_CLIENT_SECRET")
 VOICE_DPG_SIGNALS_SECRET_ESC=$(escape "$VOICE_DPG_SIGNALS_SECRET")
@@ -113,6 +120,7 @@ for src in "$SRC_DIR"/*.json; do
     -e "s|__AGGREGATOR_API_SECRET__|${AGGREGATOR_API_SECRET_ESC}|g" \
     -e "s|__AGGREGATOR_PORTAL_SECRET__|${AGGREGATOR_PORTAL_SECRET_ESC}|g" \
     -e "s|__AGGREGATOR_BFF_SECRET__|${AGGREGATOR_BFF_SECRET_ESC}|g" \
+    -e "s|__AGGREGATOR_NOTIFY_SECRET__|${AGGREGATOR_NOTIFY_SECRET_ESC}|g" \
     -e "s|__SIGNALS_API_SECRET__|${SIGNALS_API_SECRET_ESC}|g" \
     -e "s|__SIGNALSTACK_CLIENT_SECRET__|${SIGNALSTACK_CLIENT_SECRET_ESC}|g" \
     -e "s|__VOICE_DPG_SIGNALS_SECRET__|${VOICE_DPG_SIGNALS_SECRET_ESC}|g" \

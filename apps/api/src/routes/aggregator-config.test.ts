@@ -50,7 +50,11 @@ describe('GET /v1/aggregator-config', () => {
     const body = res.json() as { domains: { id: string; verification: unknown }[] };
     expect(body.domains.length).toBeGreaterThan(0);
     for (const d of body.domains) {
-      expect(d.verification).toEqual({ enabled: false, bulk_upload_confirmation: null });
+      expect(d.verification).toEqual({
+        enabled: false,
+        bulk_upload_confirmation: null,
+        required_fields: [],
+      });
     }
   });
 
@@ -64,6 +68,7 @@ describe('GET /v1/aggregator-config', () => {
                 enabled: true,
                 level: 'verification',
                 bulk_upload_confirmation: 'optional',
+                fields: { required: ['name', 'phone'], optional: ['email'] },
               },
             },
             provider: {
@@ -71,6 +76,7 @@ describe('GET /v1/aggregator-config', () => {
                 enabled: false,
                 level: 'verification',
                 bulk_upload_confirmation: 'mandatory',
+                fields: { required: [], optional: [] },
               },
             },
           },
@@ -84,8 +90,13 @@ describe('GET /v1/aggregator-config', () => {
       enabled: true,
       bulk_upload_confirmation: 'optional',
       field_labels: {},
+      required_fields: ['name', 'phone'],
     });
-    expect(byId.provider).toEqual({ enabled: false, bulk_upload_confirmation: null });
+    expect(byId.provider).toEqual({
+      enabled: false,
+      bulk_upload_confirmation: null,
+      required_fields: [],
+    });
   });
 
   it('serves the field titles of a domain with verification on, and none when off', async () => {
@@ -115,6 +126,7 @@ describe('GET /v1/aggregator-config', () => {
                 enabled: true,
                 level: 'verification',
                 bulk_upload_confirmation: 'optional',
+                fields: { required: [], optional: [] },
               },
             },
           },
@@ -131,8 +143,13 @@ describe('GET /v1/aggregator-config', () => {
         name: 'Full Name',
         workExperienceYearsConditional: 'Years of Work Experience',
       },
+      required_fields: [],
     });
-    expect(byId.provider).toEqual({ enabled: false, bulk_upload_confirmation: null });
+    expect(byId.provider).toEqual({
+      enabled: false,
+      bulk_upload_confirmation: null,
+      required_fields: [],
+    });
   });
 
   it('exposes the registration_modes block from the resolved config', async () => {

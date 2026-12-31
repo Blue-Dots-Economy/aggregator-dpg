@@ -6592,7 +6592,7 @@
         "tags": [
           "console"
         ],
-        "description": "Mints and mails a 14-day invite per address (the invitee registers and consents themselves). An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent.",
+        "description": "Mints and mails a 14-day invite per address (the invitee registers and consents themselves). An address already registered in this org is reported under `existing`; any other existing account is mailed a sign-in note and counted as sent. An invite whose email was refused, or skipped after an earlier email in the request got no answer, is still created and counted under `not_emailed` instead of `sent` or `resent`; send it again.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6652,6 +6652,11 @@
                       "maximum": 9007199254740991
                     },
                     "resent": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "not_emailed": {
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -8375,108 +8380,6 @@
               }
             }
           },
-          "502": {
-            "description": "Default Response",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "title": {
-                          "type": "string"
-                        },
-                        "detail": {
-                          "type": "string"
-                        },
-                        "docs": {
-                          "type": "string"
-                        },
-                        "fields": {
-                          "type": "object",
-                          "additionalProperties": {}
-                        },
-                        "requestId": {
-                          "type": "string"
-                        },
-                        "timestamp": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "title",
-                        "detail",
-                        "requestId",
-                        "timestamp"
-                      ],
-                      "additionalProperties": {},
-                      "deprecated": true,
-                      "description": "Legacy error envelope; use the RFC 9457 fields instead."
-                    },
-                    "type": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "request_id": {
-                      "type": "string"
-                    },
-                    "errors": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "pointer": {
-                            "type": "string"
-                          },
-                          "code": {
-                            "type": "string"
-                          },
-                          "detail": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "pointer",
-                          "code",
-                          "detail"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "error",
-                    "type",
-                    "title",
-                    "status",
-                    "detail",
-                    "code",
-                    "request_id"
-                  ],
-                  "additionalProperties": {}
-                }
-              }
-            }
-          },
           "503": {
             "description": "Default Response",
             "content": {
@@ -9375,7 +9278,7 @@
         "tags": [
           "console"
         ],
-        "description": "`serves` lists one or more network domain ids. The coordinator's Keycloak `aggregator_type` attribute is written first, then, for an approved coordinator, the Signals organisation's domains. The coordinator's sessions are then ended, so its next login carries the new types.",
+        "description": "`serves` lists one or more network domain ids. The coordinator's Keycloak `aggregator_type` attribute is written first. The coordinator's sessions are then ended, so its next login carries the new types.",
         "requestBody": {
           "required": true,
           "content": {
@@ -9923,108 +9826,6 @@
             }
           },
           "429": {
-            "description": "Default Response",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "title": {
-                          "type": "string"
-                        },
-                        "detail": {
-                          "type": "string"
-                        },
-                        "docs": {
-                          "type": "string"
-                        },
-                        "fields": {
-                          "type": "object",
-                          "additionalProperties": {}
-                        },
-                        "requestId": {
-                          "type": "string"
-                        },
-                        "timestamp": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "title",
-                        "detail",
-                        "requestId",
-                        "timestamp"
-                      ],
-                      "additionalProperties": {},
-                      "deprecated": true,
-                      "description": "Legacy error envelope; use the RFC 9457 fields instead."
-                    },
-                    "type": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "request_id": {
-                      "type": "string"
-                    },
-                    "errors": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "pointer": {
-                            "type": "string"
-                          },
-                          "code": {
-                            "type": "string"
-                          },
-                          "detail": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "pointer",
-                          "code",
-                          "detail"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "error",
-                    "type",
-                    "title",
-                    "status",
-                    "detail",
-                    "code",
-                    "request_id"
-                  ],
-                  "additionalProperties": {}
-                }
-              }
-            }
-          },
-          "502": {
             "description": "Default Response",
             "content": {
               "application/problem+json": {
@@ -15141,7 +14942,7 @@
         "tags": [
           "console"
         ],
-        "description": "Mints and mails a 14-day invite per address to register an organisation under `parent_id`: the root for the network admin, else an active organisation the caller owns. The invitee registers, then verifies the invited email with a one-time code; there is no approval step. 409 ORG_DEPTH_LIMIT, ORG_CHILD_LIMIT or ORG_TOTAL_LIMIT when the parent cannot take another organisation. An address that already has an account is mailed a sign-in note and counted as sent.",
+        "description": "Mints and mails a 14-day invite per address to register an organisation under `parent_id`: the root for the network admin, else an active organisation the caller owns. The invitee registers, then verifies the invited email with a one-time code; there is no approval step. 409 ORG_DEPTH_LIMIT, ORG_CHILD_LIMIT or ORG_TOTAL_LIMIT when the parent cannot take another organisation. An address that already has an account is mailed a sign-in note and counted as sent. An invite whose email was refused, or skipped after an earlier email in the request got no answer, is still created and counted under `not_emailed` instead of `sent` or `resent`; send it again.",
         "requestBody": {
           "required": true,
           "content": {
@@ -15201,6 +15002,11 @@
                       "maximum": 9007199254740991
                     },
                     "resent": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "not_emailed": {
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -17274,6 +17080,1262 @@
                     "network",
                     "limits",
                     "total_orgs"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {},
+                      "deprecated": true,
+                      "description": "Legacy error envelope; use the RFC 9457 fields instead."
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pointer": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "pointer",
+                          "code",
+                          "detail"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code",
+                    "request_id"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {},
+                      "deprecated": true,
+                      "description": "Legacy error envelope; use the RFC 9457 fields instead."
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pointer": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "pointer",
+                          "code",
+                          "detail"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code",
+                    "request_id"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {},
+                      "deprecated": true,
+                      "description": "Legacy error envelope; use the RFC 9457 fields instead."
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pointer": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "pointer",
+                          "code",
+                          "detail"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code",
+                    "request_id"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/instance/settings": {
+      "get": {
+        "operationId": "getInstanceSettings",
+        "summary": "The instance configuration, read-only (network admin)",
+        "tags": [
+          "console"
+        ],
+        "description": "Read-only. Settings of this instance that GET /v1/aggregator-config does not carry: environment and URLs, identity fields per profile type, onboarding limits, access mode, support and campaign limits, and the Signals and storage bindings. Built from a fixed list of fields; secrets, keys and connection strings are never included.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "instance": {
+                      "type": "object",
+                      "properties": {
+                        "environment": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "description": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "portal_url": {
+                          "type": "string"
+                        },
+                        "public_link_base_url": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "environment",
+                        "description",
+                        "portal_url",
+                        "public_link_base_url"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "profile_types": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "domain": {
+                            "type": "string"
+                          },
+                          "item_type": {
+                            "type": "string"
+                          },
+                          "identity_fields": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "phone": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "email": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "phone"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "domain",
+                          "item_type",
+                          "identity_fields"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "onboarding": {
+                      "type": "object",
+                      "properties": {
+                        "presume_consent": {
+                          "type": "boolean"
+                        },
+                        "csv_array_delimiter": {
+                          "type": "string"
+                        },
+                        "public_submit_rate": {
+                          "type": "object",
+                          "properties": {
+                            "window_seconds": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "max": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "window_seconds",
+                            "max"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "invite_max_recipients": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "registration_pending_kept_ms": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "phone_countries": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "country": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "country",
+                              "code"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "presume_consent",
+                        "csv_array_delimiter",
+                        "public_submit_rate",
+                        "invite_max_recipients",
+                        "registration_pending_kept_ms",
+                        "phone_countries"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "access": {
+                      "type": "object",
+                      "properties": {
+                        "rbac_mode": {
+                          "type": "string",
+                          "enum": [
+                            "off",
+                            "log",
+                            "enforce"
+                          ]
+                        },
+                        "network_admin_email": {
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "rbac_mode",
+                        "network_admin_email"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "communication": {
+                      "type": "object",
+                      "properties": {
+                        "support": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "email": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "attachment_max_files": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "attachment_max_total_bytes": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "email",
+                            "attachment_max_files",
+                            "attachment_max_total_bytes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "campaigns": {
+                          "type": "object",
+                          "properties": {
+                            "export": {
+                              "type": "object",
+                              "properties": {
+                                "max_items": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "submit_window_seconds": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "submit_max": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "max_active_per_org": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "max_items",
+                                "submit_window_seconds",
+                                "submit_max",
+                                "max_active_per_org"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "voice": {
+                              "type": "object",
+                              "properties": {
+                                "max_items": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "submit_window_seconds": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "submit_max": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "max_active_per_org": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "max_items",
+                                "submit_window_seconds",
+                                "submit_max",
+                                "max_active_per_org"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "email": {
+                              "type": "object",
+                              "properties": {
+                                "max_items": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "submit_window_seconds": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "submit_max": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "max_active_per_org": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "max_items",
+                                "submit_window_seconds",
+                                "submit_max",
+                                "max_active_per_org"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "export",
+                            "voice",
+                            "email"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "support",
+                        "campaigns"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "integrations": {
+                      "type": "object",
+                      "properties": {
+                        "signals": {
+                          "type": "object",
+                          "properties": {
+                            "configured": {
+                              "type": "boolean"
+                            },
+                            "base_url": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "auth_mode": {
+                              "type": "string",
+                              "enum": [
+                                "apikey",
+                                "bearer"
+                              ]
+                            },
+                            "item_network": {
+                              "type": "string"
+                            },
+                            "acting_org_id": {
+                              "nullable": true,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "configured",
+                            "base_url",
+                            "auth_mode",
+                            "item_network",
+                            "acting_org_id"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "storage": {
+                          "type": "object",
+                          "properties": {
+                            "provider": {
+                              "type": "string"
+                            },
+                            "bucket": {
+                              "type": "string"
+                            },
+                            "region": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "bucket",
+                            "region"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "signals",
+                        "storage"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "instance",
+                    "profile_types",
+                    "onboarding",
+                    "access",
+                    "communication",
+                    "integrations"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {},
+                      "deprecated": true,
+                      "description": "Legacy error envelope; use the RFC 9457 fields instead."
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pointer": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "pointer",
+                          "code",
+                          "detail"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code",
+                    "request_id"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {},
+                      "deprecated": true,
+                      "description": "Legacy error envelope; use the RFC 9457 fields instead."
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pointer": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "pointer",
+                          "code",
+                          "detail"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code",
+                    "request_id"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "docs": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "title",
+                        "detail",
+                        "requestId",
+                        "timestamp"
+                      ],
+                      "additionalProperties": {},
+                      "deprecated": true,
+                      "description": "Legacy error envelope; use the RFC 9457 fields instead."
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pointer": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "pointer",
+                          "code",
+                          "detail"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code",
+                    "request_id"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/instance/profile-types": {
+      "get": {
+        "operationId": "getInstanceProfileTypes",
+        "summary": "The attributes of each profile type (network admin)",
+        "tags": [
+          "console"
+        ],
+        "description": "Read-only. Each profile type of this instance with the attributes of its item schemas, grouped by form section: key, label, type, required, private, conditional, allowed values and validation rules. Also the `verification` settings of the profile type from the instance config file: whether it is on, its level, and which attributes it uses and requires. Definitions only; no participant data.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "profile_types": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "domain": {
+                            "type": "string"
+                          },
+                          "singular_label": {
+                            "type": "string"
+                          },
+                          "plural_label": {
+                            "type": "string"
+                          },
+                          "verification": {
+                            "type": "object",
+                            "properties": {
+                              "configured": {
+                                "type": "boolean"
+                              },
+                              "enabled": {
+                                "type": "boolean"
+                              },
+                              "level": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "bulk_upload_confirmation": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "required": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "optional": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "configured",
+                              "enabled",
+                              "level",
+                              "bulk_upload_confirmation",
+                              "required",
+                              "optional"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "item_types": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "title": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "attribute_count": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "sections": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "title": {
+                                        "nullable": true,
+                                        "type": "string"
+                                      },
+                                      "attributes": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "key": {
+                                              "type": "string"
+                                            },
+                                            "label": {
+                                              "type": "string"
+                                            },
+                                            "description": {
+                                              "type": "string"
+                                            },
+                                            "type": {
+                                              "type": "string",
+                                              "enum": [
+                                                "text",
+                                                "number",
+                                                "whole_number",
+                                                "yes_no",
+                                                "choice",
+                                                "date",
+                                                "email",
+                                                "link",
+                                                "group",
+                                                "other"
+                                              ]
+                                            },
+                                            "list": {
+                                              "type": "boolean"
+                                            },
+                                            "required": {
+                                              "type": "boolean"
+                                            },
+                                            "private": {
+                                              "type": "boolean"
+                                            },
+                                            "conditional": {
+                                              "type": "boolean"
+                                            },
+                                            "allowed_values": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "rules": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "rule": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "min",
+                                                      "max",
+                                                      "min_length",
+                                                      "max_length",
+                                                      "min_items",
+                                                      "max_items",
+                                                      "pattern",
+                                                      "format",
+                                                      "unique"
+                                                    ]
+                                                  },
+                                                  "value": {
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "rule",
+                                                  "value"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "key",
+                                            "label",
+                                            "type",
+                                            "list",
+                                            "required",
+                                            "private",
+                                            "conditional",
+                                            "rules"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "title",
+                                      "attributes"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "item_type": {
+                                  "type": "string"
+                                },
+                                "default": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "title",
+                                "attribute_count",
+                                "sections",
+                                "item_type",
+                                "default"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "domain",
+                          "singular_label",
+                          "plural_label",
+                          "verification",
+                          "item_types"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "profile_types"
                   ],
                   "additionalProperties": false
                 }
@@ -25660,7 +26722,7 @@
                           },
                           "not_verified_missing_fields": {
                             "type": "number",
-                            "description": "Rows onboarded but not verified because a required verification field was empty."
+                            "description": "Rows onboarded with their filled details verified, but left Pending because a required verification field was empty."
                           },
                           "verification_not_recorded": {
                             "type": "number",
@@ -26232,7 +27294,7 @@
                     },
                     "not_verified_missing_fields": {
                       "type": "number",
-                      "description": "Rows onboarded but not verified because a required verification field was empty."
+                      "description": "Rows onboarded with their filled details verified, but left Pending because a required verification field was empty."
                     },
                     "verification_not_recorded": {
                       "type": "number",
@@ -26862,7 +27924,7 @@
                     },
                     "not_verified_missing_fields": {
                       "type": "number",
-                      "description": "Rows onboarded but not verified because a required verification field was empty."
+                      "description": "Rows onboarded with their filled details verified, but left Pending because a required verification field was empty."
                     },
                     "verification_not_recorded": {
                       "type": "number",
@@ -36491,12 +37553,13 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 32,
-              "pattern": "^[a-z0-9_]+$"
+              "maxLength": 200,
+              "pattern": "^[a-z0-9_]{1,32}(,[a-z0-9_]{1,32})*$"
             },
             "in": "query",
             "name": "status",
-            "required": false
+            "required": false,
+            "description": "One profile status, or a comma list matching any of them (status=new,active)."
           },
           {
             "schema": {
@@ -36522,6 +37585,28 @@
             "in": "query",
             "name": "verification",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "joined_on_from",
+            "required": false,
+            "description": "First joining day, YYYY-MM-DD in India time, inclusive."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "joined_on_to",
+            "required": false,
+            "description": "Last joining day, YYYY-MM-DD in India time, inclusive."
           },
           {
             "schema": {
@@ -38179,7 +39264,7 @@
         "tags": [
           "participants"
         ],
-        "description": "Returns the verification fields' values, the required and optional lists, what is missing or changed, and who verified and when. The ETag header (also in the deprecated review_version field) is the version to send back as If-Match with the Verify click. Only the coordinator who onboarded the profile can read it.",
+        "description": "Returns the verification details' values, each detail's state (verified, check_again, not_checked, not_added), how many required details are ticked, and when the current record was signed. The ETag header (also in the deprecated review_version field) covers each shown detail's value and state and the profile's status; send it back as If-Match with the save. Only the coordinator who onboarded the profile can read it.",
         "parameters": [
           {
             "schema": {
@@ -38243,13 +39328,17 @@
                       "type": "array",
                       "items": {
                         "type": "string"
-                      }
+                      },
+                      "deprecated": true,
+                      "description": "Deprecated: required details in check_again; read fields instead."
                     },
                     "fields_to_check_again": {
                       "type": "array",
                       "items": {
                         "type": "string"
-                      }
+                      },
+                      "deprecated": true,
+                      "description": "Deprecated: optional details in check_again, and not_checked details on a Verified profile; read fields instead."
                     },
                     "verified_by": {
                       "nullable": true,
@@ -38267,6 +39356,53 @@
                       "nullable": true,
                       "deprecated": true,
                       "type": "string"
+                    },
+                    "fields": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "verified",
+                              "check_again",
+                              "not_checked",
+                              "not_added"
+                            ]
+                          },
+                          "required": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "state",
+                          "required"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Each shown verification detail, by field name. Details hidden for this profile are left out."
+                    },
+                    "needs_review": {
+                      "type": "boolean",
+                      "description": "True when a filled detail is not ticked, or a ticked one changed."
+                    },
+                    "required_verified": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Required details ticked."
+                    },
+                    "required_total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Required details shown for this profile."
+                    },
+                    "signed_at": {
+                      "nullable": true,
+                      "description": "When the current record was signed; null while Pending.",
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -38281,7 +39417,12 @@
                     "verified_by",
                     "verified_by_name",
                     "verified_at",
-                    "review_version"
+                    "review_version",
+                    "fields",
+                    "needs_review",
+                    "required_verified",
+                    "required_total",
+                    "signed_at"
                   ],
                   "additionalProperties": false
                 }
@@ -38803,11 +39944,11 @@
     },
     "/v1/participants/{itemId}/verify": {
       "post": {
-        "summary": "Verify one participant profile",
+        "summary": "Save ticks on one participant profile",
         "tags": [
           "participants"
         ],
-        "description": "Signs the profile as checked by the coordinator's organisation and records it in Signals. Needs If-Match with the screen's ETag (428 without one); stops with 412 PRECONDITION_FAILED (409 DETAILS_CHANGED for the deprecated review_version field) when the profile no longer matches it, so a coordinator never verifies values they did not see.",
+        "description": "Saves the details the coordinator ticked and unticked. When every required detail is ticked after the save and either the ticked details changed or the profile is not Verified yet, a record of every ticked detail is signed in the coordinator's organisation's name; otherwise nothing is signed and the profile stays or goes back to Pending. Needs If-Match with the screen's ETag (428 without one); stops with 412 PRECONDITION_FAILED (409 DETAILS_CHANGED for the deprecated review_version field) when the profile no longer matches it, and with 409 DETAILS_CHANGED when the participant changed a detail during the save, so a coordinator never ticks values they did not see. A retry with the same Idempotency-Key and body gets the first answer; another body answers 422, and a retry while the first is running answers 409.",
         "requestBody": {
           "required": true,
           "content": {
@@ -38815,6 +39956,26 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "verify": {
+                    "description": "Details newly ticked in this save. With neither list, every filled detail not yet ticked is ticked.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "revoke": {
+                    "description": "Ticked details unticked in this save. A detail with no tick is ignored.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
                   "review_version": {
                     "deprecated": true,
                     "description": "Deprecated: send the ETag of the verification screen as If-Match instead.",
@@ -38847,6 +40008,17 @@
             "name": "if-match",
             "required": false,
             "description": "Strong ETag from GET …/verification; the profile must still match it."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "One per save; send the same key on a retry to get the first answer back."
           }
         ],
         "security": [
@@ -38865,16 +40037,37 @@
                     "status": {
                       "type": "string",
                       "enum": [
+                        "pending",
                         "verified"
                       ]
                     },
                     "verified_at": {
+                      "type": "string",
+                      "description": "When this save was made."
+                    },
+                    "signed": {
+                      "type": "boolean",
+                      "description": "Whether this save signed a new record."
+                    },
+                    "signed_at": {
+                      "nullable": true,
+                      "description": "When the current record was signed; null while Pending.",
                       "type": "string"
+                    },
+                    "verified_fields": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Details ticked after this save."
                     }
                   },
                   "required": [
                     "status",
-                    "verified_at"
+                    "verified_at",
+                    "signed",
+                    "signed_at",
+                    "verified_fields"
                   ],
                   "additionalProperties": false
                 }
@@ -40315,11 +41508,18 @@
                                 "additionalProperties": {
                                   "type": "string"
                                 }
+                              },
+                              "required_fields": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
                               }
                             },
                             "required": [
                               "enabled",
-                              "bulk_upload_confirmation"
+                              "bulk_upload_confirmation",
+                              "required_fields"
                             ],
                             "additionalProperties": false
                           }
@@ -40917,7 +42117,7 @@
         "tags": [
           "support"
         ],
-        "description": "Reports whether SUPPORT_EMAIL is configured on this instance, plus the attachment limits and accepted content types. The web app hides the \"Contact support\" entry point when disabled, and validates files against these limits before uploading them.",
+        "description": "Reports whether the contact-support form is enabled on this instance: SUPPORT_EMAIL is configured and the instance sends email through notification-service. Also reports the attachment limits and accepted content types. The web app hides the \"Contact support\" entry point when disabled, and validates files against these limits before uploading them.",
         "security": [
           {
             "bearerAuth": []
@@ -41184,7 +42384,7 @@
         "tags": [
           "support"
         ],
-        "description": "Emails the submitted complaint/support request to SUPPORT_EMAIL (and SUPPORT_CC_EMAIL when set), with Reply-To set to the submitter email so support can reply directly. Each submission carries a SUP-YYYYMMDD-XXXXXX reference.",
+        "description": "Emails the submitted complaint/support request to SUPPORT_EMAIL (and SUPPORT_CC_EMAIL when set), with Reply-To set to the submitter email so support can reply directly. Each submission carries a SUP-YYYYMMDD-XXXXXX reference. Answers 503 SUPPORT_NOT_CONFIGURED when SUPPORT_EMAIL is unset or the instance sends no email.",
         "requestBody": {
           "required": true,
           "content": {

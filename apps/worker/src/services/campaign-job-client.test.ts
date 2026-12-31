@@ -47,7 +47,8 @@ const jobRow = {
   id: 'job-1',
   channel: 'export',
   status: 'processing',
-  signalstackOrgId: 'org-1',
+  userId: 'user-1',
+  orgId: 'org-1',
   metadata: [{ key: 'purpose', value: 'audit' }],
   content: {},
   requestedBy: 'u@x',
@@ -135,10 +136,23 @@ describe('campaign job client', () => {
     expect(await client.getJobForProcessing('nope')).toBeNull();
   });
 
+  it.each([
+    ['coordinator', 'inactive', false],
+    ['coordinator', 'retired', false],
+    ['admin', null, true],
+  ])('reads a %s with status %s as active: %s', async (userType, userStatus, active) => {
+    queue([{ job: jobRow, userType, userStatus }], []);
+    expect((await client.getJobForProcessing('job-1'))?.requester.active).toBe(active);
+  });
+
   it('getJobForProcessing returns the job + items', async () => {
-    queue([jobRow], [{ itemId: 'a', action: null, status: 'pending' }]);
+    queue(
+      [{ job: jobRow, userType: 'coordinator', userStatus: 'active' }],
+      [{ itemId: 'a', action: null, status: 'pending' }],
+    );
     const job = await client.getJobForProcessing('job-1');
-    expect(job?.signalstackOrgId).toBe('org-1');
+    expect(job?.orgId).toBe('org-1');
+    expect(job?.requester).toEqual({ userId: 'user-1', userType: 'coordinator', active: true });
     expect(job?.items).toHaveLength(1);
   });
 

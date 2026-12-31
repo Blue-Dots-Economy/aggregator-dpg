@@ -1,11 +1,11 @@
 /**
  * `campaign-process` job processor in `@aggregator-dpg/worker`.
  *
- * Builds the real collaborators (job DB client, Signals, object storage, mailer, voice
- * provider) and calls `runCampaignJob`. Throws if Signals is not configured.
+ * Builds the real collaborators (job DB client, Signals, object storage, email sender,
+ * voice provider) and calls `runCampaignJob`. Throws if Signals is not configured.
+ * Emails go through notification-service.
  */
 import type { CampaignProcessJob } from '@aggregator-dpg/queue';
-import { getMailer } from '@aggregator-dpg/mailer';
 import { getObjectStorage, type DownloadUrl, type ObjectRef } from '@aggregator-dpg/object-storage';
 import { logger } from '../logger.js';
 import { config } from '../config.js';
@@ -13,6 +13,7 @@ import { getSignalStackWriter } from '../services/signalstack.js';
 import { getVoiceProvider } from '../services/voice-provider.js';
 import { getCampaignAuditWriter } from '../services/campaign-audit.js';
 import * as jobClient from '../services/campaign-job-client.js';
+import { getNotifyChannel } from '../services/notify.js';
 import { runCampaignJob } from '../services/campaign-process/index.js';
 
 /** Where this run sits in BullMQ's retry sequence. */
@@ -65,13 +66,14 @@ export async function processCampaignJob(
     throw new Error('signalstack client not configured');
   }
 
+  const notify = getNotifyChannel();
   await runCampaignJob(data.jobId, {
     client: jobClient,
     export: {
       fetchDecryptedProfiles: (q) => ss.fetchDecryptedProfiles(q),
       putObject: putExport,
       signDownloadUrl: signExportDownloadUrl,
-      sendMail: (input) => getMailer().send(input),
+      notify,
     },
     voice: {
       fetchDecryptedProfiles: (q) => ss.fetchDecryptedProfiles(q),
@@ -83,12 +85,15 @@ export async function processCampaignJob(
     },
     email: {
       fetchDecryptedProfiles: (q) => ss.fetchDecryptedProfiles(q),
-      sendMail: (input) => getMailer().send(input),
+      notify,
     },
     config: {
       decryptChunk: config.CAMPAIGN_DECRYPT_CHUNK,
       fieldSet: config.CAMPAIGN_EXPORT_FIELDS,
       recipientMode: config.CAMPAIGN_EXPORT_RECIPIENT,
+      ...(config.SIGNALSTACK_ACTING_ORG_ID
+        ? { networkSignalsOrgId: config.SIGNALSTACK_ACTING_ORG_ID }
+        : {}),
       emailSendConcurrency: config.EMAIL_SEND_CONCURRENCY,
       ...(config.EXPORT_NETWORK_ADMIN_EMAIL
         ? { networkAdminEmail: config.EXPORT_NETWORK_ADMIN_EMAIL }

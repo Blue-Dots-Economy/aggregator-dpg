@@ -80,7 +80,7 @@ export class PostgresCampaignAuditWriter extends CampaignAuditWriterBase {
       event: 'requested' as const,
       channel: input.channel,
       actorUserId: input.actorUserId,
-      actorSignalstackOrgId: input.actorSignalstackOrgId,
+      actorOrgId: input.actorOrgId,
       actorAzp: input.actorAzp ?? null,
       piiFields: input.piiFields,
       itemCount: input.itemCount,
@@ -107,7 +107,7 @@ export class PostgresCampaignAuditWriter extends CampaignAuditWriterBase {
       correlationId: input.correlationId,
       event: 'completed' as const,
       channel: input.channel,
-      actorSignalstackOrgId: input.actorSignalstackOrgId,
+      actorOrgId: input.actorOrgId,
       outcome: input.outcome,
       completedAt: input.completedAt,
       destination: input.destination ?? null,
@@ -123,7 +123,7 @@ export class PostgresCampaignAuditWriter extends CampaignAuditWriterBase {
   /**
    * Inserts the single row for a synchronous, non-PII dump access.
    *
-   * Has no `actorSignalstackOrgId` (a dump is whole-network). `piiFields` is an
+   * Has no `actorOrgId` (a dump is whole-network). `piiFields` is an
    * empty array to record that no PII field was released.
    *
    * @param input - Requester identity and outcome for the dump.
@@ -135,7 +135,7 @@ export class PostgresCampaignAuditWriter extends CampaignAuditWriterBase {
       event: 'completed' as const,
       channel: 'dump' as const,
       actorUserId: input.actorUserId,
-      // No actorSignalstackOrgId: a dump is whole-network.
+      // No actorOrgId: a dump is whole-network.
       actorAzp: input.actorAzp ?? null,
       // Empty, not null: records that no PII field was released.
       piiFields: [],

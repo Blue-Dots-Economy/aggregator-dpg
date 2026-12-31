@@ -2,11 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyBaseLogger } from 'fastify';
 import pino from 'pino';
 import { buildBlueDotConfig } from '@aggregator-dpg/network-config/testing';
-import { SignalStackWriterFake } from '@aggregator-dpg/signalstack-writer/testing';
 import { ConsentLedgerFake } from '@aggregator-dpg/consent-ledger/testing';
 import type { SelfAddRequest } from '@aggregator-dpg/shared-primitives/user-org';
-import { err } from '@aggregator-dpg/shared-primitives/result';
-import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import { UserStoreFake, buildCoordinator, _setUserStore } from '../user-store/index.js';
 import {
   OrganisationStoreFake,
@@ -20,7 +17,6 @@ import { IdentityStoreFake } from '../identity-store/testing.js';
 import { _setIdentityStore } from '../identity-store/index.js';
 import { _setConsentLedger } from '../consent-ledger/index.js';
 import { _setNetworkConfig } from '../network-config.js';
-import { _setSignalStackWriter } from '../signalstack.js';
 import { buildAdminActor } from '../auth/actor/testing.js';
 import type { Actor } from '../auth/actor/index.js';
 import { approveOwnerTeamAccount, createOwnerTeamAccount, ownerSelfAdd } from './owner-self-add.js';
@@ -58,24 +54,28 @@ const USER_WRITES = [
 
 /**
  * Spies on `setAttributes`. The only attribute these flows may write is the
- * login's Signals org (#1280): the owner's token then names the new account's
- * org to Signals.
+ * login's organisation, which the owner's token then names to Signals.
  */
 function spyLoginOrgOnly(idp: IdpAdminFake) {
   const spy = vi.spyOn(idp, 'setAttributes');
   return () => {
     for (const [, attrs] of spy.mock.calls) {
-      expect(Object.keys(attrs)).toEqual(['signalstack_org_id']);
+      expect(Object.keys(attrs)).toEqual(['org_id']);
     }
   };
 }
+
+/** An approval whose database write fails. */
+const failApproval: UserStoreFake['approveFromPending'] = async () => ({
+  ok: false,
+  error: { code: 'DB_UNAVAILABLE', message: 'down' },
+});
 
 describe('ownerSelfAdd', () => {
   let users: UserStoreFake;
   let orgs: OrganisationStoreFake;
   let identities: IdentityStoreFake;
   let idp: IdpAdminFake;
-  let signals: SignalStackWriterFake;
   let ledger: ConsentLedgerFake;
   let actor: Actor;
 
@@ -113,7 +113,6 @@ describe('ownerSelfAdd', () => {
     identities = new IdentityStoreFake();
     identities.seed([{ userId: ADMIN, userType: 'admin', provider: IDP_PROVIDER, subject: SUB }]);
     idp = new IdpAdminFake();
-    signals = new SignalStackWriterFake();
     ledger = new ConsentLedgerFake();
     actor = buildAdminActor({ userId: ADMIN, orgs: [owned(ORG), owned(ORG_2)] });
     _setUserStore(users);
@@ -121,7 +120,6 @@ describe('ownerSelfAdd', () => {
     _setIdentityStore(identities);
     _setIdpAdmin(idp);
     _setNetworkConfig(buildBlueDotConfig());
-    _setSignalStackWriter(signals);
     _setConsentLedger(ledger);
   });
 
@@ -132,7 +130,6 @@ describe('ownerSelfAdd', () => {
     _setIdentityStore(null);
     _setIdpAdmin(null);
     _setNetworkConfig(null);
-    _setSignalStackWriter(null);
     _setConsentLedger(null);
   });
 
@@ -149,7 +146,7 @@ describe('ownerSelfAdd', () => {
     return out.success ? 'ok' : out.error.code;
   };
 
-  it('creates an approved coordinator on the owner contact, linked to the same login, writing only the login Signals org', async () => {
+  it('creates an approved coordinator on the owner contact, linked to the same login, writing only the login organisation', async () => {
     const spies = USER_WRITES.map((m) => vi.spyOn(idp, m));
     const loginOrgOnly = spyLoginOrgOnly(idp);
 
@@ -165,13 +162,11 @@ describe('ownerSelfAdd', () => {
     expect(row.orgSlug).toMatch(/^org-f1-/);
     expect(row.contact.name).toBe('Owner Person');
     expect(row.status).toBe('active');
-    expect(row.signalstackOrgId).toBeTruthy();
     expect(row.updatedBy).toBe(ADMIN);
     expect(await identities.accountsOf(IDP_PROVIDER, SUB)).toEqual({
       ok: true,
       value: { admin: ADMIN, coordinator: row.id },
     });
-    expect(signals.listAggregators().map((a) => a.external_id)).toEqual([row.id]);
     expect(ledger.list()).toHaveLength(1);
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
     loginOrgOnly();
@@ -407,19 +402,17 @@ describe('ownerSelfAdd', () => {
     expect(deleted).toHaveBeenCalledTimes(1);
     const left = await users.findByContactEmail(EMAIL);
     expect(left.ok && left.value).toBeNull();
-    expect(signals.listAggregators()).toHaveLength(0);
   });
 
-  it('answers UNAVAILABLE and leaves the row pending when Signals fails, and a retry approves it', async () => {
-    const failing = new SignalStackWriterFake();
-    failing.upsertAggregator = async () => err(new UpstreamError('down', { code: 'SS_DOWN' }));
-    _setSignalStackWriter(failing);
+  it('answers UNAVAILABLE and leaves the row pending when the approval fails, and a retry approves it', async () => {
+    const approve = users.approveFromPending.bind(users);
+    users.approveFromPending = failApproval;
 
     expect(await errorCode(input())).toBe('UNAVAILABLE');
     const pending = await users.findByContactEmail(EMAIL);
     expect(pending.ok && pending.value?.status).toBe('pending');
 
-    _setSignalStackWriter(signals);
+    users.approveFromPending = approve;
     const retry = await selfAdd();
     expect(retry.success && retry.value.status).toBe('active');
   });
@@ -457,7 +450,6 @@ describe('ownerSelfAdd', () => {
         value: { admin: ADMIN, coordinator: out.value },
       });
       expect(ledger.list()).toEqual([expect.objectContaining({ subjectId: out.value })]);
-      expect(signals.listAggregators()).toEqual([]);
       for (const spy of spies) expect(spy).not.toHaveBeenCalled();
       loginOrgOnly();
     });
@@ -481,7 +473,7 @@ describe('ownerSelfAdd', () => {
       expect(out.success ? 'ok' : out.error.code).toBe('OWNER_PHONE_REQUIRED');
     });
 
-    it('approves the pending account once the org is active, writing only the login Signals org', async () => {
+    it('approves the pending account once the org is active, writing only the login organisation', async () => {
       orgs.seed([pendingOrg()]);
       const created = await create();
       if (!created.success) throw new Error('create failed');
@@ -495,7 +487,6 @@ describe('ownerSelfAdd', () => {
       const row = await users.findById(created.value);
       expect(row.ok && row.value?.status).toBe('active');
       expect(row.ok && row.value?.updatedBy).toBe(ADMIN);
-      expect(signals.listAggregators().map((a) => a.external_id)).toEqual([created.value]);
       for (const spy of spies) expect(spy).not.toHaveBeenCalled();
       loginOrgOnly();
     });
@@ -514,19 +505,18 @@ describe('ownerSelfAdd', () => {
       });
     });
 
-    it('leaves the account pending when Signals fails, so the console self-add can finish it', async () => {
+    it('leaves the account pending when the approval fails, so the console self-add can finish it', async () => {
       orgs.seed([pendingOrg()]);
       const created = await create();
       if (!created.success) throw new Error('create failed');
       orgs.seed([ownerOrg(ORG)]);
-      const failing = new SignalStackWriterFake();
-      failing.upsertAggregator = async () => err(new UpstreamError('down', { code: 'SS_DOWN' }));
-      _setSignalStackWriter(failing);
+      const approve = users.approveFromPending.bind(users);
+      users.approveFromPending = failApproval;
 
       const out = await approveOwnerTeamAccount(ownerOrg(ORG), log);
       expect(out.success ? 'ok' : out.error.code).toBe('UNAVAILABLE');
 
-      _setSignalStackWriter(signals);
+      users.approveFromPending = approve;
       const retry = await selfAdd();
       expect(retry.success && retry.value.id).toBe(created.value);
       expect(retry.success && retry.value.status).toBe('active');

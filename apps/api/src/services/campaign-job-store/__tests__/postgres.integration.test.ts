@@ -15,7 +15,7 @@
  */
 import { afterAll, beforeAll, describe } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { getDb, getPool, closeDb, _setDbClients } from '../../../db/client.js';
 import { users, campaignJob } from '../../../db/schema.js';
 import { PostgresCampaignJobStore } from '../postgres.js';
@@ -27,7 +27,10 @@ import { runStoreConformance } from './conformance.js';
 const realUrl = process.env.INTEGRATION_DATABASE_URL;
 const suite = realUrl ? describe : describe.skip;
 
-let userId: string = randomUUID();
+/** Accounts the suite may use; every test takes its own. */
+const ACCOUNT_COUNT = 60;
+let userIds: string[] = [];
+let nextAccount = 0;
 let teamOrgId = '';
 
 suite('PostgresCampaignJobStore (integration)', () => {
@@ -47,38 +50,43 @@ suite('PostgresCampaignJobStore (integration)', () => {
           RETURNING id`,
     );
     teamOrgId = team.rows[0]!.id;
-    const contactId = await linkContact(getDb(), {
-      name: 'Test',
-      phone: `+9100000${String(parseInt(suffix.slice(0, 5), 16) % 100000).padStart(5, '0')}`,
-      email: `cjs-${suffix}@x.example`,
+    const base = parseInt(suffix.slice(0, 5), 16) % 900;
+    const rows = await getDb().transaction(async (tx) => {
+      const values: (typeof users.$inferInsert)[] = [];
+      for (let i = 0; i < ACCOUNT_COUNT; i++) {
+        const contactId = await linkContact(tx, {
+          name: 'Test',
+          phone: `+9100000${String(base * 100 + i).padStart(5, '0')}`,
+          email: `cjs-${suffix}-${i}@x.example`,
+        });
+        values.push({
+          userType: 'coordinator',
+          signalstackOrgSlug: `cjs-test-${suffix}-${i}`,
+          signalstackOrgName: 'Campaign Job Store Test',
+          contactId,
+          orgId: teamOrgId,
+          createdBy: 'integration-test',
+          updatedBy: 'integration-test',
+        });
+      }
+      return tx.insert(users).values(values).returning({ id: users.id });
     });
-    const rows = await getDb()
-      .insert(users)
-      .values({
-        userType: 'coordinator',
-        signalstackOrgSlug: `cjs-test-${suffix}`,
-        signalstackOrgName: 'Campaign Job Store Test',
-        contactId,
-        // Every coordinator has an org: the team org created above.
-        orgId: teamOrgId,
-        createdBy: 'integration-test',
-        updatedBy: 'integration-test',
-      })
-      .returning({ id: users.id });
-    userId = rows[0]!.id;
+    userIds = rows.map((r) => r.id);
   });
 
   afterAll(async () => {
     // campaign_job_item cascades on the job delete; then remove the test aggregator.
-    await getDb().delete(campaignJob).where(eq(campaignJob.userId, userId));
-    await getDb().delete(users).where(eq(users.id, userId));
+    await getDb().delete(campaignJob).where(inArray(campaignJob.userId, userIds));
+    await getDb().delete(users).where(inArray(users.id, userIds));
     await getDb().execute(sql`DELETE FROM organisations WHERE id = ${teamOrgId}`);
     await closeDb();
   });
 
   runStoreConformance(() => new PostgresCampaignJobStore(), {
-    get userId() {
-      return userId;
+    nextUserId: () => {
+      const id = userIds[nextAccount++];
+      if (!id) throw new Error(`raise ACCOUNT_COUNT: the suite uses more than ${ACCOUNT_COUNT}`);
+      return id;
     },
-  } as { userId: string });
+  });
 });

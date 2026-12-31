@@ -139,6 +139,7 @@ jobs:
             coverage: |
               apps/*/coverage/lcov.info
               packages/*/coverage/lcov.info
+              tools/*/coverage/lcov.info
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -360,8 +361,8 @@ jobs:
   # provide before it moved to build-images.yml. That matrix ran on PRs with
   # `push: false`; this does the same thing and nothing more.
   #
-  # BUILD ONLY — it does not boot the images. server.ts awaits runMigrations(),
-  # getNetworkConfig() and loadEmailMessageOverrides() at startup, so a boot
+  # BUILD ONLY — it does not boot the images. server.ts awaits runMigrations()
+  # and getNetworkConfig() at startup, so a boot
   # probe would need Postgres, Redis and config fixtures, and would go red for a
   # missing service rather than a real defect. signals-search's smoke-image does
   # boot-and-probe because its /health handler needs no backing services; ours

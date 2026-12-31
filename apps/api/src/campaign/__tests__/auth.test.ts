@@ -65,7 +65,6 @@ const COORDINATOR_CLAIMS = {
   azp: 'campaign-manager',
   preferred_username: 'coordinator@org.example',
   user_id: 'agg-1',
-  signalstack_org_id: 'org_5d3b7fa4',
   email: 'coordinator@org.example',
 };
 
@@ -78,7 +77,6 @@ const COORDINATOR_CLAIMS = {
 const MISPROVISIONED_SYSTEM_CLAIMS = {
   ...SYSTEM_CLAIMS,
   user_id: 'agg-1',
-  signalstack_org_id: 'org_5d3b7fa4',
 };
 
 /** A network admin token (no `user_id`). */
@@ -228,12 +226,11 @@ describe('campaign auth', () => {
   });
 
   describe('requireCampaignCaller — coordinator and reverse direction', () => {
-    it('accepts a coordinator token, scoped to its own Signals organisation', async () => {
+    it('accepts a coordinator token', async () => {
       const caller = await requireCampaignCaller(req('coordinator'));
       expect(caller).toEqual({
         scope: 'aggregator',
         userId: 'agg-1',
-        signalstackOrgId: 'org_5d3b7fa4',
         email: 'coordinator@org.example',
         subject: 'human-uuid',
         azp: 'campaign-manager',
@@ -278,7 +275,7 @@ describe('campaign auth', () => {
       config.SIGNALSTACK_ACTING_ORG_ID = previousActingOrg;
     });
 
-    it('accepts the root owner, scoped to the network Signals organisation', async () => {
+    it('accepts the root owner, with the root organisation', async () => {
       const caller = await requireCampaignCaller(
         routeReq('network-admin', { capability: 'campaigns.run' }),
       );
@@ -286,7 +283,6 @@ describe('campaign auth', () => {
         scope: 'network',
         userId: NETWORK_ADMIN.userId,
         orgId: NETWORK_ROOT_ORG_ID,
-        signalstackOrgId: NETWORK_SIGNALS_ORG,
         email: 'admin@network.example',
         subject: 'network-admin-sub',
         azp: 'campaign-manager',
@@ -297,7 +293,7 @@ describe('campaign auth', () => {
       const caller = await requireCampaignCaller(
         routeReq('network-admin', { capability: 'profiles.view' }),
       );
-      expect(caller.signalstackOrgId).toBe(NETWORK_SIGNALS_ORG);
+      expect(caller.userId).toBe(NETWORK_ADMIN.userId);
     });
 
     it('refuses a route that releases personal data (export) with 403 NOT_THROUGH_ROOT', async () => {

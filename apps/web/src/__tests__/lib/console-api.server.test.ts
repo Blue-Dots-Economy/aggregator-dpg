@@ -10,8 +10,12 @@ vi.mock('next/navigation', () => ({
   }),
 }));
 
-const { logError, logWarn } = vi.hoisted(() => ({ logError: vi.fn(), logWarn: vi.fn() }));
-vi.mock('@/lib/logger', () => ({ logger: { error: logError, warn: logWarn } }));
+const { logError, logWarn, logInfo } = vi.hoisted(() => ({
+  logError: vi.fn(),
+  logWarn: vi.fn(),
+  logInfo: vi.fn(),
+}));
+vi.mock('@/lib/logger', () => ({ logger: { error: logError, warn: logWarn, info: logInfo } }));
 
 import { z } from 'zod';
 import { consoleRead, consoleReadOptional } from '@/lib/console-api.server';
@@ -147,6 +151,17 @@ describe('consoleReadOptional (console-api.server)', () => {
   it('returns null when callApi throws', async () => {
     vi.mocked(callApi).mockRejectedValue(new Error('no session'));
     await expect(consoleReadOptional('/v1/roles', OrgSchema)).resolves.toBeNull();
+  });
+
+  it('logs the path and status of a read that was refused', async () => {
+    vi.mocked(callApi).mockResolvedValue(json({ detail: 'Private Name' }, 503));
+    await expect(consoleReadOptional('/v1/roles', OrgSchema)).resolves.toBeNull();
+    expect(logInfo).toHaveBeenCalledWith({
+      operation: 'consoleReadOptional',
+      status: 'skipped',
+      path: '/v1/roles',
+      http_status: 503,
+    });
   });
 
   it('logs a warning with paths only when the body does not match', async () => {

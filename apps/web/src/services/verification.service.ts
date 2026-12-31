@@ -1,24 +1,30 @@
 /**
- * Client calls for profile verification: the verify screen and the Verify click.
+ * Client calls for profile verification: the verify screen and saving ticks.
  *
  * @module apps/web/src/services/verification.service
  */
 
-import { z } from 'zod';
 import {
   VerificationScreenSchema,
+  VerifySaveResponseSchema,
   type VerificationScreen,
+  type VerifySaveResponse,
 } from '@aggregator-dpg/shared-primitives/profile-verification';
 import { jsonFetch } from './http';
 
-export { VerificationScreenSchema, type VerificationScreen };
+export { VerificationScreenSchema, type VerificationScreen, type VerifySaveResponse };
 
-/** Result of a successful Verify click. */
-export const VerifyResultSchema = z.object({
-  status: z.literal('verified'),
-  verified_at: z.string(),
-});
-export type VerifyResult = z.infer<typeof VerifyResultSchema>;
+/** One save from the verify popup. */
+export interface VerifySaveInput {
+  /** Details to tick. */
+  verify: string[];
+  /** Details whose tick is removed. */
+  revoke: string[];
+  /** The screen's version; the API refuses the save if the profile changed since. */
+  reviewVersion: string;
+  /** The same key on a retry, so a save that already landed is answered, not repeated. */
+  idempotencyKey: string;
+}
 
 const itemPath = (itemId: string) => `/api/participants/${encodeURIComponent(itemId)}`;
 
@@ -28,12 +34,16 @@ export const verificationService = {
     return jsonFetch(`${itemPath(itemId)}/verification`, VerificationScreenSchema);
   },
 
-  /** Verifies exactly what the screen showed; the API refuses if the profile changed since. */
-  verify(itemId: string, reviewVersion: string): Promise<VerifyResult> {
-    return jsonFetch(`${itemPath(itemId)}/verify`, VerifyResultSchema, {
+  /** Saves the ticked and unticked details of what the screen showed. */
+  verify(itemId: string, input: VerifySaveInput): Promise<VerifySaveResponse> {
+    return jsonFetch(`${itemPath(itemId)}/verify`, VerifySaveResponseSchema, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ review_version: reviewVersion }),
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': input.idempotencyKey },
+      body: JSON.stringify({
+        verify: input.verify,
+        revoke: input.revoke,
+        review_version: input.reviewVersion,
+      }),
     });
   },
 };

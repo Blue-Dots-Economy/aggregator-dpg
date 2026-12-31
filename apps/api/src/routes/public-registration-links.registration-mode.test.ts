@@ -122,6 +122,7 @@ function buildFakeDb(submissionId: string): unknown {
 
 const baseLink = {
   userId: AGG_ID,
+  orgId: ORG_ID,
   domain: 'seeker' as const,
   context: {},
   voiceBotKey: null,
@@ -152,7 +153,6 @@ async function bootApp(): Promise<{
       orgSlug: ORG_SLUG,
       name: 'Acme',
       status: 'active',
-      signalstackOrgId: ORG_ID,
     }),
   ]);
   _setUserStore(aggStore);

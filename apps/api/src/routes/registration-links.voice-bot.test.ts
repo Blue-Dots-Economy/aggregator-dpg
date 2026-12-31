@@ -47,6 +47,7 @@ class TrackingRegistrationLinksStore extends RegistrationLinksStoreBase {
     const row: RegistrationLink = {
       id: `link-${this.idCounter}`,
       userId: input.userId,
+      orgId: ORG_ID,
       slug: input.slug,
       domain: input.domain,
       context: input.context,
@@ -123,7 +124,6 @@ async function bootApp(
       orgSlug: ORG_SLUG,
       name: 'Acme',
       status: 'active',
-      signalstackOrgId: ORG_ID,
     }),
   ]);
   _setUserStore(aggStore);
@@ -286,6 +286,7 @@ describe('POST /v1/links/create — voice_bot_key', () => {
     store.rows.push({
       id: r.json().link_id,
       userId: created.userId,
+      orgId: ORG_ID,
       slug: created.slug,
       domain: created.domain,
       context: created.context,
@@ -331,6 +332,7 @@ describe('voice_bot on read for modes that do not offer voice', () => {
     const row: RegistrationLink = {
       id,
       userId: AGG_ID,
+      orgId: ORG_ID,
       slug: `slug-${id}`,
       domain: 'seeker',
       context: {},

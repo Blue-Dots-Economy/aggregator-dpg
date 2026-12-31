@@ -3,8 +3,13 @@ import { ok, err, type Result } from '@aggregator-dpg/shared-primitives/result';
 import { UpstreamError, type BaseError } from '@aggregator-dpg/shared-primitives/errors';
 import { CampaignAuditWriterFake } from '@aggregator-dpg/campaign-audit/testing';
 import type { CampaignAuditWriterBase } from '@aggregator-dpg/campaign-audit';
-import type { SignalStackDecryptedProfileRow } from '@aggregator-dpg/signalstack-writer/interface';
-import type { SendInput, SendOk, MailerResult } from '@aggregator-dpg/mailer/interface';
+import type {
+  SignalStackDecryptedProfileRow,
+  SignalStackFetchDecryptedProfilesQuery,
+} from '@aggregator-dpg/signalstack-writer/interface';
+import { DisabledNotificationClient } from '@aggregator-dpg/notification-client';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { AGGREGATOR_EVENT_CONTRACTS } from '@aggregator-dpg/ns-contracts/interface';
 import {
   VoiceProviderBase,
   brandCuratedProviderResponse,
@@ -60,6 +65,9 @@ function row(over: Partial<SignalStackDecryptedProfileRow> = {}): SignalStackDec
       phone: { value: '+919876543210', source: 'item' },
     },
     created_at: '2026-08-01T00:00:00.000Z',
+    verification_status: 'pending',
+    verified_fields: [],
+    signed_at: null,
     updated_at: '2026-08-01T00:00:00.000Z',
     ...over,
   };
@@ -70,7 +78,8 @@ function job(over: Partial<ProcessingJob> = {}): ProcessingJob {
     id: 'job-1',
     channel: 'export',
     status: 'queued',
-    signalstackOrgId: 'org-1',
+    orgId: 'org-1',
+    requester: { userId: 'user-1', userType: 'coordinator', active: true },
     metadata: [{ key: 'purpose', value: 'audit' }],
     content: {},
     requestedBy: 'user@org.example',
@@ -84,7 +93,8 @@ function job(over: Partial<ProcessingJob> = {}): ProcessingJob {
 interface Harness {
   deps: CampaignJobDeps;
   puts: Array<{ key: string; body: Buffer; contentType: string }>;
-  mails: SendInput[];
+  /** The export channel's notification-service client. */
+  client: NotificationClientFake;
   itemMarks: Array<{ itemId: string; status: string; err?: string; ref?: string }>;
   heartbeats: () => number;
   jobStatuses: string[];
@@ -103,7 +113,7 @@ function harness(
   audit?: CampaignAuditWriterBase,
 ): Harness {
   const puts: Harness['puts'] = [];
-  const mails: SendInput[] = [];
+  const client = new NotificationClientFake();
   const itemMarks: Harness['itemMarks'] = [];
   const jobStatuses: string[] = [];
   const statusReasons: Array<string | undefined> = [];
@@ -181,10 +191,7 @@ function harness(
         key,
         expiresAt: '2026-08-01T01:00:00.000Z',
       }),
-      sendMail: async (input): Promise<MailerResult<SendOk>> => {
-        mails.push(input);
-        return { ok: true, value: { messageId: 'm-1' } };
-      },
+      notify: { client, budgetMs: 1_000 },
       ...over,
     },
     config: {
@@ -205,7 +212,7 @@ function harness(
   return {
     deps,
     puts,
-    mails,
+    client,
     itemMarks,
     heartbeats: () => heartbeats,
     jobStatuses,
@@ -227,9 +234,9 @@ describe('runCampaignJob (export channel)', () => {
     expect(h.heartbeats()).toBeGreaterThanOrEqual(1);
     expect(h.puts).toHaveLength(1);
     expect(h.puts[0]!.key).toMatch(/^campaign-exports\/org-1\/.*\.csv$/);
-    expect(h.mails).toHaveLength(1);
-    expect(h.mails[0]!.to).toBe('user@org.example');
-    expect(h.mails[0]!.text).toContain('01 Aug 2026, 01:00 UTC');
+    expect(h.client.sent).toHaveLength(1);
+    expect(h.client.sent[0]!.to).toEqual({ email: 'user@org.example' });
+    expect(h.client.sent[0]!.variables.expiresAt).toBe('01 Aug 2026, 01:00 UTC');
   });
 
   it('marks an unowned item skipped_not_owned and still completes the job', async () => {
@@ -255,7 +262,7 @@ describe('runCampaignJob (export channel)', () => {
     });
     // A skip is not a failure, so the job completes rather than going partial.
     expect(h.jobStatuses.at(-1)).toBe('completed');
-    expect(h.mails).toHaveLength(1); // the one owned record is still exported
+    expect(h.client.sent).toHaveLength(1); // the one owned record is still exported
   });
 
   it('completes with no email when every item is unowned (all skipped)', async () => {
@@ -276,7 +283,7 @@ describe('runCampaignJob (export channel)', () => {
       err: 'not_owned_by_org',
     });
     expect(h.puts).toHaveLength(0);
-    expect(h.mails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
   });
 
   it('throws (BullMQ retry) and leaves the job processing when decrypt fails', async () => {
@@ -285,7 +292,7 @@ describe('runCampaignJob (export channel)', () => {
     });
     await expect(runCampaignJob('job-1', h.deps)).rejects.toThrow(/decrypt/);
     expect(h.jobStatuses).toEqual(['processing']); // never rolled up to terminal
-    expect(h.mails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
     expect(h.logs.error).toHaveLength(1);
   });
 
@@ -301,6 +308,9 @@ describe('runCampaignJob (export channel)', () => {
               item_type: 'profile_1.0',
               item_state: {},
               created_at: '2026-08-01T00:00:00.000Z',
+              verification_status: 'pending',
+              verified_fields: [],
+              signed_at: null,
               updated_at: '2026-08-01T00:00:00.000Z',
             },
           ],
@@ -308,7 +318,7 @@ describe('runCampaignJob (export channel)', () => {
         }),
     });
     await expect(runCampaignJob('job-1', h.deps)).rejects.toThrow(/did not reveal contact/);
-    expect(h.mails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
   });
 
   it('is a no-op for an already-terminal job (retry guard)', async () => {
@@ -316,7 +326,7 @@ describe('runCampaignJob (export channel)', () => {
     await runCampaignJob('job-1', h.deps);
     expect(h.jobStatuses).toEqual([]); // never set processing
     expect(h.puts).toHaveLength(0);
-    expect(h.mails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
   });
 
   it('uses the variable-column CSV builder for the full field-set', async () => {
@@ -340,7 +350,7 @@ describe('runCampaignJob (export channel)', () => {
       { recipientMode: 'network_admin', networkAdminEmail: 'admin@network.example' },
     );
     await runCampaignJob('job-1', h.deps);
-    expect(h.mails[0]!.to).toBe('admin@network.example');
+    expect(h.client.sent[0]!.to).toEqual({ email: 'admin@network.example' });
   });
 
   it('never logs raw contact PII', async () => {
@@ -370,7 +380,7 @@ describe('runCampaignJob failure paths', () => {
     // BullMQ will retry, so the job must NOT be marked terminal here.
     expect(h.jobStatuses).toEqual(['processing']);
     expect(h.pendingFails).toEqual([]);
-    expect(h.mails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
   });
 
   it('records the real reason and fails leftover items on the final attempt', async () => {
@@ -392,22 +402,13 @@ describe('runCampaignJob failure paths', () => {
     expect(h.pendingFails).toEqual(['job_failed']);
   });
 
-  it('fails terminally when the mailer rejects on the final attempt', async () => {
-    const h = harness(
-      job(),
-      {
-        sendMail: async (): Promise<MailerResult<SendOk>> => ({
-          ok: false,
-          error: { code: 'TRANSPORT_FAILED', message: 'smtp refused' },
-        }),
-      },
-      {},
-      { attempt: 2, maxAttempts: 2 },
-    );
+  it('fails terminally when notification-service refuses on the final attempt', async () => {
+    const h = harness(job(), {}, {}, { attempt: 2, maxAttempts: 2 });
+    h.client.enqueue(ok({ ok: false, status: 422, error: 'template_not_found' }));
 
     await expect(runCampaignJob('job-1', h.deps)).rejects.toThrow(/email failed/);
     expect(h.jobStatuses.at(-1)).toBe('failed');
-    expect(h.statusReasons.at(-1)).toContain('TRANSPORT_FAILED');
+    expect(h.statusReasons.at(-1)).toContain('ns_template_not_found');
     // The CSV was uploaded before the send failed; the link was never delivered.
     expect(h.puts).toHaveLength(1);
     expect(h.notified()).toBe(0);
@@ -423,7 +424,7 @@ describe('runCampaignJob failure paths', () => {
 
     await expect(runCampaignJob('job-1', h.deps)).rejects.toThrow(/no recipient/);
     // Fail closed: a PII export is never redirected to the requester as a fallback.
-    expect(h.mails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
     expect(h.jobStatuses.at(-1)).toBe('failed');
   });
 });
@@ -438,7 +439,7 @@ describe('runCampaignJob completed audit (#617)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.correlationId).toBe('job-1');
     expect(rows[0]!.outcome).toBe('succeeded');
-    expect(rows[0]!.actorSignalstackOrgId).toBe('org-1');
+    expect(rows[0]!.actorOrgId).toBe('org-1');
   });
 
   it('populates the outcome counts, recipientRef and destination on the export success row (#617 follow-up)', async () => {
@@ -707,8 +708,8 @@ describe('runCampaignJob (voice channel wiring)', () => {
 
     expect(submitted).toEqual([{ jobId: 'job-1', itemId: 'item-1', providerBatchRef: 'batch-1' }]);
     expect(providerResponses).toHaveLength(1);
-    // No mail/S3 side effects — the export path must not run for a voice job.
-    expect(h.mails).toHaveLength(0);
+    // No email/S3 side effects — the export path must not run for a voice job.
+    expect(h.client.sent).toHaveLength(0);
     expect(h.puts).toHaveLength(0);
   });
 });
@@ -725,26 +726,23 @@ describe('runCampaignJob (email channel wiring)', () => {
       items: [{ itemId: 'item-1', action: null, status: 'pending', providerBatchRef: null }],
     });
     const h = harness(emailJob);
-    const sent: SendInput[] = [];
+    const emailClient = new NotificationClientFake();
     const deps: CampaignJobDeps = {
       ...h.deps,
       email: {
         fetchDecryptedProfiles: async () => ok({ profiles: [row()], skipped: [] }),
-        sendMail: async (input) => {
-          sent.push(input);
-          return { ok: true, value: { messageId: 'msg-1' } };
-        },
+        notify: { client: emailClient, budgetMs: 1_000 },
       },
     };
 
     await runCampaignJob('job-1', deps);
 
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.subject).toBe('Hi Asha');
-    expect(h.itemMarks).toEqual([{ itemId: 'item-1', status: 'sent', ref: 'msg-1' }]);
+    expect(emailClient.sent).toHaveLength(1);
+    expect(emailClient.sent[0]!.variables.subject).toBe('Hi Asha');
+    expect(h.itemMarks).toEqual([{ itemId: 'item-1', status: 'sent', ref: 'fake-event-1' }]);
     expect(h.jobStatuses.at(-1)).toBe('completed');
     // No export side effects — the export path must not run for an email job.
-    expect(h.mails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
     expect(h.puts).toHaveLength(0);
   });
 });
@@ -767,8 +765,159 @@ describe('runCampaignJob retry safety', () => {
     await runCampaignJob('job-1', h.deps);
 
     // A second working pre-signed link to the same PII must not go out.
-    expect(h.mails).toHaveLength(0);
+    expect(h.client.sent).toHaveLength(0);
     expect(h.notified()).toBe(0);
     expect(h.jobStatuses.at(-1)).toBe('completed');
+  });
+});
+
+describe('runCampaignJob — who the reads are made for', () => {
+  const reads = () => {
+    const queries: SignalStackFetchDecryptedProfilesQuery[] = [];
+    return {
+      queries,
+      over: {
+        fetchDecryptedProfiles: async (q: SignalStackFetchDecryptedProfilesQuery) => {
+          queries.push(q);
+          return ok({ profiles: [], skipped: q.itemIds });
+        },
+      },
+    };
+  };
+  const admin = { userId: 'admin-1', userType: 'admin', active: true } as const;
+
+  it("names the coordinator and the job's organisation", async () => {
+    const { queries, over } = reads();
+    await runCampaignJob('job-1', harness(job(), over).deps);
+    expect(queries[0]).toMatchObject({ actingOrgId: 'org-1', coordinatorId: 'user-1' });
+  });
+
+  it("names the network's Signals org and no coordinator for a network admin", async () => {
+    const { queries, over } = reads();
+    const h = harness(job({ requester: admin }), over, { networkSignalsOrgId: 'net-org' });
+    await runCampaignJob('job-1', h.deps);
+    expect(queries[0]).toMatchObject({ actingOrgId: 'net-org', coordinatorId: null });
+  });
+
+  it.each([
+    [
+      'the coordinator is no longer active',
+      { userId: 'user-1', userType: 'coordinator', active: false } as const,
+      'no longer active',
+    ],
+    ['the network Signals org is not set', admin, 'SIGNALSTACK_ACTING_ORG_ID'],
+  ])('fails the job without a retry or a read when %s', async (_case, requester, reason) => {
+    const { queries, over } = reads();
+    const h = harness(job({ requester }), over, {}, { attempt: 1, maxAttempts: 3 });
+    await runCampaignJob('job-1', h.deps);
+    expect(queries).toHaveLength(0);
+    expect(h.jobStatuses).toEqual(['failed']);
+    expect(h.statusReasons[0]).toContain(reason);
+    expect(h.pendingFails).toEqual(['job_failed']);
+  });
+});
+
+describe('runCampaignJob (export email through notification-service)', () => {
+  const refused = ok({ ok: false as const, status: 422, error: 'template_not_found' });
+
+  it('sends aggregator.export.ready with the formatted values and stamps notified_at', async () => {
+    const h = harness(job({ requestId: 'req-1' }));
+    await runCampaignJob('job-1', h.deps);
+
+    expect(h.client.sent).toEqual([
+      {
+        event_type: 'aggregator.export.ready',
+        to: { email: 'user@org.example' },
+        variables: {
+          orgId: 'org-1',
+          purpose: 'audit',
+          exported: '1',
+          skipped: '0',
+          downloadUrl: 'https://signed.example/campaign-exports/org-1/job-1.csv',
+          expiresAt: '01 Aug 2026, 01:00 UTC',
+        },
+        priority: 'normal',
+        idempotency_key: 'aggregator:export:job-1',
+        correlation_id: 'req-1',
+      },
+    ]);
+    expect(h.notified()).toBe(1);
+    expect(h.jobStatuses.at(-1)).toBe('completed');
+    expect(h.logs.info).toContainEqual(
+      expect.objectContaining({ status: 'success', notification_event_id: 'fake-event-1' }),
+    );
+  });
+
+  it('sends exactly the variables the aggregator.export.ready contract declares', async () => {
+    const h = harness(job());
+    await runCampaignJob('job-1', h.deps);
+
+    const declared = AGGREGATOR_EVENT_CONTRACTS['aggregator.export.ready'].map((s) => s.name);
+    expect(h.client.sent.map((e) => e.event_type)).toEqual(['aggregator.export.ready']);
+    expect(Object.keys(h.client.sent[0]!.variables).sort()).toEqual(declared.sort());
+  });
+
+  it('throws so BullMQ retries when the email is not accepted, then resends with the same key', async () => {
+    const theJob = job();
+    const h = harness(theJob, {}, {}, { attempt: 1, maxAttempts: 5 });
+    h.client.enqueue(refused);
+
+    await expect(runCampaignJob('job-1', h.deps)).rejects.toThrow(
+      'campaign export email failed: ns_template_not_found',
+    );
+    expect(h.notified()).toBe(0);
+    expect(h.jobStatuses.at(-1)).toBe('processing');
+    expect(h.logs.warn).toContainEqual(
+      expect.objectContaining({ status: 'failure', notify_result: 'refused' }),
+    );
+
+    await runCampaignJob('job-1', { ...h.deps, attempt: { attempt: 2, maxAttempts: 5 } });
+    expect(h.client.sent.map((e) => e.idempotency_key)).toEqual([
+      'aggregator:export:job-1',
+      'aggregator:export:job-1',
+    ]);
+    expect(h.notified()).toBe(1);
+  });
+
+  it('throws when notification-service gives no verdict', async () => {
+    const h = harness(job(), {}, {}, { attempt: 1, maxAttempts: 5 });
+    const unavailable = ok({ ok: false as const, status: 503, error: 'network_not_configured' });
+    h.client.enqueue(unavailable, unavailable);
+
+    await expect(runCampaignJob('job-1', h.deps)).rejects.toThrow(/ns_network_not_configured/);
+    expect(h.notified()).toBe(0);
+  });
+
+  it('throws so BullMQ retries when the notification-service settings are not set', async () => {
+    const h = harness(
+      job(),
+      { notify: { client: new DisabledNotificationClient(), budgetMs: 1_000 } },
+      {},
+      { attempt: 1, maxAttempts: 5 },
+    );
+
+    await expect(runCampaignJob('job-1', h.deps)).rejects.toThrow(
+      'campaign export email failed: ns_not_configured',
+    );
+    expect(h.notified()).toBe(0);
+    expect(h.jobStatuses.at(-1)).toBe('processing');
+  });
+
+  it('fails an email job on its last attempt when the notification-service settings are not set', async () => {
+    const emailJob = job({
+      channel: 'email',
+      content: { subject: 'Hi {{first_name}}', body_markdown: 'Hello {{name}}' },
+    });
+    const h = harness(emailJob, {}, {}, { attempt: 3, maxAttempts: 3 });
+    const deps: CampaignJobDeps = {
+      ...h.deps,
+      email: {
+        fetchDecryptedProfiles: async () => ok({ profiles: [row()], skipped: [] }),
+        notify: { client: new DisabledNotificationClient(), budgetMs: 1_000 },
+      },
+    };
+
+    await expect(runCampaignJob('job-1', deps)).rejects.toThrow(/not_configured/);
+    expect(h.jobStatuses.at(-1)).toBe('failed');
   });
 });

@@ -80,7 +80,15 @@ export async function consoleReadOptional<S extends z.ZodType>(
 ): Promise<z.output<S> | null> {
   try {
     const res = await callApi(path, { method: 'GET' });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      logger.info({
+        operation: 'consoleReadOptional',
+        status: 'skipped',
+        path,
+        http_status: res.status,
+      });
+      return null;
+    }
     return await parseResponseBody(res, path, schema);
   } catch (err) {
     if (err instanceof ResponseShapeError) {

@@ -24,10 +24,8 @@ import { getRedis } from '../services/redis.js';
 import { enqueueRowProcessBulk } from '../services/bulk-queue.js';
 import { streamCsvParse, type FileFailureReason } from './bulk-file-stream.js';
 import { WELL_KNOWN_COLUMNS } from '@aggregator-dpg/shared-primitives/bulk-columns';
+import type { BulkUploadFailureReason } from '@aggregator-dpg/shared-primitives/bulk-reasons';
 import { errorMessage, errorType } from '@aggregator-dpg/shared-primitives/errors';
-import { bulkTokenKey } from '@aggregator-dpg/queue/job-token';
-import { USER_TOKEN_REFUSED } from '@aggregator-dpg/signalstack-writer/keycloak-token-provider';
-import { JOB_TOKEN_MISSING, forgetJobToken, getJobWriter } from '../services/job-writer.js';
 
 export type { FileFailureReason };
 
@@ -48,57 +46,29 @@ async function openCsvStream(storedKey: string): Promise<Readable> {
   return opened.value;
 }
 
+/** A `status_reason` value: a reason code, optionally followed by `: detail`. */
+type StoredReason = BulkUploadFailureReason | `${BulkUploadFailureReason}: ${string}`;
+
 /** Builds the `status_reason` text for a file-level failure. */
-function failureReason(reason: FileFailureReason, detail?: string): string {
+function failureReason(reason: FileFailureReason, detail?: string): StoredReason {
   if (detail && (reason === 'header_mismatch' || reason === 'row_cap_exceeded')) {
     return `${reason}: ${detail}`;
   }
   return reason;
 }
 
-/**
- * Validates an uploaded CSV and enqueues its rows. A rejected file's stored
- * job token is removed: no row will use it.
- */
+/** Whether the coordinator who uploaded the file still has an active account. */
+async function isUploaderActive(userId: string): Promise<boolean> {
+  const rows = await getDb()
+    .select({ status: schema.users.status })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId))
+    .limit(1);
+  return rows[0]?.status === 'active';
+}
+
+/** Validates an uploaded CSV and enqueues its rows. */
 export async function processBulkFile(job: BulkFileProcessJob): Promise<ProcessOutcome> {
-  const outcome = await validateAndEnqueue(job);
-  if (outcome.status === 'failed') {
-    const dropped = await forgetJobToken(bulkTokenKey(job.uploadId));
-    if (!dropped.success) {
-      logger.child({ operation: 'bulkFileProcess', upload_id: job.uploadId }).warn({
-        status: 'failure',
-        sub: 'jobToken.delete',
-        code: dropped.error.code,
-      });
-    }
-  }
-  return outcome;
-}
-
-/**
- * Checks the submitter's stored token before any row runs, so a revoked
- * coordinator fails the whole file once instead of every row.
- *
- * @returns `null` when the job may run, else the file failure reason.
- */
-async function checkJobToken(
-  uploadId: string,
-  log: typeof logger,
-): Promise<FileFailureReason | null> {
-  const resolved = await getJobWriter(bulkTokenKey(uploadId));
-  if (resolved.success && resolved.value?.as === 'service' && config.JOB_TOKEN_KEY) {
-    // JOB_TOKEN_REQUIRED is off: no token was stored, so the rows use the service token.
-    log.warn({ status: 'degraded', sub: 'jobToken.check', reason: 'no_job_token' });
-  }
-  const usable = resolved.success && resolved.value ? await resolved.value.check() : resolved;
-  if (usable.success) return null;
-  log.error({ status: 'failure', sub: 'jobToken.check', code: usable.error.code });
-  if (usable.error.code === USER_TOKEN_REFUSED) return 'coordinator_access_ended';
-  if (usable.error.code === JOB_TOKEN_MISSING) return 'coordinator_token_missing';
-  return 'system_error';
-}
-
-async function validateAndEnqueue(job: BulkFileProcessJob): Promise<ProcessOutcome> {
   const { userId } = job;
   const log = logger.child({
     operation: 'bulkFileProcess',
@@ -132,10 +102,10 @@ async function validateAndEnqueue(job: BulkFileProcessJob): Promise<ProcessOutco
 
   await markStatus(job.uploadId, 'file_validating', null);
 
-  const tokenProblem = await checkJobToken(job.uploadId, log);
-  if (tokenProblem) {
-    await markStatus(job.uploadId, 'file_failed', tokenProblem);
-    return { status: 'failed', reason: tokenProblem };
+  if (!(await isUploaderActive(userId))) {
+    log.warn({ status: 'failure', reason: 'coordinator_access_ended' });
+    await markStatus(job.uploadId, 'file_failed', 'coordinator_access_ended');
+    return { status: 'failed', reason: 'coordinator_access_ended' };
   }
 
   // 1. Load validator and schema (both cached by the loader).
@@ -276,7 +246,7 @@ async function markStatus(
     | 'finalising'
     | 'completed'
     | 'failed',
-  reason: string | null,
+  reason: StoredReason | null,
 ): Promise<void> {
   await getDb()
     .update(schema.bulkUploads)

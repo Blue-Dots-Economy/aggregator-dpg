@@ -20,7 +20,7 @@ import {
 
 const AGG_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const AGG_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-const ORG_A = 'org_aaa_signalstack';
+const ORG_A = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 
 /** The `aggregator_type` claim of the approved test tokens; reset before each test. */
 let tokenTypes: string[] = ['seeker', 'provider'];
@@ -72,7 +72,6 @@ describe('GET /v1/dashboard', () => {
     process.env.KEYCLOAK_REALM = 'bluedots';
     process.env.SIGNALSTACK_BASE_URL = 'http://stub-signalstack';
     process.env.SIGNALSTACK_ADMIN_KEY = 'stub-key';
-    process.env.SIGNALSTACK_ACTING_ORG_ID = 'org_platform';
     _setNetworkConfig(buildBlueDotConfig());
 
     idp = new IdpAdminFake();
@@ -95,7 +94,7 @@ describe('GET /v1/dashboard', () => {
         orgSlug: 'agg-a',
         name: 'Agg A',
         status: 'active',
-        signalstackOrgId: ORG_A,
+        parentOrgId: ORG_A,
       }),
       buildCoordinator({
         id: AGG_B,
@@ -103,14 +102,13 @@ describe('GET /v1/dashboard', () => {
         name: 'Agg B',
         contact: { name: 'B', phone: '+919999999991', email: 'b@test.local' },
         status: 'active',
-        signalstackOrgId: null,
+        parentOrgId: null,
       }),
     ]);
     _setUserStore(userStore);
 
     writer = new SignalStackWriterFake();
     writer.seed({
-      aggregators: [{ external_id: AGG_A, org_id: ORG_A, name: 'Agg A', slug: 'agg-a' }],
       dashboards: [
         {
           acting_org_id: ORG_A,
@@ -154,7 +152,7 @@ describe('GET /v1/dashboard', () => {
           user_id: AGG_A,
           decision_made: 'approved',
           aggregator_type: tokenTypes,
-          signalstack_org_id: ORG_A,
+          signals_acting_orgs: [ORG_A],
         };
       }
       if (token === 'agg-a-approved-no-claim') {
@@ -205,20 +203,18 @@ describe('GET /v1/dashboard', () => {
 
   it("an owner acting as its own coordinator reads that coordinator's dashboard", async () => {
     const ADMIN = 'adadadad-adad-4ada-8ada-adadadadadad';
-    const ORG = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
     userStore.seed([
       buildCoordinator({
         id: AGG_A,
         orgSlug: 'agg-a',
         name: 'Agg A',
         status: 'active',
-        signalstackOrgId: ORG_A,
         serves: ['seeker', 'provider'],
-        parentOrgId: ORG,
+        parentOrgId: ORG_A,
       }),
     ]);
     const orgs = new OrganisationStoreFake();
-    orgs.seed([buildOrganisation({ id: ORG, status: 'active', ownerUserId: ADMIN })]);
+    orgs.seed([buildOrganisation({ id: ORG_A, status: 'active', ownerUserId: ADMIN })]);
     _setOrganisationStore(orgs);
     await getIdentityStore().link(ADMIN, 'keycloak', 'kc-owner', 'admin');
     await getIdentityStore().link(AGG_A, 'keycloak', 'kc-owner', 'coordinator');
@@ -231,7 +227,9 @@ describe('GET /v1/dashboard', () => {
         headers: { authorization: 'Bearer owner', [ACTING_ACCOUNT_HEADER]: AGG_A },
       });
       expect(res.statusCode).toBe(200);
-      expect(spy).toHaveBeenCalledWith(expect.objectContaining({ actingOrgId: ORG_A }));
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({ actingOrgId: ORG_A, coordinatorId: AGG_A }),
+      );
     } finally {
       _setOrganisationStore(null);
     }
@@ -303,6 +301,17 @@ describe('GET /v1/dashboard', () => {
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({ verification: 'needs_review' }));
   });
 
+  it('forwards a status list to signalstack unchanged', async () => {
+    const spy = vi.spyOn(writer, 'fetchDashboard');
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/dashboard?domain=seeker&status=new,active',
+      headers: { authorization: 'Bearer agg-a-approved-with-org' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ status: 'new,active' }));
+  });
+
   it('rejects an unknown ?verification= tab with 400', async () => {
     const res = await app.inject({
       method: 'GET',
@@ -310,6 +319,49 @@ describe('GET /v1/dashboard', () => {
       headers: { authorization: 'Bearer agg-a-approved-with-org' },
     });
     expect(res.statusCode).toBe(400);
+  });
+
+  it('forwards the joining filters to signalstack', async () => {
+    const spy = vi.spyOn(writer, 'fetchDashboard');
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/dashboard?domain=seeker&joined_on_from=2026-12-01&joined_on_to=2026-12-24',
+      headers: { authorization: 'Bearer agg-a-approved-with-org' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        joinedOnFrom: '2026-12-01',
+        joinedOnTo: '2026-12-24',
+      }),
+    );
+  });
+
+  it('sends no joining filters when none are asked for', async () => {
+    const spy = vi.spyOn(writer, 'fetchDashboard');
+    await app.inject({
+      method: 'GET',
+      url: '/v1/dashboard?domain=seeker',
+      headers: { authorization: 'Bearer agg-a-approved-with-org' },
+    });
+    const query = spy.mock.calls[0]?.[0];
+    expect(query).not.toHaveProperty('joinedOnFrom');
+    expect(query).not.toHaveProperty('joinedOnTo');
+  });
+
+  it('rejects bad joining filters with 400', async () => {
+    for (const qs of [
+      'joined_on_from=2026-13-01',
+      'joined_on_to=24-12-2026',
+      'joined_on_from=2026-12-24&joined_on_to=2026-12-01',
+    ]) {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/v1/dashboard?domain=seeker&${qs}`,
+        headers: { authorization: 'Bearer agg-a-approved-with-org' },
+      });
+      expect(res.statusCode, qs).toBe(400);
+    }
   });
 
   it("adds the verifier's name to each verified row", async () => {
@@ -322,7 +374,7 @@ describe('GET /v1/dashboard', () => {
               seeker: {
                 rollup: makeRollup({}),
                 items: [
-                  { item_id: 'p1', verification: { status: 'verified', verified_by: ORG_A } },
+                  { item_id: 'p1', verification: { status: 'verified', verified_by: AGG_A } },
                   { item_id: 'p2', verification: { status: 'verified', verified_by: 'org_gone' } },
                   { item_id: 'p3', verification: { status: 'pending', verified_by: null } },
                 ],
@@ -344,41 +396,70 @@ describe('GET /v1/dashboard', () => {
       res.json() as { by_domain: { seeker: { items: Array<{ verification: unknown }> } } }
     ).by_domain.seeker.items.map((i) => i.verification);
     expect(items).toEqual([
-      { status: 'verified', verified_by: ORG_A, verified_by_name: 'Agg A' },
+      { status: 'verified', verified_by: AGG_A, verified_by_name: 'Agg A' },
       { status: 'verified', verified_by: 'org_gone', verified_by_name: null },
       { status: 'pending', verified_by: null },
     ]);
   });
 
-  it('falls back to aggregators.signalstack_org_id when claim missing', async () => {
+  it("keeps each row's progress fields while adding the verifier's name", async () => {
+    const progress = {
+      required_verified: 3,
+      has_check_again: false,
+      needs_review: true,
+      verified_fields: ['name', 'phone', 'dob'],
+    };
+    writer.seed({
+      dashboards: [
+        {
+          acting_org_id: ORG_A,
+          page: {
+            by_domain: {
+              seeker: {
+                rollup: makeRollup({}),
+                items: [
+                  {
+                    item_id: 'p1',
+                    verification: { status: 'pending', verified_by: AGG_A, ...progress },
+                  },
+                ],
+                next_cursor: null,
+                total_matching: 1,
+              },
+            },
+            metadata: { last_computed_at: null, ttl_seconds: 3600, refreshed: true },
+          },
+        },
+      ],
+    });
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/dashboard?domain=seeker',
+      headers: { authorization: 'Bearer agg-a-approved-with-org' },
+    });
+    const body = res.json() as {
+      by_domain: { seeker: { items: Array<{ verification: unknown }> } };
+    };
+    expect(body.by_domain.seeker.items[0]?.verification).toEqual({
+      status: 'pending',
+      verified_by: AGG_A,
+      verified_by_name: 'Agg A',
+      ...progress,
+    });
+  });
+
+  it('reads the organisation from the row and names both ids when the token has none', async () => {
+    const spy = vi.spyOn(writer, 'fetchDashboard');
     const res = await app.inject({
       method: 'GET',
       url: '/v1/dashboard',
       headers: { authorization: 'Bearer agg-a-approved-no-claim' },
     });
-    // requireApproved triggers backfill; the fake's upsertAggregator
-    // succeeds and writes signalstack_org_id to the DB mirror. The route
-    // then resolves actingOrgId either from the just-patched context or
-    // the DB lookup and returns the seeded rollup.
     expect(res.statusCode).toBe(200);
     expect(res.json().by_domain.seeker.rollup.total_items).toBe(5);
-  });
-
-  it('503 SIGNALSTACK_ORG_NOT_REGISTERED when DB column is null and backfill cannot resolve', async () => {
-    // AGG_B has signalstackOrgId=null in the store seed. The fake upsert
-    // would synthesise an id, so we suppress it by clearing the writer.
-    // Instead, drop the writer entirely so the dashboard route fails
-    // before reaching signalstack.
-    _setSignalStackWriter(null);
-    const res = await app.inject({
-      method: 'GET',
-      url: '/v1/dashboard',
-      headers: { authorization: 'Bearer agg-b-approved-null-store' },
-    });
-    // Writer null short-circuits to INTERNAL (signalstack not configured)
-    // BEFORE the org-id check — the route guards both. Either error code
-    // is acceptable; assert non-2xx.
-    expect(res.statusCode).toBeGreaterThanOrEqual(500);
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({ actingOrgId: ORG_A, coordinatorId: AGG_A }),
+    );
   });
 
   it('forwards the status filter to signalstack', async () => {
@@ -432,6 +513,17 @@ describe('GET /v1/dashboard', () => {
       headers: { authorization: 'Bearer agg-a-approved-with-org' },
     });
     expect(res.statusCode).toBe(400);
+  });
+
+  it('400 on a status list with an empty or repeated value', async () => {
+    for (const status of ['new,', ',new', 'new,,active', 'new,new', 'new,at-risk!']) {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/v1/dashboard?status=${encodeURIComponent(status)}`,
+        headers: { authorization: 'Bearer agg-a-approved-with-org' },
+      });
+      expect(res.statusCode, status).toBe(400);
+    }
   });
 
   it('exports the seeded CSV body with the right headers', async () => {
@@ -546,7 +638,7 @@ describe('GET /v1/dashboard', () => {
     expect(body.error.detail).toContain('Signalstack dashboard fetch failed');
   });
 
-  it('503 DB_UNAVAILABLE when resolving the acting org id via the DB fallback fails', async () => {
+  it('503 DB_UNAVAILABLE when the token has no organisation and the row cannot be read', async () => {
     userStore.findById = async () => ({
       ok: false,
       error: { code: 'DB_UNAVAILABLE', message: 'db down' },
@@ -554,29 +646,20 @@ describe('GET /v1/dashboard', () => {
     const res = await app.inject({
       method: 'GET',
       url: '/v1/dashboard',
-      // No signalstack_org_id claim — forces the DB fallback lookup.
       headers: { authorization: 'Bearer agg-a-approved-no-claim' },
     });
     expect(res.statusCode).toBe(503);
     expect((res.json() as { error: { code: string } }).error.code).toBe('DB_UNAVAILABLE');
   });
 
-  it('503 SIGNALSTACK_ORG_NOT_REGISTERED when neither the claim nor the DB row carry an org id', async () => {
-    // requireApproved() auto-backfills a missing signalstack_org_id via
-    // upsertAggregator on every approved request — fail it here so AGG_B's
-    // row stays without an org id and the route's own fallback also misses.
-    writer.upsertAggregator = async () =>
-      err(new UpstreamError('signalstack down', { code: 'SIGNALSTACK_SERVER_ERROR' }));
+  it('403 FORBIDDEN for a coordinator without an organisation', async () => {
     const res = await app.inject({
       method: 'GET',
       url: '/v1/dashboard',
-      // AGG_B has signalstackOrgId: null and the token carries no claim either.
       headers: { authorization: 'Bearer agg-b-approved-null-store' },
     });
-    expect(res.statusCode).toBe(503);
-    expect((res.json() as { error: { code: string } }).error.code).toBe(
-      'SIGNALSTACK_ORG_NOT_REGISTERED',
-    );
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error.code).toBe('FORBIDDEN');
   });
 
   /** Sets the profile types the approved token carries. */
@@ -635,7 +718,7 @@ describe('GET /v1/dashboard', () => {
         orgSlug: 'agg-a',
         name: 'Agg A',
         status: 'active',
-        signalstackOrgId: ORG_A,
+        parentOrgId: ORG_A,
         serves: ['seeker'],
       }),
     ]);
@@ -698,7 +781,6 @@ describe('POST /v1/dashboard/export/profiles', () => {
     process.env.KEYCLOAK_REALM = 'bluedots';
     process.env.SIGNALSTACK_BASE_URL = 'http://stub-signalstack';
     process.env.SIGNALSTACK_ADMIN_KEY = 'stub-key';
-    process.env.SIGNALSTACK_ACTING_ORG_ID = 'org_platform';
     _setNetworkConfig(buildBlueDotConfig());
 
     idp = new IdpAdminFake();
@@ -716,7 +798,7 @@ describe('POST /v1/dashboard/export/profiles', () => {
         orgSlug: 'agg-a',
         name: 'Agg A',
         status: 'active',
-        signalstackOrgId: ORG_A,
+        parentOrgId: ORG_A,
       }),
     ]);
     _setUserStore(userStore);
@@ -732,7 +814,7 @@ describe('POST /v1/dashboard/export/profiles', () => {
           user_id: AGG_A,
           decision_made: 'approved',
           aggregator_type: tokenTypes,
-          signalstack_org_id: ORG_A,
+          signals_acting_orgs: [ORG_A],
         };
       }
       if (token === 'agg-a-pending') {
@@ -759,10 +841,9 @@ describe('POST /v1/dashboard/export/profiles', () => {
   });
 
   it('returns CSV of decrypted profiles for selected item_ids', async () => {
-    // Seed a profile under ORG_A (the aggregator's signalstack org) via onboard()
-    // so acting_org_id is set correctly for fetchDecryptedProfiles org-scoped match.
     const onboarded = await writer.onboard({
       actingOrgId: ORG_A,
+      coordinatorId: AGG_A,
       name: 'Velu',
       phoneNumber: '+919876801011',
       terms_accepted: true,
@@ -792,7 +873,9 @@ describe('POST /v1/dashboard/export/profiles', () => {
     expect(res.headers['content-type']).toContain('text/csv');
     expect(res.headers['content-disposition']).toContain('attachment; filename="profiles-seeker-');
     const csv = res.body;
-    expect(csv.split('\r\n')[0]).toBe('item_id,name,phone');
+    expect(csv.split('\r\n')[0]).toBe(
+      'item_id,name,phone,verification_status,verified_fields,verified_at',
+    );
     expect(csv).toContain('Velu Murugan');
   });
 
@@ -941,16 +1024,21 @@ describe('POST /v1/dashboard/export/profiles', () => {
     expect(res.body).not.toContain('nonexistent');
   });
 
-  async function seedOwnedProfile(name: string, phone: string): Promise<string> {
+  async function seedOwnedProfile(
+    name: string,
+    phone: string,
+    coordinatorId = AGG_A,
+  ): Promise<string> {
     const onboarded = await writer.onboard({
       actingOrgId: ORG_A,
+      coordinatorId,
       name,
       phoneNumber: phone,
       terms_accepted: true,
       privacy_accepted: true,
       channel: 'link',
       source_id: 'link-1',
-      idempotencyKey: 'seed-1',
+      idempotencyKey: `seed:${phone}`,
       network: 'blue_dot',
       domain: 'seeker',
       item_type: 'profile_1.0',
@@ -959,6 +1047,23 @@ describe('POST /v1/dashboard/export/profiles', () => {
     if (!onboarded.success) throw new Error('seed failed');
     return onboarded.value.profile_item_id;
   }
+
+  it("leaves out a colleague's profile from the same organisation", async () => {
+    const own = await seedOwnedProfile('Asha Rao', '+919876801012');
+    const colleagues = await seedOwnedProfile('Ravi Colleague', '+919876801013', AGG_B);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/dashboard/export/profiles',
+      headers: {
+        authorization: 'Bearer agg-a-approved-with-org',
+        'content-type': 'application/json',
+      },
+      payload: { item_ids: [own, colleagues], domain: 'seeker' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['x-export-skipped-count']).toBe('1');
+    expect(res.body).not.toContain('Ravi Colleague');
+  });
 
   it('reports a zero skipped count when every requested id is owned', async () => {
     const ownedId = await seedOwnedProfile('Asha Rao', '+919876801012');

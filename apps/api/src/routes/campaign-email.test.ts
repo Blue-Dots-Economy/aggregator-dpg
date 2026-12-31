@@ -33,7 +33,6 @@ vi.mock('../services/rate-limiter/index.js', () => ({
 }));
 
 const VALID_UUID = '11111111-1111-1111-1111-111111111111';
-const ORG = 'org_5d3b7fa4-x';
 const CONTENT = { subject: 'Hello {{first_name}}', body_markdown: 'Hi **{{name}}**, an update.' };
 
 describe('POST /v1/campaign/email', () => {
@@ -67,7 +66,6 @@ describe('POST /v1/campaign/email', () => {
         return {
           sub: 'u1',
           user_id: 'agg-1',
-          signalstack_org_id: ORG,
           azp: 'campaign-manager',
           email: 'user@sanketika.in',
         };
@@ -106,7 +104,7 @@ describe('POST /v1/campaign/email', () => {
     const { job_id: jobId } = res.json();
     expect(jobId).toMatch(/^[0-9a-f-]{36}$/);
 
-    const view = await store.getJob(jobId, ORG);
+    const view = await store.getJob(jobId, 'agg-1');
     expect(view.ok && view.value?.channel).toBe('email');
     expect(view.ok && view.value?.counts.total).toBe(1);
     expect(view.ok && view.value?.metadata).toEqual([{ key: 'purpose', value: 'Q3 follow-up' }]);
@@ -115,22 +113,26 @@ describe('POST /v1/campaign/email', () => {
 
     expect(enqueueCampaignProcessMock).toHaveBeenCalledTimes(1);
     expect(enqueueCampaignProcessMock.mock.calls[0]![0]).toEqual({ jobId });
-    // Retries stay ON for email (attempts: 3) — the worker's per-item terminal
-    // guard is what prevents a duplicate send, not attempts: 1.
-    expect(enqueueCampaignProcessMock.mock.calls[0]![1]).toEqual({ attempts: 3 });
+    // Retries stay ON for email — the worker's per-item terminal guard is what
+    // prevents a duplicate send, not attempts: 1. The backoff waits out a
+    // notification-service restart.
+    expect(enqueueCampaignProcessMock.mock.calls[0]![1]).toEqual({
+      attempts: 5,
+      backoffMs: 30_000,
+    });
   });
 
   it('de-duplicates repeated item ids into one recipient row', async () => {
     const res = await post({ item_ids: [VALID_UUID, VALID_UUID], content: CONTENT });
     expect(res.statusCode).toBe(202);
     expect(res.json().requested).toBe(1);
-    const items = await store.getJobItems(res.json().job_id, ORG);
+    const items = await store.getJobItems(res.json().job_id, 'agg-1');
     expect(items.ok && items.value).toHaveLength(1);
   });
 
   it('leaves every item out of the active-dedup predicate (action null — dedup is voice-only)', async () => {
     const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
-    const items = await store.getJobItems(res.json().job_id, ORG);
+    const items = await store.getJobItems(res.json().job_id, 'agg-1');
     expect(items.ok && items.value?.[0]?.action).toBeNull();
   });
 
@@ -157,7 +159,7 @@ describe('POST /v1/campaign/email', () => {
     // `queued` counts against CAMPAIGN_EMAIL_MAX_ACTIVE_PER_ORG and the watchdog
     // only reaps `processing`, so an un-enqueued row left `queued` would let
     // repeated Redis blips permanently consume the org's cap.
-    const jobs = await store.listJobs(ORG, { channel: 'email' });
+    const jobs = await store.listJobs('agg-1', { channel: 'email' });
     expect(jobs.ok && jobs.value.jobs[0]?.status).toBe('failed');
     expect(jobs.ok && jobs.value.jobs[0]?.errorReason).toBe('enqueue_failed');
   });
@@ -245,15 +247,14 @@ describe('POST /v1/campaign/email', () => {
     await post({ item_ids: [VALID_UUID], content: CONTENT });
     expect(consumeMock.mock.calls[0]![0]).toMatchObject({
       namespace: 'campaign-submit-email',
-      key: ORG,
+      key: 'agg-1',
     });
   });
 
-  it('returns 429 CAMPAIGN_ACTIVE_LIMIT when the org already has the max active email jobs', async () => {
+  it('returns 429 CAMPAIGN_ACTIVE_LIMIT when the account already has the max active email jobs', async () => {
     for (let i = 0; i < 3; i++) {
       await store.createJob({
         userId: 'agg-1',
-        signalstackOrgId: ORG,
         channel: 'email',
         metadata: [],
         content: CONTENT,
@@ -271,7 +272,6 @@ describe('POST /v1/campaign/email', () => {
     for (let i = 0; i < 3; i++) {
       await store.createJob({
         userId: 'agg-1',
-        signalstackOrgId: ORG,
         channel: 'export',
         metadata: [],
         content: {},
@@ -289,7 +289,6 @@ describe('POST /v1/campaign/email', () => {
         return {
           sub: 'u1',
           user_id: 'agg-1',
-          signalstack_org_id: ORG,
           azp: 'aggregator-portal',
         };
       }
@@ -308,16 +307,6 @@ describe('POST /v1/campaign/email', () => {
       payload: { item_ids: [VALID_UUID], content: CONTENT },
     });
     expect(res.statusCode).toBe(401);
-  });
-
-  it('returns 403 when the token has no signalstack_org_id claim', async () => {
-    _setAccessTokenVerifier(async (token) => {
-      if (token === 'good') return { sub: 'u1', user_id: 'agg-1', azp: 'campaign-manager' };
-      throw new Error('invalid');
-    });
-    const res = await post({ item_ids: [VALID_UUID], content: CONTENT });
-    expect(res.statusCode).toBe(403);
-    expect(res.json().error.fields.reason).toBe('MISSING_SIGNALSTACK_ORG');
   });
 
   it.each([
@@ -359,7 +348,7 @@ describe('POST /v1/campaign/email', () => {
       content: { ...CONTENT, reply_to: 'campaign@org.example' },
     });
     expect(res.statusCode).toBe(202);
-    const view = await store.getJob(res.json().job_id, ORG);
+    const view = await store.getJob(res.json().job_id, 'agg-1');
     expect(view.ok && view.value?.content).toMatchObject({ reply_to: 'campaign@org.example' });
   });
 
@@ -391,7 +380,6 @@ describe('GET /v1/campaign/email/{job_id}', () => {
         return {
           sub: 'u1',
           user_id: 'agg-1',
-          signalstack_org_id: ORG,
           azp: 'campaign-manager',
         };
       }
@@ -410,7 +398,6 @@ describe('GET /v1/campaign/email/{job_id}', () => {
   async function seedJob(channel: 'email' | 'export') {
     const created = await store.createJob({
       userId: 'agg-1',
-      signalstackOrgId: ORG,
       channel,
       metadata: [],
       content: channel === 'email' ? CONTENT : {},

@@ -24,6 +24,7 @@ describe('SignalStackWriterFake.probeUser', () => {
     const fake = new SignalStackWriterFake();
     const res = await fake.probeUser({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       email: 'new@example.com',
       network: 'blue_dot',
       domain: 'seeker',
@@ -44,6 +45,7 @@ describe('SignalStackWriterFake.probeUser', () => {
     });
     const res = await fake.probeUser({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       email: 'a@b.com',
       network: 'blue_dot',
       domain: 'seeker',
@@ -60,6 +62,7 @@ describe('SignalStackWriterFake.probeUser', () => {
     const fake = new SignalStackWriterFake();
     const res = await fake.probeUser({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       network: 'blue_dot',
       domain: 'seeker',
     } as never);
@@ -75,6 +78,7 @@ describe('SignalStackWriterFake.probeUser', () => {
     });
     const res = await fake.probeUser({
       actingOrgId: 'org-1',
+      coordinatorId: 'coordinator-1',
       phoneNumber: '+918888888888',
       network: 'blue_dot',
       domain: 'seeker',
