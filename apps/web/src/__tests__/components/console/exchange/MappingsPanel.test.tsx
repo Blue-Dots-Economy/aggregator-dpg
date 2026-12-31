@@ -344,12 +344,10 @@ describe('MappingsPanel', () => {
     expect(screen.getByRole('button', { name: 'Save mappings' })).toBeInTheDocument();
   });
 
-  it('tests a saved mapping against this exchange', async () => {
-    const fetchMock = routeFetch({
+  it('edits a saved mapping without the mapping test', async () => {
+    routeFetch({
       [`POST ${PREVIEW}`]: () => reply(preview),
       [`GET ${readUrl(PACK_A)}`]: () => reply(saved(PACK_A, '{"request": "$"}')),
-      ['POST /api/console/exchange/mappings/test']: () =>
-        reply({ source: 'live', input: { a: 1 }, output: { a: 1 }, errors: [] }),
     });
     show(
       <MappingsPanel
@@ -360,19 +358,8 @@ describe('MappingsPanel', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Change mappings' }));
     await waitFor(() => expect(editorA().value).not.toBe(''));
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Test the mapping for blue_dot/jobs/job_posting on a live record of the other exchange',
-      }),
-    );
-    await screen.findByTestId('mapping-test-result');
-    const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/mappings/test'))!;
-    expect(JSON.parse(String(call[1]?.body))).toEqual({
-      exchangeId: 'b.example.org',
-      schemaPack: PACK_A,
-      mapTo: OWN_A,
-      content: '{"request": "$"}',
-    });
+    expect(screen.queryByRole('button', { name: /^Test the mapping/ })).toBeNull();
+    expect(screen.queryByText('Test with your own record')).toBeNull();
   });
 
   it('cancels back to the list', async () => {

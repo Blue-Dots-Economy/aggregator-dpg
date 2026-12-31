@@ -9,7 +9,11 @@ const CHECK = '/api/console/exchange/mappings/check';
 const TEST = '/api/console/exchange/mappings/test';
 
 /** The editor with its text held, as the forms hold it. */
-function Harness({ initial = '', mapTo = OWN_A }: Readonly<{ initial?: string; mapTo?: string }>) {
+function Harness({
+  initial = '',
+  mapTo = OWN_A,
+  showTest = true,
+}: Readonly<{ initial?: string; mapTo?: string; showTest?: boolean }>) {
   const [text, setText] = useState(initial);
   return (
     <MappingEditor
@@ -18,6 +22,7 @@ function Harness({ initial = '', mapTo = OWN_A }: Readonly<{ initial?: string; m
       mapTo={mapTo}
       value={text}
       onChange={setText}
+      showTest={showTest}
     />
   );
 }
@@ -37,6 +42,13 @@ const lastBody = (fetchMock: ReturnType<typeof routeFetch>) =>
 describe('MappingEditor', () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.restoreAllMocks());
+
+  it('offers Check but not the test unless asked', () => {
+    show(<Harness initial="request: $" showTest={false} />);
+    expect(checkButton()).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /^Test the mapping/ })).toBeNull();
+    expect(screen.queryByText('Test with your own record')).toBeNull();
+  });
 
   describe('format', () => {
     it('detects JSON or YAML from the text and shows nothing for an empty editor', () => {

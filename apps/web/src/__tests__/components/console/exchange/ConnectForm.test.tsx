@@ -158,7 +158,7 @@ describe('ConnectForm', () => {
     expect(screen.getByLabelText('Mapping for blue_dot/jobs/job_seeker')).toBeInTheDocument();
   });
 
-  it('tests the mapping against the exchange being connected to', async () => {
+  it('does not offer the mapping test', async () => {
     show(<ConnectForm />);
     await check(preview());
     await screen.findByText('AB:CD:EF');
@@ -169,23 +169,11 @@ describe('ConnectForm', () => {
     fireEvent.change(screen.getByLabelText('Mapping for blue_dot/jobs/job_seeker'), {
       target: { value: 'request: $' },
     });
-    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
-      reply({ source: 'live', input: { a: 1 }, output: { b: 1 }, errors: [] }),
-    );
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Test the mapping for blue_dot/jobs/job_seeker on a live record of the other exchange',
-      }),
-    );
-    expect(await screen.findByTestId('mapping-test-result')).toBeInTheDocument();
-    const [url, init] = vi.mocked(globalThis.fetch).mock.calls[1]!;
-    expect(url).toBe('/api/console/exchange/mappings/test');
-    expect(JSON.parse(String(init?.body))).toEqual({
-      exchangeId: 'b.example.org',
-      schemaPack: PACK_B,
-      mapTo: OWN_B,
-      content: 'request: $',
-    });
+    expect(
+      screen.getByRole('button', { name: 'Check the mapping for blue_dot/jobs/job_seeker' }),
+    ).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /^Test the mapping/ })).toBeNull();
+    expect(screen.queryByText('Test with your own record')).toBeNull();
   });
 
   it('lists the mapping errors, with lines, when sending is refused', async () => {

@@ -2,10 +2,10 @@
 
 /**
  * Editor for the mapping of one pack: a monospace text area (JSON or YAML,
- * detected from the text), a Format button for JSON, Check, and a test on one
- * record: a live record of the other exchange, or one the Operator pastes in
- * "Test with your own record". When no live record is available, that box
- * opens and says so.
+ * detected from the text), a Format button for JSON and Check. With `showTest`,
+ * also a test on one record: a live record of the other exchange, or one the
+ * Operator pastes in "Test with your own record". When no live record is
+ * available, that box opens and says so. The console does not show the test.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -88,6 +88,7 @@ export function MappingEditor({
   value,
   onChange,
   onCheckFailed,
+  showTest = false,
 }: Readonly<{
   /** The other exchange's pack this mapping reads. */
   pack: string;
@@ -103,6 +104,8 @@ export function MappingEditor({
    * parent can hold back Send or Save.
    */
   onCheckFailed?: ((failed: boolean) => void) | undefined;
+  /** Offers the test on a live or pasted record. Off by default. */
+  showTest?: boolean;
 }>) {
   const t = useTranslations('console.exchange.mapping');
   const tc = useTranslations('console');
@@ -207,14 +210,16 @@ export function MappingEditor({
           >
             {busy === 'check' ? t('checking') : t('check')}
           </Button>
-          <Button
-            kind="ghost"
-            aria-label={t('test_label', { pack: name })}
-            disabled={blank || mapTo === '' || busy !== null}
-            onClick={() => void runTest()}
-          >
-            {busy === 'test' ? t('testing') : t('test')}
-          </Button>
+          {showTest ? (
+            <Button
+              kind="ghost"
+              aria-label={t('test_label', { pack: name })}
+              disabled={blank || mapTo === '' || busy !== null}
+              onClick={() => void runTest()}
+            >
+              {busy === 'test' ? t('testing') : t('test')}
+            </Button>
+          ) : null}
         </div>
       </div>
       <textarea
@@ -228,7 +233,7 @@ export function MappingEditor({
         onChange={(e) => edit(e.target.value)}
       />
       <p className="text-[12px] text-ink-500">{t('editor_hint')}</p>
-      {mapTo === '' && !blank ? (
+      {showTest && mapTo === '' && !blank ? (
         <p className="text-[12px] text-ink-500">{t('test_needs_schema')}</p>
       ) : null}
 
@@ -257,49 +262,51 @@ export function MappingEditor({
         </p>
       ) : null}
 
-      <details
-        className="rounded-[10px] border border-(--bd-border) p-3"
-        open={needSample || undefined}
-      >
-        <summary className="cursor-pointer text-[13px] font-medium text-ink-800">
-          {t('sample_section')}
-        </summary>
-        <div className="mt-2 flex flex-col gap-2">
-          {needSample ? (
-            <p role="note" className="text-[13px] text-ink-700">
-              {t('sample_heading')}
-            </p>
-          ) : null}
-          <p className="text-[12px] text-ink-500">{t('sample_hint')}</p>
-          <textarea
-            className="bd-input min-h-[120px] font-mono text-[12.5px]"
-            aria-label={t('sample_label', { pack: name })}
-            aria-invalid={sampleInvalid}
-            spellCheck={false}
-            rows={6}
-            value={sample}
-            onChange={(e) => {
-              setSample(e.target.value);
-              setSampleInvalid(false);
-            }}
-          />
-          {sampleInvalid ? (
-            <p role="alert" className="text-[13px] text-rose-700">
-              {t('sample_invalid')}
-            </p>
-          ) : null}
-          <div>
-            <Button
-              kind="ghost"
-              aria-label={t('sample_run_label', { pack: name })}
-              disabled={blank || mapTo === '' || busy !== null || sample.trim() === ''}
-              onClick={() => void runTest(true)}
-            >
-              {t('sample_run')}
-            </Button>
+      {showTest ? (
+        <details
+          className="rounded-[10px] border border-(--bd-border) p-3"
+          open={needSample || undefined}
+        >
+          <summary className="cursor-pointer text-[13px] font-medium text-ink-800">
+            {t('sample_section')}
+          </summary>
+          <div className="mt-2 flex flex-col gap-2">
+            {needSample ? (
+              <p role="note" className="text-[13px] text-ink-700">
+                {t('sample_heading')}
+              </p>
+            ) : null}
+            <p className="text-[12px] text-ink-500">{t('sample_hint')}</p>
+            <textarea
+              className="bd-input min-h-[120px] font-mono text-[12.5px]"
+              aria-label={t('sample_label', { pack: name })}
+              aria-invalid={sampleInvalid}
+              spellCheck={false}
+              rows={6}
+              value={sample}
+              onChange={(e) => {
+                setSample(e.target.value);
+                setSampleInvalid(false);
+              }}
+            />
+            {sampleInvalid ? (
+              <p role="alert" className="text-[13px] text-rose-700">
+                {t('sample_invalid')}
+              </p>
+            ) : null}
+            <div>
+              <Button
+                kind="ghost"
+                aria-label={t('sample_run_label', { pack: name })}
+                disabled={blank || mapTo === '' || busy !== null || sample.trim() === ''}
+                onClick={() => void runTest(true)}
+              >
+                {t('sample_run')}
+              </Button>
+            </div>
           </div>
-        </div>
-      </details>
+        </details>
+      ) : null}
 
       {test?.kind === 'done' ? <TestResult result={test.result} /> : null}
       {test?.kind === 'problems' ? <MappingProblemsAlert problems={test.problems} /> : null}
