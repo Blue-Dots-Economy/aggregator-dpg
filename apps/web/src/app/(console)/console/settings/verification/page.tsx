@@ -1,8 +1,10 @@
 /**
  * Verification settings: Credential Providers (a "Coming Soon" placeholder),
- * and the Verification and VC config of each profile type, read-only.
+ * the Verification config of each profile type, read-only, and the VC config
+ * of each profile type, which the network admin manages.
  *
- * `?tab=` picks the tab and `?type=` the profile type; an unknown value opens the first.
+ * `?tab=` picks the tab, `?type=` the profile type and `?item=` the schema
+ * version; an unknown value opens the first.
  */
 
 import { getTranslations } from 'next-intl/server';
@@ -11,7 +13,9 @@ import {
   VERIFICATION_TABS,
   VerificationSettings,
 } from '@/components/console/settings/VerificationSettings';
+import { pick } from '@/lib/profile-type-attributes';
 import { readProfileTypes } from '@/lib/profile-type-attributes.server';
+import { readVcTabConfigs } from '@/lib/verification-configs.server';
 
 export default async function ConsoleVerificationSettingsPage({
   searchParams,
@@ -22,6 +26,15 @@ export default async function ConsoleVerificationSettingsPage({
     readProfileTypes(),
   ]);
   const tab = VERIFICATION_TABS.find((v) => v === params.tab) ?? VERIFICATION_TABS[0];
+  const profileType = pick(profileTypes ?? [], (p) => p.domain, params.type);
+  const itemType = pick(profileType?.itemTypes ?? [], (i) => i.itemType, params.item);
+  const vcConfigs =
+    tab === 'vc' && profileType && itemType
+      ? await readVcTabConfigs({
+          profileType: profileType.domain,
+          schemaVersion: itemType.itemType,
+        })
+      : null;
   return (
     <>
       <Topbar
@@ -33,6 +46,7 @@ export default async function ConsoleVerificationSettingsPage({
         profileTypes={profileTypes}
         type={params.type}
         item={params.item}
+        vcConfigs={vcConfigs}
       />
     </>
   );

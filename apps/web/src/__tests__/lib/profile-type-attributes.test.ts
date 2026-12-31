@@ -19,7 +19,6 @@ vi.mock('@/lib/console-api.server', () => ({
 import {
   attributeCounts,
   configCoverage,
-  configFor,
   configRole,
   onlyAttributes,
   pick,
@@ -170,18 +169,6 @@ describe('readProfileTypes', () => {
     const shown = onlyAttributes(itemType, (x) => configRole(type.verification, x.key) !== 'none');
     expect(shown.sections.flatMap((x) => x.attributes.map((y) => y.key))).toEqual(['name', 'age']);
     expect(onlyAttributes(itemType, () => false).sections).toEqual([]);
-    // Credentials are a level of verification: this profile type is at the verification level.
-    expect(configFor(type, 'verification')).toBe(type.verification);
-    expect(configFor(type, 'vc')).toEqual({
-      configured: false,
-      enabled: false,
-      level: null,
-      bulkUploadConfirmation: null,
-      required: [],
-      optional: [],
-    });
-    const credentialed = { ...type, verification: { ...type.verification, level: 'vc' } };
-    expect(configFor(credentialed, 'vc')).toBe(credentialed.verification);
   });
 
   it('drops malformed entries and keeps the rest', async () => {

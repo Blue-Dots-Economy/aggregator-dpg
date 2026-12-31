@@ -21,8 +21,33 @@ import { z } from 'zod';
 import { readErrorEnvelope, type ErrorEnvelope } from './api-error';
 import { parseResponseBody, ResponseShapeError } from './response-shape-error';
 
-/** The API's error envelope, as far as the console reads it. */
-export type ConsoleError = Pick<ErrorEnvelope, 'code' | 'fields'>;
+/** One field error of a problem body, located by the JSON Pointer of its field. */
+export interface ProblemFieldError {
+  pointer: string;
+  code: string;
+}
+
+/** The API's error body, as far as the console reads it. */
+export type ConsoleError = Pick<ErrorEnvelope, 'code' | 'fields'> & {
+  /** The field errors of a problem body; absent when it has none. */
+  errors?: ProblemFieldError[];
+};
+
+/** The parts of a problem body beside the `error` object. Malformed parts read as absent. */
+const ProblemSchema = z.object({
+  code: z.string().optional().catch(undefined),
+  errors: z.array(z.unknown()).optional().catch(undefined),
+});
+
+const ProblemFieldErrorSchema = z.object({ pointer: z.string(), code: z.string() });
+
+/** The well-formed field errors of a problem body. */
+function readProblemErrors(entries: readonly unknown[] | undefined): ProblemFieldError[] {
+  return (entries ?? []).flatMap((raw) => {
+    const parsed = ProblemFieldErrorSchema.safeParse(raw);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
 
 /** The error code a view gets when an OK body does not match its schema. */
 export const RESPONSE_SHAPE_CODE = 'RESPONSE_SHAPE';
@@ -31,14 +56,21 @@ export type ConsoleSendResult<T> =
   { ok: true; status: number; data: T } | { ok: false; status: number; error: ConsoleError };
 
 /**
- * Reads the error envelope of a failed console response body.
+ * Reads the error of a failed console response body.
  *
  * @param body - The parsed body, or `null` when it was not JSON.
- * @returns The code and fields; empty when the body has no error object.
+ * @returns The code (of the `error` object, else of the problem body), the fields and the field errors; empty when the body has none.
  */
 function readConsoleError(body: unknown): ConsoleError {
-  const { code, fields } = readErrorEnvelope(body);
-  return { ...(code !== undefined ? { code } : {}), ...(fields !== undefined ? { fields } : {}) };
+  const { code: envelopeCode, fields } = readErrorEnvelope(body);
+  const problem = ProblemSchema.safeParse(body);
+  const code = envelopeCode ?? (problem.success ? problem.data.code : undefined);
+  const errors = readProblemErrors(problem.success ? problem.data.errors : undefined);
+  return {
+    ...(code !== undefined ? { code } : {}),
+    ...(fields !== undefined ? { fields } : {}),
+    ...(errors.length > 0 ? { errors } : {}),
+  };
 }
 
 /**
@@ -84,6 +116,7 @@ async function readOkBody<S extends z.ZodType>(
  * @param method - `POST` or `PATCH`.
  * @param schema - The expected OK body.
  * @param body - JSON body.
+ * @param headers - Extra request headers, e.g. `If-Match`.
  * @returns The outcome; an OK body that does not match gives the `RESPONSE_SHAPE` error code. Never throws.
  */
 export async function sendConsole<S extends z.ZodType>(
@@ -91,12 +124,13 @@ export async function sendConsole<S extends z.ZodType>(
   method: 'POST' | 'PATCH',
   schema: S,
   body: unknown,
+  headers?: Readonly<Record<string, string>>,
 ): Promise<ConsoleSendResult<z.output<S>>> {
   let res: Response;
   try {
     res = await fetch(url, {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...headers },
       credentials: 'same-origin',
       body: JSON.stringify(body),
     });

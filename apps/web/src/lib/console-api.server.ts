@@ -64,6 +64,37 @@ export async function consoleRead<S extends z.ZodType>(
   }
 }
 
+/** How a read that does not navigate ended. */
+export type ConsoleReadOutcome<T> =
+  { kind: 'ok'; data: T } | { kind: 'not_found' } | { kind: 'failed' };
+
+/** Reads a resource without navigating. Logs a failure under `operation`. */
+async function readOutcome<S extends z.ZodType>(
+  path: string,
+  schema: S,
+  operation: string,
+): Promise<ConsoleReadOutcome<z.output<S>>> {
+  try {
+    const res = await callApi(path, { method: 'GET' });
+    if (!res.ok) {
+      logger.info({ operation, status: 'skipped', path, http_status: res.status });
+      return res.status === 404 ? { kind: 'not_found' } : { kind: 'failed' };
+    }
+    return { kind: 'ok', data: await parseResponseBody(res, path, schema) };
+  } catch (err) {
+    if (err instanceof ResponseShapeError) {
+      logger.warn({
+        operation,
+        status: 'failure',
+        path,
+        error: err.message,
+        issues: err.issueSummary(),
+      });
+    }
+    return { kind: 'failed' };
+  }
+}
+
 /**
  * Reads an optional console resource, returning null on any failure.
  *
@@ -78,28 +109,23 @@ export async function consoleReadOptional<S extends z.ZodType>(
   path: string,
   schema: S,
 ): Promise<z.output<S> | null> {
-  try {
-    const res = await callApi(path, { method: 'GET' });
-    if (!res.ok) {
-      logger.info({
-        operation: 'consoleReadOptional',
-        status: 'skipped',
-        path,
-        http_status: res.status,
-      });
-      return null;
-    }
-    return await parseResponseBody(res, path, schema);
-  } catch (err) {
-    if (err instanceof ResponseShapeError) {
-      logger.warn({
-        operation: 'consoleReadOptional',
-        status: 'failure',
-        path,
-        error: err.message,
-        issues: err.issueSummary(),
-      });
-    }
-    return null;
-  }
+  const outcome = await readOutcome(path, schema, 'consoleReadOptional');
+  return outcome.kind === 'ok' ? outcome.data : null;
+}
+
+/**
+ * Reads a console resource and says how the read ended, without navigating.
+ *
+ * For a page that answers "not found" for a missing resource and shows a
+ * notice when the read failed for another reason.
+ *
+ * @param path - Upstream path.
+ * @param schema - The expected response body.
+ * @returns The schema's output, `not_found` for a 404, or `failed` for any other failure.
+ */
+export async function consoleReadOutcome<S extends z.ZodType>(
+  path: string,
+  schema: S,
+): Promise<ConsoleReadOutcome<z.output<S>>> {
+  return readOutcome(path, schema, 'consoleReadOutcome');
 }

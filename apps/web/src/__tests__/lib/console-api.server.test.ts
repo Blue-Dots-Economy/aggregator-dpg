@@ -18,7 +18,7 @@ const { logError, logWarn, logInfo } = vi.hoisted(() => ({
 vi.mock('@/lib/logger', () => ({ logger: { error: logError, warn: logWarn, info: logInfo } }));
 
 import { z } from 'zod';
-import { consoleRead, consoleReadOptional } from '@/lib/console-api.server';
+import { consoleRead, consoleReadOptional, consoleReadOutcome } from '@/lib/console-api.server';
 import { ResponseShapeError } from '@/lib/response-shape-error';
 import { callApi } from '@/lib/upstream-client';
 import { redirect, notFound } from 'next/navigation';
@@ -176,5 +176,56 @@ describe('consoleReadOptional (console-api.server)', () => {
       }),
     );
     expect(JSON.stringify(logWarn.mock.calls)).not.toContain('Private Name');
+  });
+});
+
+describe('consoleReadOutcome (console-api.server)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('gives the parsed body', async () => {
+    vi.mocked(callApi).mockResolvedValue(json({ id: 'org-1', extra: 1 }));
+    await expect(consoleReadOutcome('/v1/x/read/1', OrgSchema)).resolves.toEqual({
+      kind: 'ok',
+      data: { id: 'org-1' },
+    });
+    expect(callApi).toHaveBeenCalledWith('/v1/x/read/1', { method: 'GET' });
+  });
+
+  it('tells a 404 apart from other failures', async () => {
+    vi.mocked(callApi).mockResolvedValue(json({ code: 'not_found' }, 404));
+    await expect(consoleReadOutcome('/v1/x/read/1', OrgSchema)).resolves.toEqual({
+      kind: 'not_found',
+    });
+    expect(notFound).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a 503', () => json({}, 503)],
+    ['a 403', () => json({}, 403)],
+    ['a body of the wrong shape', () => json({ id: 42 })],
+    ['a body that is not JSON', () => new Response('<html>', { status: 200 })],
+  ])('gives "failed" for %s', async (_label, response) => {
+    vi.mocked(callApi).mockResolvedValue(response());
+    await expect(consoleReadOutcome('/v1/x/read/1', OrgSchema)).resolves.toEqual({
+      kind: 'failed',
+    });
+  });
+
+  it('gives "failed" when callApi throws', async () => {
+    vi.mocked(callApi).mockRejectedValue(new Error('socket hang up'));
+    await expect(consoleReadOutcome('/v1/x/read/1', OrgSchema)).resolves.toEqual({
+      kind: 'failed',
+    });
+  });
+
+  it('logs the path and status of a failed read under its own name', async () => {
+    vi.mocked(callApi).mockResolvedValue(json({ detail: 'Private Name' }, 503));
+    await consoleReadOutcome('/v1/x/read/1', OrgSchema);
+    expect(logInfo).toHaveBeenCalledWith({
+      operation: 'consoleReadOutcome',
+      status: 'skipped',
+      path: '/v1/x/read/1',
+      http_status: 503,
+    });
   });
 });

@@ -84,6 +84,49 @@ describe('console error bodies (console-client)', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it('sends extra request headers beside the content type', async () => {
+    vi.mocked(global.fetch).mockResolvedValue(json({}));
+    await sendConsole('/api/console/x', 'PATCH', z.unknown(), { a: 1 }, { 'If-Match': '"3"' });
+    expect(global.fetch).toHaveBeenCalledWith('/api/console/x', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'If-Match': '"3"' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ a: 1 }),
+    });
+  });
+
+  it('keeps the field errors of a problem body and drops malformed ones', async () => {
+    vi.mocked(global.fetch).mockResolvedValue(
+      json(
+        {
+          code: 'schema_validation',
+          error: { code: 'SCHEMA_VALIDATION' },
+          errors: [
+            { pointer: '/attributes/2/key', code: 'unknown_attribute', detail: 'x' },
+            { pointer: 7 },
+            'nope',
+          ],
+        },
+        400,
+      ),
+    );
+    const res = await sendConsole('/api/console/x', 'POST', z.unknown(), {});
+    expect(res).toEqual({
+      ok: false,
+      status: 400,
+      error: {
+        code: 'SCHEMA_VALIDATION',
+        errors: [{ pointer: '/attributes/2/key', code: 'unknown_attribute' }],
+      },
+    });
+  });
+
+  it('reads the code of a problem body that has no error object', async () => {
+    vi.mocked(global.fetch).mockResolvedValue(json({ code: 'precondition_failed' }, 412));
+    const res = await sendConsole('/api/console/x', 'POST', z.unknown(), {});
+    expect(res).toEqual({ ok: false, status: 412, error: { code: 'precondition_failed' } });
+  });
+
   it('keeps the code and fields of an error', async () => {
     vi.mocked(global.fetch).mockResolvedValue(
       json({ error: { code: 'CONFLICT', fields: { reason: 'busy' }, message: 'x' } }, 409),

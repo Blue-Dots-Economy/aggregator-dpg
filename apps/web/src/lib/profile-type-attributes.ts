@@ -40,8 +40,8 @@ export interface ProfileItemType {
 }
 
 /**
- * A profile type's verification or credential settings from the instance
- * config file: the attributes that take part and which of those are required.
+ * A profile type's verification settings from the instance config file: the
+ * attributes that take part and which of those are required.
  */
 export interface AttributeConfig {
   /** False when the config file has no such block for the profile type. */
@@ -63,6 +63,20 @@ export interface ProfileType {
 
 /** Query parameter that names the profile type. */
 export const PROFILE_TYPE_PARAM = 'type';
+
+/**
+ * Width in rem of each base column of an attribute table. Every table that
+ * lists attributes by section uses these, so the columns line up down the page.
+ */
+export const ATTRIBUTE_COLUMN_REM = {
+  attribute: 14,
+  key: 12,
+  type: 7,
+  required: 6.5,
+  private: 6,
+  rules: 9,
+  values: 14,
+} as const;
 
 /** How many allowed values a row shows before the rest go behind "+N more". */
 export const ALLOWED_VALUES_SHOWN = 4;
@@ -175,7 +189,7 @@ export function pick<T>(
   return entries.find((entry) => keyOf(entry) === wanted) ?? entries[0];
 }
 
-/** An attribute's part in a verification or credential config. */
+/** An attribute's part in a verification config. */
 export type ConfigRole = 'required' | 'optional' | 'none';
 
 /**
@@ -188,35 +202,6 @@ export type ConfigRole = 'required' | 'optional' | 'none';
 export function configRole(config: AttributeConfig, key: string): ConfigRole {
   if (config.required.includes(key)) return 'required';
   return config.optional.includes(key) ? 'optional' : 'none';
-}
-
-/** The verification level at which a profile also gets a credential. */
-export const CREDENTIAL_LEVEL = 'vc';
-
-/** The settings shown for a profile type with nothing set up. */
-const NOT_CONFIGURED: AttributeConfig = {
-  configured: false,
-  enabled: false,
-  level: null,
-  bulkUploadConfirmation: null,
-  required: [],
-  optional: [],
-};
-
-/**
- * The settings a config tab shows for a profile type.
- *
- * Credentials are a level of verification, so the credential tab shows the
- * verification settings when their level is the credential level.
- *
- * @param profileType - The profile type.
- * @param kind - `verification`, or `vc` for the credential tab.
- * @returns The settings, with `configured: false` when the tab has none.
- */
-export function configFor(profileType: ProfileType, kind: 'verification' | 'vc'): AttributeConfig {
-  const config = profileType.verification;
-  if (kind === 'verification') return config;
-  return config.configured && config.level === CREDENTIAL_LEVEL ? config : NOT_CONFIGURED;
 }
 
 /** How a config's attributes match an item type's schema. */

@@ -49,13 +49,27 @@ export interface ConsoleMutationOptions {
   path: string;
   /** Service label for the 503 code. */
   service: string;
+  /** Request headers passed on to the API when present, e.g. `If-Match`. No other header is passed on. */
+  forwardHeaders?: readonly string[];
+  /** Sends no body to the API. The request must still be JSON, for the cross-site check. */
+  omitBody?: boolean;
+}
+
+/** The named headers the request carries, under the names given. */
+function pickHeaders(req: NextRequest, names: readonly string[]): Record<string, string> {
+  return Object.fromEntries(
+    names.flatMap((name) => {
+      const value = req.headers.get(name);
+      return value === null ? [] : [[name, value]];
+    }),
+  );
 }
 
 /**
  * Runs one guarded console mutation.
  *
  * @param req - The incoming request.
- * @param opts - Method, upstream path, service label.
+ * @param opts - Method, upstream path, service label, headers to pass on.
  * @returns The upstream response, or the guard's / proxy's error response.
  */
 export async function consoleMutation(
@@ -67,7 +81,12 @@ export async function consoleMutation(
   const body = await readJsonBody(req);
   if (!body.ok) return body.response;
   try {
-    const upstream = await callApi(opts.path, { method: opts.method, body: body.body });
+    const headers = pickHeaders(req, opts.forwardHeaders ?? []);
+    const upstream = await callApi(opts.path, {
+      method: opts.method,
+      ...(opts.omitBody ? {} : { body: body.body }),
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    });
     return await passthrough(upstream);
   } catch (err) {
     return proxyFailureResponse(err, opts.service);

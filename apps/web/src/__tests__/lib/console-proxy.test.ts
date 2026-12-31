@@ -121,6 +121,49 @@ describe('consoleMutation', () => {
     expect(callApi).not.toHaveBeenCalled();
   });
 
+  it('passes the named request headers on, and no others', async () => {
+    vi.mocked(callApi).mockResolvedValue(json({ ok: true }));
+    await consoleMutation(
+      req({ headers: { 'if-match': '"3"', 'x-other': 'no', authorization: 'Bearer stolen' } }),
+      {
+        method: 'PATCH',
+        path: `/v1/x/${UUID}`,
+        service: 'console',
+        forwardHeaders: ['If-Match', 'Idempotency-Key'],
+      },
+    );
+    expect(callApi).toHaveBeenCalledWith(`/v1/x/${UUID}`, {
+      method: 'PATCH',
+      body: { decision: 'approve' },
+      headers: { 'If-Match': '"3"' },
+    });
+  });
+
+  it('sends no headers option when none of the named headers came in', async () => {
+    vi.mocked(callApi).mockResolvedValue(json({ ok: true }));
+    await consoleMutation(req(), {
+      method: 'PATCH',
+      path: `/v1/x/${UUID}`,
+      service: 'console',
+      forwardHeaders: ['If-Match'],
+    });
+    expect(callApi).toHaveBeenCalledWith(`/v1/x/${UUID}`, {
+      method: 'PATCH',
+      body: { decision: 'approve' },
+    });
+  });
+
+  it('sends no body upstream when told to leave it out', async () => {
+    vi.mocked(callApi).mockResolvedValue(json({ ok: true }));
+    await consoleMutation(req({ body: {} }), {
+      method: 'POST',
+      path: `/v1/x/${UUID}`,
+      service: 'console',
+      omitBody: true,
+    });
+    expect(callApi).toHaveBeenCalledWith(`/v1/x/${UUID}`, { method: 'POST' });
+  });
+
   it('maps a thrown upstream error to the proxy failure response', async () => {
     vi.mocked(callApi).mockRejectedValue(new Error('socket hang up'));
     const res = await consoleMutation(req(), {

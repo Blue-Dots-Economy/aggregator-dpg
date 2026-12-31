@@ -14,7 +14,7 @@ import type { AttributeConfig, ProfileType } from './profile-type-attributes';
  * A list that keeps its valid entries. One malformed entry is dropped and the
  * rest stay; a value that is not a list reads as empty.
  */
-function listOf<S extends z.ZodType>(entry: S) {
+export function listOf<S extends z.ZodType>(entry: S) {
   return z
     .array(z.unknown())
     .catch([])
