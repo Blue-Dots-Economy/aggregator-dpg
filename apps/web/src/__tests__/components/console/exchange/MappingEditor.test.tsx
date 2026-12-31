@@ -28,7 +28,7 @@ const checkButton = () =>
   screen.getByRole('button', { name: 'Check the mapping for blue_dot/jobs/job_posting' });
 const testButton = () =>
   screen.getByRole('button', {
-    name: 'Test the mapping for blue_dot/jobs/job_posting on a sample record',
+    name: 'Test the mapping for blue_dot/jobs/job_posting on a live record of the other exchange',
   });
 const type = (text: string) => fireEvent.change(editor(), { target: { value: text } });
 const lastBody = (fetchMock: ReturnType<typeof routeFetch>) =>
@@ -181,7 +181,7 @@ describe('MappingEditor', () => {
       expect(screen.queryByTestId('mapping-test-result')).toBeNull();
       expect(screen.queryByRole('alert')).toBeNull();
       const run = screen.getByRole('button', {
-        name: 'Test the mapping for blue_dot/jobs/job_posting with this sample',
+        name: 'Test the mapping for blue_dot/jobs/job_posting with the pasted record',
       });
       expect(run).toBeDisabled();
 
@@ -191,7 +191,7 @@ describe('MappingEditor', () => {
       fireEvent.click(run);
       const result = await screen.findByTestId('mapping-test-result');
       expect(lastBody(fetchMock)).toEqual({ ...body, sample: { id: 7 } });
-      expect(result).toHaveTextContent('Run on the sample record you pasted.');
+      expect(result).toHaveTextContent('Run on the record you pasted.');
       expect(screen.queryByRole('note')).toBeNull();
     });
 
@@ -207,31 +207,40 @@ describe('MappingEditor', () => {
       });
       fireEvent.click(
         screen.getByRole('button', {
-          name: 'Test the mapping for blue_dot/jobs/job_posting with this sample',
+          name: 'Test the mapping for blue_dot/jobs/job_posting with the pasted record',
         }),
       );
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'The sample must be a JSON object.',
+        'The record must be a JSON object, in curly brackets.',
       );
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it('also sends the sample when the main Test button is used after pasting one', async () => {
+    it('tests a pasted record at any time, even when a live record is available', async () => {
       const fetchMock = routeFetch({
         [`POST ${TEST}`]: (init) =>
           JSON.parse(String(init?.body)).sample
-            ? reply({ source: 'sample', input: {}, output: {}, errors: [] })
-            : reply({ error: { code: 'EXCHANGE_NO_SAMPLE' } }, 409),
+            ? reply({ source: 'sample', input: { k: 1 }, output: { k: '1' }, errors: [] })
+            : reply({ source: 'live', input: {}, output: {}, errors: [] }),
       });
       show(<Harness initial={'a: 1'} />);
-      fireEvent.click(testButton());
-      await screen.findByRole('note');
+      expect(screen.getByText('Test with your own record')).toBeInTheDocument();
+      expect(screen.queryByRole('note')).toBeNull();
       fireEvent.change(screen.getByLabelText('Sample record for blue_dot/jobs/job_posting'), {
         target: { value: '{"k": 1}' },
       });
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Test the mapping for blue_dot/jobs/job_posting with the pasted record',
+        }),
+      );
+      const result = await screen.findByTestId('mapping-test-result');
+      expect(lastBody(fetchMock)).toEqual({ ...body, sample: { k: 1 } });
+      expect(result).toHaveTextContent('Run on the record you pasted.');
+      // The live test leaves the pasted record out.
       fireEvent.click(testButton());
-      await screen.findByTestId('mapping-test-result');
-      expect(lastBody(fetchMock).sample).toEqual({ k: 1 });
+      await screen.findByText('Run on a live record from the other exchange.');
+      expect(lastBody(fetchMock).sample).toBeUndefined();
     });
 
     it('lists the mapping errors when the test is refused because the mapping does not check', async () => {

@@ -3,8 +3,9 @@
 /**
  * Editor for the mapping of one pack: a monospace text area (JSON or YAML,
  * detected from the text), a Format button for JSON, Check, and a test on one
- * record. The test runs on a live record when this exchange can read one;
- * when the API answers "no sample", a box opens to paste one.
+ * record: a live record of the other exchange, or one the Operator pastes in
+ * "Test with your own record". When no live record is available, that box
+ * opens and says so.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -153,9 +154,10 @@ export function MappingEditor({
     setCheckFailed(!r.data.valid);
   }
 
-  async function runTest() {
+  /** Runs the test on a live record, or on the pasted one when `own` is set. */
+  async function runTest(own = false) {
     let body: Record<string, unknown> = { exchangeId, schemaPack: pack, mapTo, content: value };
-    if (needSample && sample.trim() !== '') {
+    if (own) {
       const parsed = parseSample(sample);
       setSampleInvalid(!parsed.ok);
       if (!parsed.ok) return;
@@ -255,11 +257,20 @@ export function MappingEditor({
         </p>
       ) : null}
 
-      {needSample ? (
-        <div className="flex flex-col gap-2">
-          <p role="note" className="text-[13px] text-ink-700">
-            {t('sample_heading')}
-          </p>
+      <details
+        className="rounded-[10px] border border-(--bd-border) p-3"
+        open={needSample || undefined}
+      >
+        <summary className="cursor-pointer text-[13px] font-medium text-ink-800">
+          {t('sample_section')}
+        </summary>
+        <div className="mt-2 flex flex-col gap-2">
+          {needSample ? (
+            <p role="note" className="text-[13px] text-ink-700">
+              {t('sample_heading')}
+            </p>
+          ) : null}
+          <p className="text-[12px] text-ink-500">{t('sample_hint')}</p>
           <textarea
             className="bd-input min-h-[120px] font-mono text-[12.5px]"
             aria-label={t('sample_label', { pack: name })}
@@ -281,14 +292,14 @@ export function MappingEditor({
             <Button
               kind="ghost"
               aria-label={t('sample_run_label', { pack: name })}
-              disabled={busy !== null || sample.trim() === ''}
-              onClick={() => void runTest()}
+              disabled={blank || mapTo === '' || busy !== null || sample.trim() === ''}
+              onClick={() => void runTest(true)}
             >
               {t('sample_run')}
             </Button>
           </div>
         </div>
-      ) : null}
+      </details>
 
       {test?.kind === 'done' ? <TestResult result={test.result} /> : null}
       {test?.kind === 'problems' ? <MappingProblemsAlert problems={test.problems} /> : null}

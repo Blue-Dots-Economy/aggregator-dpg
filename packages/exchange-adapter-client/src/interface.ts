@@ -197,10 +197,19 @@ export const SelfViewSchema = z.object({
   published: z.boolean(),
   revision: z.number().int().optional(),
   issuedAt: z.string().optional(),
-  /** Seconds a peer may cache the published documents. */
+  /** Seconds another exchange may keep its copies of our records. */
   projectionTtl: z.number().int().optional(),
   keyFingerprint: z.string().optional(),
   schemaPacks: z.array(z.string()),
+  /**
+   * What Publish would change: each item schema served now that is not
+   * published (`added`), published but no longer served (`removed`), or
+   * changed since (`changed`). Absent or null when unknown (`changesKnown` false).
+   */
+  unpublished: z
+    .array(z.object({ itemType: z.string(), pack: z.string(), change: z.string() }))
+    .nullish(),
+  changesKnown: z.boolean().optional(),
 });
 export type SelfView = z.infer<typeof SelfViewSchema>;
 

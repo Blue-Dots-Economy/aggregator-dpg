@@ -1,9 +1,10 @@
 'use client';
 
 /**
- * "This exchange": its id, name and publishing state, with a Publish action.
- * Publishing registers this exchange the first time, then signs and writes its
- * documents at the next revision, so it asks for confirmation first.
+ * "This exchange": how other exchanges see it (name, key fingerprint, keep
+ * time, record types offered) and a Publish action. Publish is offered only
+ * when something is not published yet: the first publish, an item schema
+ * added, changed or no longer offered, or a new keep time. It asks first.
  */
 
 import { useState } from 'react';
@@ -16,9 +17,11 @@ import { sendConsole } from '@/lib/console-client';
 import { EXCHANGE_BFF, exchangeErrorText } from '@/lib/exchange-client';
 import {
   DEFAULT_PROJECTION_TTL,
+  TTL_UNIT_SECONDS,
   formatTime,
   parseProjectionTtl,
   ttlParts,
+  type TtlParts,
 } from '@/lib/exchange-packs';
 import { ExchangeSelfSchema, type ExchangeSelf } from '@/lib/exchange-schemas';
 import { Fingerprint, Pill, type Tone } from './ExchangeUi';
@@ -29,8 +32,19 @@ export function SelfPanel({ self }: Readonly<{ self: ExchangeSelf }>) {
   const tc = useTranslations('console');
   const format = useFormatter();
   const router = useRouter();
-  const [ttl, setTtl] = useState(String(self.projectionTtl ?? DEFAULT_PROJECTION_TTL));
+  const start = ttlParts(self.projectionTtl ?? DEFAULT_PROJECTION_TTL);
+  const [ttl, setTtl] = useState(String(start.count));
+  const [unit, setUnit] = useState<TtlParts['unit']>(start.unit);
   const [ttlInvalid, setTtlInvalid] = useState(false);
+  const units: TtlParts['unit'][] =
+    start.unit === 'second' ? ['second', 'minute', 'hour', 'day'] : ['minute', 'hour', 'day'];
+  const ttlSeconds = (() => {
+    const n = parseProjectionTtl(ttl);
+    return n === null ? null : n * TTL_UNIT_SECONDS[unit];
+  })();
+  const ttlChanged = self.published && ttlSeconds !== null && ttlSeconds !== self.projectionTtl;
+  const pending =
+    !self.published || !self.changesKnown || self.unpublished.length > 0 || ttlChanged;
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,13 +53,12 @@ export function SelfPanel({ self }: Readonly<{ self: ExchangeSelf }>) {
   function ask() {
     setNotice(null);
     setError(null);
-    const parsed = parseProjectionTtl(ttl);
-    setTtlInvalid(parsed === null);
-    if (parsed !== null) setConfirm(true);
+    setTtlInvalid(ttlSeconds === null);
+    if (ttlSeconds !== null) setConfirm(true);
   }
 
   async function publish() {
-    const projectionTtl = parseProjectionTtl(ttl);
+    const projectionTtl = ttlSeconds;
     if (projectionTtl === null) return;
     setBusy(true);
     setError(null);
@@ -87,6 +100,7 @@ export function SelfPanel({ self }: Readonly<{ self: ExchangeSelf }>) {
       }
     >
       <div className="flex flex-col gap-5">
+        <p className="text-[13px] text-ink-600">{t('intro')}</p>
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
             <p className="font-display text-[20px] font-bold leading-tight text-ink-900">
@@ -106,10 +120,12 @@ export function SelfPanel({ self }: Readonly<{ self: ExchangeSelf }>) {
             <dd className="mt-1 text-[14px] text-ink-900">
               {self.keyFingerprint ? <Fingerprint value={self.keyFingerprint} /> : '—'}
             </dd>
+            <p className="mt-1.5 text-[12px] text-ink-500">{t('fingerprint_hint')}</p>
           </div>
           <div className="min-w-0 rounded-[12px] bg-(--bd-primary-50) px-4 py-3">
             <dt className="text-[12px] font-medium text-(--bd-fg-muted)">{t('ttl')}</dt>
             <dd className="mt-1 text-[14px] text-ink-900">{ttlText}</dd>
+            <p className="mt-1.5 text-[12px] text-ink-500">{t('ttl_hint')}</p>
           </div>
         </dl>
         <div>
@@ -125,7 +141,8 @@ export function SelfPanel({ self }: Readonly<{ self: ExchangeSelf }>) {
         </div>
         <div className="rounded-[12px] border border-(--bd-border) bg-(--bd-bg) p-4">
           <h3 className="text-[13.5px] font-semibold text-ink-900">{t('publish_heading')}</h3>
-          <p className="mt-0.5 text-[12.5px] text-ink-500">{t('publish_body')}</p>
+          <p className="mt-0.5 text-[12.5px] text-ink-500">{t('publish_about')}</p>
+          <PublishStatus self={self} ttlChanged={ttlChanged} />
           <form
             className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end"
             onSubmit={(e) => {
@@ -136,15 +153,32 @@ export function SelfPanel({ self }: Readonly<{ self: ExchangeSelf }>) {
             <label className="text-[13px] font-medium text-ink-700">
               {t('ttl_input')}
               <input
-                className="bd-input mt-1 sm:w-48"
+                className="bd-input mt-1 sm:w-28"
                 inputMode="numeric"
                 value={ttl}
                 aria-invalid={ttlInvalid}
                 aria-describedby={ttlInvalid ? 'self-ttl-error' : undefined}
-                onChange={(e) => setTtl(e.target.value)}
+                onChange={(e) => {
+                  setTtl(e.target.value);
+                  setTtlInvalid(false);
+                }}
               />
             </label>
-            <Button type="submit" disabled={busy}>
+            <label className="text-[13px] font-medium text-ink-700">
+              <span className="sr-only">{t('ttl_unit')}</span>
+              <select
+                className="bd-input mt-1 sm:w-32"
+                value={unit}
+                onChange={(e) => setUnit(units.find((u) => u === e.target.value) ?? unit)}
+              >
+                {units.map((u) => (
+                  <option key={u} value={u}>
+                    {t(`unit_${u}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button type="submit" disabled={busy || !pending}>
               {t('publish')}
             </Button>
           </form>
@@ -176,5 +210,46 @@ export function SelfPanel({ self }: Readonly<{ self: ExchangeSelf }>) {
         onCancel={() => setConfirm(false)}
       />
     </ConsoleSection>
+  );
+}
+
+/** Whether anything is waiting to be published, and what. */
+function PublishStatus({
+  self,
+  ttlChanged,
+}: Readonly<{ self: ExchangeSelf; ttlChanged: boolean }>) {
+  const t = useTranslations('console.exchange.self');
+  const lines: string[] = [];
+  if (!self.published) lines.push(t('status_first'));
+  else if (!self.changesKnown) lines.push(t('status_unknown'));
+  else {
+    for (const c of self.unpublished) {
+      lines.push(
+        t(`status_${c.change === 'added' || c.change === 'removed' ? c.change : 'changed'}`, {
+          type: c.itemType,
+        }),
+      );
+    }
+    if (ttlChanged) lines.push(t('status_ttl'));
+  }
+  if (lines.length === 0) {
+    return (
+      <p data-testid="publish-status" className="mt-2 text-[13px] text-emerald-700">
+        {t('status_current')}
+      </p>
+    );
+  }
+  return (
+    <div
+      data-testid="publish-status"
+      className="mt-2 text-[13px] text-amber-800 dark:text-amber-300"
+    >
+      <p className="font-medium">{t('status_pending')}</p>
+      <ul className="mt-0.5 list-disc pl-5">
+        {lines.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+    </div>
   );
 }

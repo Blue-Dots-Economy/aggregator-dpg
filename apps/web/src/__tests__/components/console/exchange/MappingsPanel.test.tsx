@@ -362,7 +362,7 @@ describe('MappingsPanel', () => {
     await waitFor(() => expect(editorA().value).not.toBe(''));
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Test the mapping for blue_dot/jobs/job_posting on a sample record',
+        name: 'Test the mapping for blue_dot/jobs/job_posting on a live record of the other exchange',
       }),
     );
     await screen.findByTestId('mapping-test-result');

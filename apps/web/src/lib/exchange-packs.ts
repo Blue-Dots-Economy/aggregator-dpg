@@ -192,6 +192,14 @@ export interface TtlParts {
  * @param seconds - A TTL in seconds.
  * @returns The unit and how many of it.
  */
+/** Seconds in each unit a keep time can be entered in. */
+export const TTL_UNIT_SECONDS: Readonly<Record<TtlParts['unit'], number>> = {
+  second: 1,
+  minute: 60,
+  hour: 3600,
+  day: 86400,
+};
+
 export function ttlParts(seconds: number): TtlParts {
   const units: Array<[TtlParts['unit'], number]> = [
     ['day', 86400],

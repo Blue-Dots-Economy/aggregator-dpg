@@ -551,6 +551,8 @@ export class InMemoryExchangeAdapterClient extends ExchangeAdapterClientBase {
       issuedAt: new Date().toISOString(),
       projectionTtl: ttl > 0 ? ttl : DEFAULT_PROJECTION_TTL,
       keyFingerprint: this.self.keyFingerprint ?? 'sha256:self',
+      unpublished: [],
+      changesKnown: true,
     };
     this.record(ctx, 'publish', this.self.id);
     return ok(this.self);

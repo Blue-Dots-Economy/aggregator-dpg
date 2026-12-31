@@ -14,21 +14,83 @@ const self = (over: Partial<ExchangeSelf> = {}): ExchangeSelf => ({
   registered: false,
   published: false,
   schemaPacks: [],
+  unpublished: [],
+  changesKnown: false,
   ...over,
 });
+const current = (over: Partial<ExchangeSelf> = {}) =>
+  self({ registered: true, published: true, changesKnown: true, projectionTtl: 7200, ...over });
 
-const ttlInput = () => screen.getByLabelText('Projection TTL (seconds)') as HTMLInputElement;
+const ttlInput = () => screen.getByLabelText('Keep copies for') as HTMLInputElement;
+const ttlUnit = () => screen.getByLabelText('Unit') as HTMLSelectElement;
 const publishButton = () => screen.getByRole('button', { name: 'Publish' });
 
 describe('SelfPanel', () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.restoreAllMocks());
 
-  it('defaults the TTL to 7200, or to the current one', () => {
+  it('shows the keep time in its largest whole unit: 2 hours by default, or the current one', () => {
     show(<SelfPanel self={self()} />);
-    expect(ttlInput().value).toBe('7200');
+    expect(ttlInput().value).toBe('2');
+    expect(ttlUnit().value).toBe('hour');
     show(<SelfPanel self={self({ registered: true, published: true, projectionTtl: 600 })} />);
-    expect(screen.getAllByLabelText('Projection TTL (seconds)')[1]).toHaveValue('600');
+    expect(screen.getAllByLabelText('Keep copies for')[1]).toHaveValue('10');
+    expect(screen.getAllByLabelText('Unit')[1]).toHaveValue('minute');
+  });
+
+  it('explains the key fingerprint, the keep time and publishing', () => {
+    show(<SelfPanel self={self()} />);
+    expect(screen.getByText(/A short code for this exchange's signing key/)).toBeInTheDocument();
+    expect(screen.getByText(/How long another exchange may keep its copy/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/It is done automatically when the exchange is set up/),
+    ).toBeInTheDocument();
+  });
+
+  it('offers Publish only when something is waiting', () => {
+    show(<SelfPanel self={current()} />);
+    expect(publishButton()).toBeDisabled();
+    expect(screen.getByTestId('publish-status')).toHaveTextContent('Everything is published.');
+  });
+
+  it('lists the record types waiting to be published, and offers Publish', () => {
+    show(
+      <SelfPanel
+        self={current({
+          unpublished: [
+            { itemType: 'job_posting_1.0', pack: 'p1', change: 'changed' },
+            { itemType: 'skill_1.0', pack: 'p2', change: 'added' },
+            { itemType: 'profile_1.0', pack: 'p3', change: 'removed' },
+          ],
+        })}
+      />,
+    );
+    const status = screen.getByTestId('publish-status');
+    expect(status).toHaveTextContent('job_posting_1.0: its fields changed');
+    expect(status).toHaveTextContent('skill_1.0: a new record type');
+    expect(status).toHaveTextContent('profile_1.0: no longer offered');
+    expect(publishButton()).toBeEnabled();
+  });
+
+  it('offers Publish once the keep time is changed, and sends it in seconds', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(reply(current({ revision: 3 })));
+    show(<SelfPanel self={current()} />);
+    expect(publishButton()).toBeDisabled();
+    fireEvent.change(ttlInput(), { target: { value: '1' } });
+    fireEvent.change(ttlUnit(), { target: { value: 'day' } });
+    expect(screen.getByTestId('publish-status')).toHaveTextContent('A new keep time');
+    fireEvent.click(publishButton());
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({ projectionTtl: 86400 });
+  });
+
+  it('offers Publish when changes could not be checked, and says so', () => {
+    show(<SelfPanel self={current({ changesKnown: false })} />);
+    expect(screen.getByTestId('publish-status')).toHaveTextContent('Changes could not be checked');
+    expect(publishButton()).toBeEnabled();
   });
 
   it('asks first, then publishes with the TTL, shows the revision and refreshes', async () => {
@@ -36,12 +98,12 @@ describe('SelfPanel', () => {
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(reply(self({ registered: true, published: true, revision: 2 })));
     show(<SelfPanel self={self()} />);
-    fireEvent.change(ttlInput(), { target: { value: '3600' } });
+    expect(screen.getByTestId('publish-status')).toHaveTextContent('has not been published yet');
+    fireEvent.change(ttlInput(), { target: { value: '1' } });
     fireEvent.click(publishButton());
     expect(fetchMock).not.toHaveBeenCalled();
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('signs this exchange');
-    expect(dialog).toHaveTextContent('registers this exchange');
+    expect(dialog).toHaveTextContent('Other exchanges see the new details');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Publish' }));
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent('Published, revision 2.'),
@@ -72,7 +134,7 @@ describe('SelfPanel', () => {
       fireEvent.change(ttlInput(), { target: { value } });
       fireEvent.click(publishButton());
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'Enter a whole number of seconds greater than zero.',
+        'Enter a whole number greater than zero.',
       );
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();
@@ -121,8 +183,8 @@ describe('SelfPanel', () => {
 
   it('says so when no pack is offered, and shows no pills', () => {
     show(<SelfPanel self={self()} />);
-    expect(screen.getByText('No packs offered.')).toBeInTheDocument();
-    expect(screen.queryByText('Select a pack to see its fields.')).toBeNull();
+    expect(screen.getByText('No record types offered.')).toBeInTheDocument();
+    expect(screen.queryByText(/Select one to see its fields/)).toBeNull();
   });
 
   it('shows the name, id and a published pill with the revision', () => {
@@ -169,7 +231,7 @@ describe('SelfPanel', () => {
   it('keeps Publish in its own area, apart from the facts', () => {
     show(<SelfPanel self={self()} />);
     const area = screen.getByRole('heading', { name: 'Publish' }).parentElement!;
-    expect(within(area).getByLabelText('Projection TTL (seconds)')).toBeInTheDocument();
+    expect(within(area).getByLabelText('Keep copies for')).toBeInTheDocument();
     expect(within(area).getByRole('button', { name: 'Publish' })).toBeInTheDocument();
   });
 });

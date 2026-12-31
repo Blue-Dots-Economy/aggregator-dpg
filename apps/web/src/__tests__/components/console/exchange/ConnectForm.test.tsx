@@ -174,7 +174,7 @@ describe('ConnectForm', () => {
     );
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Test the mapping for blue_dot/jobs/job_seeker on a sample record',
+        name: 'Test the mapping for blue_dot/jobs/job_seeker on a live record of the other exchange',
       }),
     );
     expect(await screen.findByTestId('mapping-test-result')).toBeInTheDocument();

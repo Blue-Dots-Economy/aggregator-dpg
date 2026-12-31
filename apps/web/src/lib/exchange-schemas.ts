@@ -170,6 +170,13 @@ export const ExchangeSelfSchema = z.object({
   projectionTtl: z.number().optional(),
   keyFingerprint: z.string().optional(),
   schemaPacks: StringList,
+  /** Item schemas that differ from what is published: `added`, `removed` or `changed`. */
+  unpublished: z
+    .array(z.object({ itemType: z.string(), pack: z.string(), change: z.string() }))
+    .nullish()
+    .transform((v) => v ?? []),
+  /** False when the Adapter could not work out what Publish would change. */
+  changesKnown: z.boolean().default(false),
 });
 export type ExchangeSelf = z.infer<typeof ExchangeSelfSchema>;
 

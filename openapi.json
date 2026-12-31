@@ -23328,6 +23328,33 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "unpublished": {
+                      "nullable": true,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "itemType": {
+                            "type": "string"
+                          },
+                          "pack": {
+                            "type": "string"
+                          },
+                          "change": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "itemType",
+                          "pack",
+                          "change"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "changesKnown": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -23766,6 +23793,33 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "unpublished": {
+                      "nullable": true,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "itemType": {
+                            "type": "string"
+                          },
+                          "pack": {
+                            "type": "string"
+                          },
+                          "change": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "itemType",
+                          "pack",
+                          "change"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "changesKnown": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
