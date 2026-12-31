@@ -98,6 +98,11 @@ export const InstanceSettingsResponseSchema = z.object({
       region: z.string(),
     }),
   }),
+  verification: z.object({
+    credential_providers: z
+      .array(z.string())
+      .describe('Keys of the credential providers a verification config may name.'),
+  }),
 });
 export type InstanceSettingsResponse = z.infer<typeof InstanceSettingsResponseSchema>;
 
@@ -196,6 +201,7 @@ async function readInstanceSettings(): Promise<InstanceSettingsResponse> {
         region: config.S3_REGION,
       },
     },
+    verification: { credential_providers: [...config.CREDENTIAL_PROVIDERS] },
   };
 }
 
@@ -285,7 +291,7 @@ export function registerV1InstanceRoutes(base: FastifyInstance): void {
         security: [{ bearerAuth: [] }],
         summary: 'The instance configuration, read-only (network admin)',
         description:
-          'Read-only. Settings of this instance that GET /v1/aggregator-config does not carry: environment and URLs, identity fields per profile type, onboarding limits, access mode, support and campaign limits, and the Signals and storage bindings. Built from a fixed list of fields; secrets, keys and connection strings are never included.',
+          'Read-only. Settings of this instance that GET /v1/aggregator-config does not carry: environment and URLs, identity fields per profile type, onboarding limits, access mode, support and campaign limits, the Signals and storage bindings, and the credential providers a verification config may name. Built from a fixed list of fields; secrets, keys and connection strings are never included.',
         response: { 200: InstanceSettingsResponseSchema, ...errorResponses(401, 403, 503) },
       },
     },

@@ -802,6 +802,34 @@ export const ERR = {
     detail: 'You must confirm that the details in this file have been verified.',
     hint: 'bulk_upload_confirmation is mandatory for this participant type and verification_confirmed was not true.',
   },
+  VERIFICATION_CONFIG_NOT_FOUND: {
+    code: 'VERIFICATION_CONFIG_NOT_FOUND',
+    status: 404,
+    title: 'Config not found',
+    detail: 'No verification config has this id.',
+    hint: 'verificationConfigStore.read returned null, or update/retire answered VERIFICATION_CONFIG_NOT_FOUND.',
+  },
+  VERIFICATION_CONFIG_EXISTS: {
+    code: 'VERIFICATION_CONFIG_EXISTS',
+    status: 409,
+    title: 'Config already exists',
+    detail: 'This profile type and schema version already has an active config of this type.',
+    hint: 'Unique index verification_configs_active_scope_uq; edit the active config or retire it first.',
+  },
+  VERIFICATION_CONFIG_DUPLICATE: {
+    code: 'VERIFICATION_CONFIG_DUPLICATE',
+    status: 409,
+    title: 'Same config already exists',
+    detail: 'An active config of this type already has the same content.',
+    hint: 'Unique index verification_configs_active_hash_uq on (config_type, attributes_hash) of active rows.',
+  },
+  VERIFICATION_CONFIG_RETIRED: {
+    code: 'VERIFICATION_CONFIG_RETIRED',
+    status: 409,
+    title: 'Config is retired',
+    detail: 'A retired config cannot be changed. Create a new config instead.',
+    hint: 'Update on a row with status retired; there is no un-retire.',
+  },
 } as const satisfies Record<string, ErrorCatalogueEntry>;
 
 export type ErrorCode = keyof typeof ERR;
