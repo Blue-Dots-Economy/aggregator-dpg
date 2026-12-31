@@ -47,7 +47,7 @@ const ConfigRecordSchema = z.object({
 /** Body of the list route. A malformed record is dropped and the rest stay. */
 const ConfigPageSchema = z.object({ data: listOf(ConfigRecordSchema) });
 
-/** The part of `GET /v1/instance/settings` these pages read. An API that does not send it reads as no providers. */
+/** The part of `GET /v1/instance/settings` these pages read. A missing or malformed provider list reads as not set. */
 const ProviderSettingsSchema = z.object({
   verification: z
     .object({ credential_providers: z.array(z.string()).optional().catch(undefined) })
@@ -125,13 +125,13 @@ export async function readVerificationConfig(
 /**
  * Reads the credential provider keys the instance allows.
  *
- * @returns The keys; empty when the instance has none or the API does not send them; null when the read failed, so a failure is not taken for "no providers".
+ * @returns The keys; empty only when the API sends an empty list; null when the read failed or the response has no valid list, so neither is taken for "no providers".
  * @throws Navigation (`notFound`) for a caller who is not the network admin.
  */
 export async function readCredentialProviders(): Promise<string[] | null> {
   await requireNetworkAdminPage();
   const body = await consoleReadOptional('/v1/instance/settings', ProviderSettingsSchema);
-  return body ? (body.verification?.credential_providers ?? []) : null;
+  return body?.verification?.credential_providers ?? null;
 }
 
 /** The configs the VC Config tab shows for one scope. */

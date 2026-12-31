@@ -19,7 +19,7 @@ import {
   CONFIG_NAME_MAX_LENGTH,
   MAX_CONFIG_ATTRIBUTES,
 } from '@aggregator-dpg/network-config/verification-config';
-import { ConsoleSection } from '../ConsoleUi';
+import { ConsoleSection, DetailList } from '../ConsoleUi';
 import { SettingsTag } from './SettingsTag';
 import { FieldMessage, errorAriaProps } from '@/components/forms/useHandFieldErrors';
 import { Button } from '@/components/ui/Button';
@@ -114,8 +114,9 @@ export interface VcConfigEditorProps {
   source: VerificationConfig | null;
   /**
    * The credential provider keys the instance allows. Empty hides the provider
-   * fields. Null means the list could not be read: the fields are hidden, a
-   * notice says so, and the saved provider and template are not changed.
+   * fields; a provider the source names is then shown as text with a note.
+   * Null means the list could not be read: the fields are hidden and a notice
+   * says so. In both cases the saved provider and template are not changed.
    */
   providers: AllowedProviders;
 }
@@ -280,6 +281,9 @@ export function VcConfigEditor({
   const tabHref = vcTabHref(profileType.id, itemType.itemType);
   const editing = mode === 'edit' ? source : null;
   const allowed = providers ?? [];
+  // The source's provider, when the instance's list was read and is empty.
+  const unlistedProvider =
+    providers !== null && providers.length === 0 ? (source?.credentialProvider ?? null) : null;
   const shownFields: ReadonlySet<ConfigField> = new Set(
     FIELDS.filter((field) => allowed.length > 0 || !PROVIDER_FIELDS.has(field)),
   );
@@ -478,6 +482,30 @@ export function VcConfigEditor({
             <p className="text-[13px] text-ink-500 sm:col-span-2">
               {t('settings.vc_config.editor.providers_unavailable')}
             </p>
+          ) : null}
+          {unlistedProvider ? (
+            <div className="flex flex-col gap-2 sm:col-span-2">
+              <DetailList
+                items={[
+                  { label: t('settings.vc_config.fields.provider'), value: unlistedProvider },
+                  ...(source?.credentialTemplate
+                    ? [
+                        {
+                          label: t('settings.vc_config.fields.template'),
+                          value: source.credentialTemplate,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+              <p className="text-[13px] text-ink-500">
+                {t(
+                  editing
+                    ? 'settings.vc_config.editor.provider_kept'
+                    : 'settings.vc_config.editor.provider_not_copied',
+                )}
+              </p>
+            </div>
           ) : null}
           {allowed.length > 0 ? (
             <>

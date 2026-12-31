@@ -243,13 +243,24 @@ describe('readCredentialProviders', () => {
     expect(await readCredentialProviders()).toBeNull();
   });
 
-  it('gives an empty list when the instance has none or the API does not send them', async () => {
+  it('gives an empty list only for a present, empty list', async () => {
     bodies.set('/v1/instance/settings', { verification: { credential_providers: [] } });
     expect(await readCredentialProviders()).toEqual([]);
-    bodies.set('/v1/instance/settings', { onboarding: {} });
-    expect(await readCredentialProviders()).toEqual([]);
-    bodies.set('/v1/instance/settings', { verification: { credential_providers: 'ooru' } });
-    expect(await readCredentialProviders()).toEqual([]);
+  });
+
+  it.each([
+    ['has no verification block', { onboarding: {} }],
+    ['has no provider list', { verification: {} }],
+    ['has a verification block that is not an object', { verification: 'on' }],
+    ['has a list that is not an array', { verification: { credential_providers: 'ooru' } }],
+    [
+      'has a list with an entry that is not text',
+      { verification: { credential_providers: ['ooru', 7] } },
+    ],
+    ['has a null list', { verification: { credential_providers: null } }],
+  ])('gives null when the response %s', async (_name, body) => {
+    bodies.set('/v1/instance/settings', body);
+    expect(await readCredentialProviders()).toBeNull();
   });
 });
 
