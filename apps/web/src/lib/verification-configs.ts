@@ -267,13 +267,30 @@ function sameAttributes(
 }
 
 /**
+ * The settings keys whose editor value differs from the saved config.
+ *
+ * The API keeps a key that is not sent and removes a key sent as `null`.
+ */
+function changedSettings(
+  saved: VerificationConfig,
+  state: ConfigEditorState,
+): Record<string, string | null> {
+  const provider = state.provider.trim() || null;
+  const template = state.template.trim() || null;
+  return {
+    ...(provider === saved.credentialProvider ? {} : { credential_provider: provider }),
+    ...(template === saved.credentialTemplate ? {} : { credential_template: template }),
+  };
+}
+
+/**
  * Builds the body of an update request: only the fields that differ from the saved config.
  *
  * @param saved - The config as last read.
  * @param state - The editor's values.
  * @param schemaKeys - The attribute keys of the schema version, in display order.
  * @param providers - The credential provider keys the instance allows; null when they could not be read.
- * @returns The changed fields; empty when nothing changed. `settings` is sent only when the instance has providers and a value changed; otherwise the saved provider and template stay.
+ * @returns The changed fields; empty when nothing changed. `settings` holds only the changed keys, `null` for a cleared one, and is sent only when the instance has providers; otherwise the saved provider and template stay.
  */
 export function updateBody(
   saved: VerificationConfig,
@@ -284,17 +301,12 @@ export function updateBody(
   const name = state.name.trim();
   const description = state.description.trim() || null;
   const attributes = attributesOf(state, schemaKeys);
-  const settings = settingsOf(state);
-  const settingsChanged =
-    providers !== null &&
-    providers.length > 0 &&
-    ((settings.credential_provider ?? null) !== saved.credentialProvider ||
-      (settings.credential_template ?? null) !== saved.credentialTemplate);
+  const settings = providers !== null && providers.length > 0 ? changedSettings(saved, state) : {};
   return {
     ...(name === saved.name ? {} : { name }),
     ...(description === saved.description ? {} : { description }),
     ...(sameAttributes(saved.attributes, attributes) ? {} : { attributes }),
-    ...(settingsChanged ? { settings } : {}),
+    ...(Object.keys(settings).length > 0 ? { settings } : {}),
   };
 }
 
@@ -381,6 +393,7 @@ const SHAPE_FIELDS = ['name', 'description', 'attributes'] as const;
  * @param state - The editor's values.
  * @param schemaKeys - The attribute keys of the schema version, in display order.
  * @param providers - The credential provider keys the instance allows; null when they could not be read.
+ * @param saved - The config being edited; null or absent for a new config. Its provider is accepted while unchanged, because an update does not send it.
  * @returns The problems, placed on the editor; all parts are empty for a valid config.
  */
 export function checkEditorState(
@@ -388,6 +401,7 @@ export function checkEditorState(
   state: ConfigEditorState,
   schemaKeys: readonly string[],
   providers: AllowedProviders,
+  saved?: VerificationConfig | null,
 ): ConfigIssues {
   const body = createBody(scope, state, schemaKeys, providers);
   const issues = mapFieldErrors(
@@ -401,7 +415,10 @@ export function checkEditorState(
       },
       {
         profileTypes: { [scope.profileType]: { [scope.schemaVersion]: schemaKeys } },
-        credentialProviders: providers ?? [],
+        credentialProviders: [
+          ...(providers ?? []),
+          ...(saved?.credentialProvider ? [saved.credentialProvider] : []),
+        ],
       },
     ),
     body.attributes,

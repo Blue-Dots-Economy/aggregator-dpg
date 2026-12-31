@@ -266,6 +266,58 @@ describe('<VcConfigEditor />', () => {
       });
     });
 
+    describe('when the instance has other providers and the saved config names one not listed', () => {
+      const saved: VerificationConfig = {
+        ...config,
+        credentialProvider: 'ooru',
+        credentialTemplate: 'seeker-v1',
+      };
+
+      it('shows the saved provider selected, with a note that it is kept', () => {
+        renderEditor({ mode: 'edit', source: saved, providers: ['ooru-v2'] });
+        expect(screen.getByLabelText(copy.fields.provider)).toBeInTheDocument();
+        expect(screen.getByLabelText(copy.fields.template)).toHaveValue('seeker-v1');
+        expect(screen.getByText(copy.editor.provider_kept)).toBeInTheDocument();
+      });
+
+      it('saves a new name without sending settings', async () => {
+        global.fetch = vi.fn(async () => json(record));
+        renderEditor({ mode: 'edit', source: saved, providers: ['ooru-v2'] });
+        typeName('Renamed');
+        fireEvent.click(save());
+        await waitFor(() => expect(push).toHaveBeenCalledWith(TAB));
+        expect(sent().body).toEqual({ name: 'Renamed' });
+        expect(screen.queryByText(copy.errors.unknown_credential_provider)).not.toBeInTheDocument();
+      });
+
+      it('sends only the template when the template changed', async () => {
+        global.fetch = vi.fn(async () => json(record));
+        renderEditor({ mode: 'edit', source: saved, providers: ['ooru-v2'] });
+        fireEvent.change(screen.getByLabelText(copy.fields.template), {
+          target: { value: 'seeker-v2' },
+        });
+        fireEvent.click(save());
+        await waitFor(() => expect(push).toHaveBeenCalledWith(TAB));
+        expect(sent().body).toEqual({ settings: { credential_template: 'seeker-v2' } });
+      });
+
+      it('refuses the unlisted provider on a copy and sends nothing', async () => {
+        global.fetch = vi.fn();
+        renderEditor({ mode: 'copy', source: saved, providers: ['ooru-v2'] });
+        expect(screen.queryByText(copy.editor.provider_kept)).not.toBeInTheDocument();
+        fireEvent.click(save());
+        expect(
+          await screen.findByText(copy.errors.unknown_credential_provider),
+        ).toBeInTheDocument();
+        expect(global.fetch).not.toHaveBeenCalled();
+      });
+
+      it('shows no note when the saved provider is listed', () => {
+        renderEditor({ mode: 'edit', source: saved, providers: ['ooru'] });
+        expect(screen.queryByText(copy.editor.provider_kept)).not.toBeInTheDocument();
+      });
+    });
+
     it('shows no note when the instance has no providers and the saved config names none', () => {
       renderEditor({
         mode: 'edit',

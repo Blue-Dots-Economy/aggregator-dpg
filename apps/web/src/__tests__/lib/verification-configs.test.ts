@@ -230,9 +230,27 @@ describe('updateBody', () => {
     });
   });
 
-  it('sends the whole settings when one value changed', () => {
+  it('sends only the settings keys that changed, and null for a cleared one', () => {
     expect(updateBody(config, state({ template: '' }), keys, ['ooru'])).toEqual({
-      settings: { credential_provider: 'ooru' },
+      settings: { credential_template: null },
+    });
+    expect(updateBody(config, state({ template: 'seeker-v2' }), keys, ['ooru'])).toEqual({
+      settings: { credential_template: 'seeker-v2' },
+    });
+    expect(updateBody(config, state({ provider: '' }), keys, ['ooru'])).toEqual({
+      settings: { credential_provider: null },
+    });
+    expect(
+      updateBody(config, state({ provider: 'other', template: 't2' }), keys, ['ooru', 'other']),
+    ).toEqual({ settings: { credential_provider: 'other', credential_template: 't2' } });
+  });
+
+  it('sends no provider when the saved one is not in a list that has others', () => {
+    expect(updateBody(config, state({ name: 'Renamed' }), keys, ['ooru-v2'])).toEqual({
+      name: 'Renamed',
+    });
+    expect(updateBody(config, state({ template: 'seeker-v2' }), keys, ['ooru-v2'])).toEqual({
+      settings: { credential_template: 'seeker-v2' },
     });
   });
 
@@ -382,5 +400,35 @@ describe('saveFailure', () => {
     expect(saveFailure(failed(0)).key).toBe('errors.network');
     expect(saveFailure(failed(500)).key).toBe('errors.server');
     expect(saveFailure(failed(200, 'RESPONSE_SHAPE')).key).toBe('errors.response_shape');
+  });
+
+  describe('with a saved config whose provider the list does not have', () => {
+    const checkSaved = (s: ConfigEditorState) =>
+      checkEditorState(scope, s, keys, ['ooru-v2'], config);
+
+    it('accepts the saved provider when it is not changed', () => {
+      expect(checkSaved(state({ name: 'Renamed' }))).toEqual({ fields: {}, rows: {}, form: [] });
+      expect(checkSaved(state({ template: 'seeker-v2' })).fields).toEqual({});
+    });
+
+    it('refuses another provider the list does not have', () => {
+      expect(checkSaved(state({ provider: 'other' })).fields).toEqual({
+        provider: 'unknown_credential_provider',
+      });
+    });
+
+    it('accepts a listed provider and no provider', () => {
+      expect(checkSaved(state({ provider: 'ooru-v2' })).fields).toEqual({});
+      expect(checkSaved(state({ provider: '' })).fields).toEqual({});
+    });
+
+    it('still refuses that provider without the saved config', () => {
+      expect(checkEditorState(scope, state(), keys, ['ooru-v2']).fields).toEqual({
+        provider: 'unknown_credential_provider',
+      });
+      expect(checkEditorState(scope, state(), keys, ['ooru-v2'], null).fields).toEqual({
+        provider: 'unknown_credential_provider',
+      });
+    });
   });
 });

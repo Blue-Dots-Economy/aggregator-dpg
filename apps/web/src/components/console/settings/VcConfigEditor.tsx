@@ -289,6 +289,12 @@ export function VcConfigEditor({
   );
 
   const [state, setState] = useState(() => editorStateOf(source, schemaKeys));
+  // The saved provider is still chosen and the instance's list, which has others, lacks it.
+  const keptProvider =
+    Boolean(editing?.credentialProvider) &&
+    allowed.length > 0 &&
+    state.provider === editing?.credentialProvider &&
+    !allowed.includes(state.provider);
   const [attempted, setAttempted] = useState(false);
   const [server, setServer] = useState<ConfigIssues>(NO_ISSUES);
   const [failure, setFailure] = useState<SaveFailure | null>(null);
@@ -307,7 +313,9 @@ export function VcConfigEditor({
     setFailure(null);
   }
 
-  const checked = attempted ? checkEditorState(scope, state, schemaKeys, providers) : NO_ISSUES;
+  const checked = attempted
+    ? checkEditorState(scope, state, schemaKeys, providers, editing)
+    : NO_ISSUES;
   const errorText = (key: string | undefined) =>
     key === undefined ? undefined : t(`settings.vc_config.errors.${key}`, LIMITS);
   const fieldMessage = (field: ConfigField) =>
@@ -403,7 +411,7 @@ export function VcConfigEditor({
     e.preventDefault();
     setAttempted(true);
     setFailure(null);
-    if (!hasNoIssues(checkEditorState(scope, state, schemaKeys, providers))) {
+    if (!hasNoIssues(checkEditorState(scope, state, schemaKeys, providers, editing))) {
       focusFirstError();
       return;
     }
@@ -521,6 +529,11 @@ export function VcConfigEditor({
                   {...errorAriaProps(messageId('provider'), fieldMessage('provider'))}
                 />
                 <FieldMessage id={messageId('provider')} message={fieldMessage('provider')} />
+                {keptProvider ? (
+                  <p className="text-[13px] text-ink-500">
+                    {t('settings.vc_config.editor.provider_kept')}
+                  </p>
+                ) : null}
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor={controlId('template')}>
