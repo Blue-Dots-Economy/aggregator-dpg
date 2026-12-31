@@ -26,6 +26,8 @@ import {
   ConfigAttributeSchema,
   CreateVerificationConfigInputSchema,
   UpdateVerificationConfigInputSchema,
+  mergeSettings,
+  pointerSegment,
   VERIFICATION_CONFIG_STATUSES,
   VERIFICATION_CONFIG_TYPES,
   checkVerificationConfig,
@@ -293,6 +295,27 @@ const SETTINGS_POINTER = '/settings';
 /** Tells whether a field error points at `settings` or a field inside it. */
 function isSettingsPointer(pointer: string): boolean {
   return pointer === SETTINGS_POINTER || pointer.startsWith(`${SETTINGS_POINTER}/`);
+}
+
+/**
+ * Tells whether a field error is about a part of `settings` that the patch does not send.
+ *
+ * Such a part keeps its stored value, so its errors do not refuse the update.
+ *
+ * @param pointer - The JSON Pointer of the field error.
+ * @param sent - The `settings` of the update request; undefined when it has none.
+ */
+function isUnsentSettingsPointer(
+  pointer: string,
+  sent: Readonly<Record<string, unknown>> | undefined,
+): boolean {
+  if (!isSettingsPointer(pointer)) return false;
+  if (sent === undefined) return true;
+  if (pointer === SETTINGS_POINTER) return false;
+  return !Object.keys(sent).some((key) => {
+    const keyPointer = `${SETTINGS_POINTER}/${pointerSegment(key)}`;
+    return pointer === keyPointer || pointer.startsWith(`${keyPointer}/`);
+  });
 }
 
 /**
@@ -627,7 +650,7 @@ export function registerV1InstanceVerificationConfigRoutes(base: FastifyInstance
           security: [{ bearerAuth: [] }],
           summary: 'Update a verification config (network admin)',
           description:
-            'Changes the name, description, attributes or settings of an active config. An absent field is not changed; `description: null` clears it; `attributes` and `settings` replace the stored value. The config type, profile type and schema version cannot change. The stored config with the patch applied is checked with the rules of the create route, so a config whose schema lost an attribute must drop it in the same patch. Settings are checked only when the patch sends `settings`; without it the stored settings, the credential provider included, are kept unchecked. Needs If-Match with the ETag from the read: 428 without one, 412 when the config changed since. A patch that changes nothing answers 200 with the same version. 409 verification_config_retired for a retired config; 409 verification_config_duplicate when another active config has the same content.',
+            'Changes the name, description, attributes or settings of an active config. An absent field is not changed; `description: null` clears it; `attributes` replaces the stored list. `settings` is merged key by key: an absent key is not changed, a `null` key is removed, any other value replaces the stored one. The config type, profile type and schema version cannot change. The stored config with the patch applied is checked with the rules of the create route, so a config whose schema lost an attribute must drop it in the same patch. Only the settings keys the patch sends are checked; every other stored key, the credential provider included, is kept unchecked. Needs If-Match with the ETag from the read: 428 without one, 412 when the config changed since. A patch that changes nothing answers 200 with the same version. 409 verification_config_retired for a retired config; 409 verification_config_duplicate when another active config has the same content.',
           consumes: [MERGE_PATCH_CONTENT_TYPE, 'application/json'],
           params: ConfigParamsSchema,
           headers: WriteHeadersSchema,
@@ -659,25 +682,24 @@ export function registerV1InstanceVerificationConfigRoutes(base: FastifyInstance
           profile_type: current.profileType,
           schema_version: current.schemaVersion,
         };
+        const settings =
+          body.settings === undefined ? undefined : mergeSettings(current.settings, body.settings);
         const fieldErrors = checkVerificationConfig(
           {
             ...scopeOf,
             attributes: body.attributes ?? current.attributes,
-            settings: body.settings ?? current.settings,
+            settings: settings ?? current.settings,
           },
           context,
         );
-        // Stored settings are kept as they are when the patch does not send `settings`.
         refuseFieldErrors(
-          body.settings === undefined
-            ? fieldErrors.filter((error) => !isSettingsPointer(error.pointer))
-            : fieldErrors,
+          fieldErrors.filter((error) => !isUnsentSettingsPointer(error.pointer, body.settings)),
         );
 
         const patch: UpdateVerificationConfigPatch = {
           name: body.name,
           description: body.description,
-          settings: body.settings,
+          settings,
         };
         if (body.attributes !== undefined) {
           patch.attributes = body.attributes;

@@ -823,7 +823,7 @@ describe('verification config routes', () => {
       });
     });
 
-    it('replaces settings as a whole', async () => {
+    it('merges settings key by key and keeps a key the patch does not send', async () => {
       const record = await created({
         settings: { credential_provider: 'ooru', credential_template: 'seeker-v1' },
       });
@@ -832,7 +832,45 @@ describe('verification config routes', () => {
         { settings: { credential_template: 'seeker-v2' } },
         '"1"',
       );
-      expect(recordOf(res).settings).toEqual({ credential_template: 'seeker-v2' });
+      expect(res.statusCode).toBe(200);
+      expect(recordOf(res).settings).toEqual({
+        credential_provider: 'ooru',
+        credential_template: 'seeker-v2',
+      });
+    });
+
+    it('removes a settings key sent as null', async () => {
+      const record = await created({
+        settings: { credential_provider: 'ooru', credential_template: 'seeker-v1' },
+      });
+      const res = await update(
+        record.config_id,
+        { settings: { credential_provider: null } },
+        '"1"',
+      );
+      expect(res.statusCode).toBe(200);
+      expect(recordOf(res).settings).toEqual({ credential_template: 'seeker-v1' });
+      const read = await get(`${BASE}/read/${record.config_id}`);
+      expect(recordOf(read).settings).toEqual({ credential_template: 'seeker-v1' });
+    });
+
+    it('keeps the settings and the version when the patch sends empty settings', async () => {
+      const settings = { credential_provider: 'ooru', credential_template: 'seeker-v1' };
+      const record = await created({ settings });
+      const res = await update(record.config_id, { settings: {} }, '"1"');
+      expect(res.statusCode).toBe(200);
+      expect(res.headers.etag).toBe('"1"');
+      expect(recordOf(res).settings).toEqual(settings);
+    });
+
+    it('refuses a settings key the config type does not have', async () => {
+      const record = await created();
+      const res = await update(record.config_id, { settings: { colour: 'blue' } }, '"1"');
+      expect(res.statusCode).toBe(400);
+      expect(problemOf(res).errors?.[0]).toMatchObject({
+        pointer: '/settings/colour',
+        code: 'invalid_settings',
+      });
     });
 
     it('clears the description with null and keeps it when absent', async () => {
@@ -943,13 +981,33 @@ describe('verification config routes', () => {
       ]);
     });
 
-    it('removes the provider when the patch sends empty settings', async () => {
+    it('changes the template and keeps the stored provider unchecked', async () => {
       const record = await storedWithProvider();
 
-      const res = await update(record.config_id, { settings: {} }, '"1"');
+      const res = await update(
+        record.config_id,
+        { settings: { credential_template: 'seeker-v2' } },
+        '"1"',
+      );
 
       expect(res.statusCode).toBe(200);
-      expect(recordOf(res).settings).toEqual({});
+      expect(recordOf(res).settings).toEqual({
+        credential_provider: 'ooru',
+        credential_template: 'seeker-v2',
+      });
+    });
+
+    it('removes the provider when the patch sends it as null', async () => {
+      const record = await storedWithProvider();
+
+      const res = await update(
+        record.config_id,
+        { settings: { credential_provider: null } },
+        '"1"',
+      );
+
+      expect(res.statusCode).toBe(200);
+      expect(recordOf(res).settings).toEqual({ credential_template: 'seeker-v1' });
     });
   });
 
