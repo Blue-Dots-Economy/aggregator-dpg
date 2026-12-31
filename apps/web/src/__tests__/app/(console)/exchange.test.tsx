@@ -255,10 +255,10 @@ describe('This exchange panel on the list page', () => {
     );
     show(await ExchangesPage());
     expect(screen.getByTestId('self-state')).toHaveTextContent('Published · revision 4');
-    expect(screen.getByText(/Issued .*Dec 22, 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/Last published .*Dec 22, 2026/)).toBeInTheDocument();
     expect(screen.getByText('AB:CD:EF')).toBeInTheDocument();
     expect(screen.getByTitle(PACK_A)).toHaveTextContent('Jobs · Job posting 1.0.0');
-    expect(screen.getByText('1 hour (3,600 s)')).toBeInTheDocument();
+    expect(screen.getByText('1 hour')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Connect' })[0]).toHaveAttribute(
       'href',
       '/console/exchange/connect',

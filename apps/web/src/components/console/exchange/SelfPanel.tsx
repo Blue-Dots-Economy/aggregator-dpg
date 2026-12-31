@@ -7,10 +7,11 @@
  * added, changed or no longer offered, or a new keep time. It asks first.
  */
 
-import { useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useFormatter, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/Button';
+import { I, type IconName } from '@/icons';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ConsoleSection } from '@/components/console/ConsoleUi';
 import { sendConsole } from '@/lib/console-client';
@@ -36,6 +37,8 @@ export function SelfPanel({ self }: Readonly<{ self: ExchangeSelf }>) {
   const [ttl, setTtl] = useState(String(start.count));
   const [unit, setUnit] = useState<TtlParts['unit']>(start.unit);
   const [ttlInvalid, setTtlInvalid] = useState(false);
+  const ttlId = useId();
+  const ttlErrorId = `${ttlId}-error`;
   const units: TtlParts['unit'][] =
     start.unit === 'second' ? ['second', 'minute', 'hour', 'day'] : ['minute', 'hour', 'day'];
   const ttlSeconds = (() => {
@@ -87,7 +90,7 @@ export function SelfPanel({ self }: Readonly<{ self: ExchangeSelf }>) {
   const ttlText = (() => {
     if (self.projectionTtl === undefined) return '—';
     const { unit, count } = ttlParts(self.projectionTtl);
-    return t(`ttl_${unit}`, { count, seconds: self.projectionTtl });
+    return t(`ttl_${unit}`, { count });
   })();
 
   return (
@@ -100,90 +103,89 @@ export function SelfPanel({ self }: Readonly<{ self: ExchangeSelf }>) {
       }
     >
       <div className="flex flex-col gap-5">
-        <p className="text-[13px] text-ink-600">{t('intro')}</p>
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <p className="font-display text-[20px] font-bold leading-tight text-ink-900">
-              {self.name}
-            </p>
-            <p className="mt-0.5 font-mono text-[12.5px] text-ink-500">{self.id}</p>
-          </div>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+          <p className="min-w-0">
+            <span className="font-display text-[19px] font-bold text-ink-900">{self.name}</span>
+            <span className="ml-2 font-mono text-[12.5px] text-ink-500">{self.id}</span>
+          </p>
           {self.published && self.issuedAt ? (
             <p className="text-[12.5px] text-ink-500">
               {t('issued', { time: formatTime(format, self.issuedAt) })}
             </p>
           ) : null}
         </div>
-        <dl className="grid gap-4 sm:grid-cols-2">
-          <div className="min-w-0 rounded-[12px] bg-(--bd-primary-50) px-4 py-3">
-            <dt className="text-[12px] font-medium text-(--bd-fg-muted)">{t('fingerprint')}</dt>
-            <dd className="mt-1 text-[14px] text-ink-900">
-              {self.keyFingerprint ? <Fingerprint value={self.keyFingerprint} /> : '—'}
-            </dd>
-            <p className="mt-1.5 text-[12px] text-ink-500">{t('fingerprint_hint')}</p>
-          </div>
-          <div className="min-w-0 rounded-[12px] bg-(--bd-primary-50) px-4 py-3">
-            <dt className="text-[12px] font-medium text-(--bd-fg-muted)">{t('ttl')}</dt>
-            <dd className="mt-1 text-[14px] text-ink-900">{ttlText}</dd>
-            <p className="mt-1.5 text-[12px] text-ink-500">{t('ttl_hint')}</p>
-          </div>
+
+        <dl className="grid gap-3 sm:grid-cols-3">
+          <Fact icon="shield" label={t('fingerprint')} hint={t('fingerprint_hint')}>
+            {self.keyFingerprint ? <Fingerprint value={self.keyFingerprint} /> : '—'}
+          </Fact>
+          <Fact icon="refresh" label={t('ttl')} hint={t('ttl_hint')}>
+            {ttlText}
+          </Fact>
+          <Fact icon="globe" label={t('packs')} hint={t('packs_hint')}>
+            {t('packs_count', { count: self.schemaPacks.length })}
+          </Fact>
         </dl>
-        <div>
-          <h3 className="text-[13.5px] font-semibold text-ink-900">{t('packs')}</h3>
-          {self.schemaPacks.length > 0 ? (
-            <>
-              <p className="mb-2 text-[12.5px] text-ink-500">{t('packs_hint')}</p>
-              <SelfSchemas packs={self.schemaPacks} />
-            </>
-          ) : (
-            <p className="mt-1 text-[13px] text-ink-400">{t('packs_none')}</p>
-          )}
-        </div>
-        <div className="rounded-[12px] border border-(--bd-border) bg-(--bd-bg) p-4">
-          <h3 className="text-[13.5px] font-semibold text-ink-900">{t('publish_heading')}</h3>
-          <p className="mt-0.5 text-[12.5px] text-ink-500">{t('publish_about')}</p>
-          <PublishStatus self={self} ttlChanged={ttlChanged} />
+
+        {self.schemaPacks.length > 0 ? <SelfSchemas packs={self.schemaPacks} /> : null}
+
+        <div className="rounded-[12px] border border-(--bd-border) bg-(--bd-bg) px-4 py-3.5">
           <form
-            className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end"
+            className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"
             onSubmit={(e) => {
               e.preventDefault();
               ask();
             }}
           >
-            <label className="text-[13px] font-medium text-ink-700">
-              {t('ttl_input')}
-              <input
-                className="bd-input mt-1 sm:w-28"
-                inputMode="numeric"
-                value={ttl}
-                aria-invalid={ttlInvalid}
-                aria-describedby={ttlInvalid ? 'self-ttl-error' : undefined}
-                onChange={(e) => {
-                  setTtl(e.target.value);
-                  setTtlInvalid(false);
-                }}
-              />
-            </label>
-            <label className="text-[13px] font-medium text-ink-700">
-              <span className="sr-only">{t('ttl_unit')}</span>
-              <select
-                className="bd-input mt-1 sm:w-32"
-                value={unit}
-                onChange={(e) => setUnit(units.find((u) => u === e.target.value) ?? unit)}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h3 className="text-[13.5px] font-semibold text-ink-900">{t('publish_heading')}</h3>
+                <PublishStatus self={self} ttlChanged={ttlChanged} />
+              </div>
+              <p className="mt-0.5 text-[12px] text-ink-500">{t('publish_about')}</p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <label
+                htmlFor={ttlId}
+                className="whitespace-nowrap text-[13px] font-medium text-ink-700"
               >
-                {units.map((u) => (
-                  <option key={u} value={u}>
-                    {t(`unit_${u}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Button type="submit" disabled={busy || !pending}>
-              {t('publish')}
-            </Button>
+                {t('ttl_input')}
+              </label>
+              <div className="w-20 shrink-0">
+                <input
+                  id={ttlId}
+                  className="bd-input"
+                  inputMode="numeric"
+                  value={ttl}
+                  aria-invalid={ttlInvalid}
+                  aria-describedby={ttlInvalid ? ttlErrorId : undefined}
+                  onChange={(e) => {
+                    setTtl(e.target.value);
+                    setTtlInvalid(false);
+                  }}
+                />
+              </div>
+              <div className="w-28 shrink-0">
+                <select
+                  className="bd-input"
+                  aria-label={t('ttl_unit')}
+                  value={unit}
+                  onChange={(e) => setUnit(units.find((u) => u === e.target.value) ?? unit)}
+                >
+                  {units.map((u) => (
+                    <option key={u} value={u}>
+                      {t(`unit_${u}`)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <Button type="submit" disabled={busy || !pending}>
+                {t('publish')}
+              </Button>
+            </div>
           </form>
           {ttlInvalid ? (
-            <p id="self-ttl-error" role="alert" className="mt-2 text-[13px] text-rose-700">
+            <p id={ttlErrorId} role="alert" className="mt-2 text-[13px] text-rose-700">
               {t('ttl_invalid')}
             </p>
           ) : null}
@@ -213,7 +215,31 @@ export function SelfPanel({ self }: Readonly<{ self: ExchangeSelf }>) {
   );
 }
 
-/** Whether anything is waiting to be published, and what. */
+/** One fact about this exchange: an icon, its label, its value and a one-line note. */
+function Fact({
+  icon,
+  label,
+  hint,
+  children,
+}: Readonly<{ icon: IconName; label: string; hint: string; children: ReactNode }>) {
+  const Icon = I[icon];
+  return (
+    <div className="flex min-w-0 gap-3 rounded-[12px] border border-(--bd-border) px-3.5 py-3">
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-(--bd-primary-50) text-primary-600">
+        <Icon size={15} aria-hidden />
+      </span>
+      <div className="min-w-0">
+        <dt className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-(--bd-fg-muted)">
+          {label}
+        </dt>
+        <dd className="mt-0.5 text-[14px] font-medium text-ink-900">{children}</dd>
+        <p className="mt-0.5 text-[12px] leading-snug text-ink-500">{hint}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Whether anything is waiting to be published: a chip, and what is waiting. */
 function PublishStatus({
   self,
   ttlChanged,
@@ -234,22 +260,15 @@ function PublishStatus({
   }
   if (lines.length === 0) {
     return (
-      <p data-testid="publish-status" className="mt-2 text-[13px] text-emerald-700">
-        {t('status_current')}
-      </p>
+      <span data-testid="publish-status">
+        <Pill tone="green">{t('status_current')}</Pill>
+      </span>
     );
   }
   return (
-    <div
-      data-testid="publish-status"
-      className="mt-2 text-[13px] text-amber-800 dark:text-amber-300"
-    >
-      <p className="font-medium">{t('status_pending')}</p>
-      <ul className="mt-0.5 list-disc pl-5">
-        {lines.map((l) => (
-          <li key={l}>{l}</li>
-        ))}
-      </ul>
-    </div>
+    <span data-testid="publish-status" className="flex flex-wrap items-center gap-1.5">
+      <Pill tone="amber">{t('status_pending')}</Pill>
+      <span className="text-[12.5px] text-amber-800 dark:text-amber-300">{lines.join(' · ')}</span>
+    </span>
   );
 }
