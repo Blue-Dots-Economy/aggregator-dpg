@@ -115,6 +115,7 @@ COPY --chown=65532:65532 infra/keycloak/themes /custom
 # brand.
 RUN { \
       printf 'parent=keycloak.v2\n'; \
+      printf 'locales=en,hi,mr,kn,te,or\n'; \
       printf 'brandShortName=%s\n'      "${BRAND_SHORT_NAME}"; \
       printf 'brandLongName=%s\n'       "${BRAND_LONG_NAME}"; \
       printf 'brandSsoLabel=%s\n'       "${BRAND_SSO_LABEL}"; \

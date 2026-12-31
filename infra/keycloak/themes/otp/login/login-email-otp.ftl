@@ -24,7 +24,7 @@
                                autocomplete="one-time-code"
                                pattern="[0-9]*"
                                maxlength="1"
-                               aria-label="Digit ${i + 1}"
+                               aria-label="${msg("otpDigitLabel", i + 1)}"
                                <#if i==0>autofocus</#if> />
                     </#list>
                 </div>
