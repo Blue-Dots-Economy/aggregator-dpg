@@ -32,6 +32,10 @@
       "import": "./dist/field-errors.js",
       "types": "./dist/field-errors.d.ts"
     },
+    "./labels": {
+      "import": "./dist/labels.js",
+      "types": "./dist/labels.d.ts"
+    },
     "./signals-cta": {
       "import": "./dist/signals-cta.js",
       "types": "./dist/signals-cta.d.ts"

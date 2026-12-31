@@ -40,6 +40,10 @@
       "import": "./dist/url/index.js",
       "types": "./dist/url/index.d.ts"
     },
+    "./locale": {
+      "import": "./dist/locale/index.js",
+      "types": "./dist/locale/index.d.ts"
+    },
     "./org-details": {
       "import": "./dist/org-details/index.js",
       "types": "./dist/org-details/index.d.ts"

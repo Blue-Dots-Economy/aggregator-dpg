@@ -45,6 +45,11 @@ export const ResolveResponseSchema = z.object({
   schema: z.unknown().optional(),
   /** Identity field names for the domain, used by the account-only form. */
   identity: LinkIdentitySchema.optional(),
+  /**
+   * The schema's text in the visitor's language, keyed like the schema
+   * (signals-dpg#809). Missing or malformed means the schema's own English.
+   */
+  labels: z.record(z.string(), z.unknown()).nullish().catch(null),
   /** Registration mode key, for example `voice` or `form`. */
   registration_mode: z.string().nullish(),
   /** Form shape. A missing or unknown value means `account_and_profile`. */
