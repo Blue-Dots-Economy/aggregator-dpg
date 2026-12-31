@@ -1,8 +1,7 @@
-# Exchange demo cheat sheet
+# Exchange demo, Release 1: cheat sheet
 
-Links, commands and expected results for each stage of the demo. The slides are
-`EXCHANGE_DEMO_SLIDES.html` in this folder; the full setup is
-`EXCHANGE_DEMO_RUNBOOK.md`.
+Links, commands and expected results for each stage of the demo. The slide is
+`DEMO.html`; setup, test data and reset are in `README.md`.
 
 This setup runs without embedding servers: both portals read straight from
 Postgres. Lists are newest first, and A's list shows the note "Showing basic
@@ -33,7 +32,7 @@ The browser warns about the local certificate on 8443 and 8444 the first time; c
 | Network admin | A's aggregator, http://localhost:4100 | `netadmin@exchange-a.local`                                                              | Connects A to B                                          | http://localhost:8025 |
 | Network admin | B's aggregator, http://localhost:4101 | `netadmin@exchange-b.local`                                                              | Approves A's request                                     | http://localhost:8026 |
 
-Sign-in steps on either portal: **Existing user — Sign in** → enter the email → **Continue** → read the 6-digit code ("Your verification code") in that instance's Mailpit and type it; it signs in by itself. The aggregator console works the same way: **Existing user — Sign in** → email → **Continue** → code. It runs only when started (runbook step 6.1).
+Sign-in steps on either portal: **Existing user — Sign in** → enter the email → **Continue** → read the 6-digit code ("Your verification code") in that instance's Mailpit and type it; it signs in by itself. The aggregator console works the same way: **Existing user — Sign in** → email → **Continue** → code. It runs once started (README step 6).
 
 ### Terminal setup: two tabs, one per instance
 
@@ -44,8 +43,6 @@ own instance, so the two tabs read like two operators.
 **Tab A** (instance A, `exchange-a.local`):
 
 ```bash
-cd <parent>/aggregator-dpg/local-setup/exchange-demo
-export EXCHANGE_ADAPTER_DIR=../../bluedots-exchange/exchange-adapter
 SQL()  { docker exec signals-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$0"' "$1"; }
 SYNC() { curl -s -X POST localhost:8092/crawl/sync -H 'Content-Type: application/json' -d '{"exchangeId":"exchange-b.local"}' -w ' %{http_code}\n'; }
 LOG()  { docker logs exchange-a-adapter 2>&1 | grep -E 'record rejected|exchange synced' | tail -${1:-2}; }
@@ -55,8 +52,6 @@ RA()   { docker restart exchange-a-adapter >/dev/null && until curl -sf localhos
 **Tab B** (instance B, `exchange-b.local`):
 
 ```bash
-cd <parent>/aggregator-dpg/local-setup/exchange-demo
-export EXCHANGE_ADAPTER_DIR=../../bluedots-exchange/exchange-adapter
 SQL()  { docker exec signals-b-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$0"' "$1"; }
 ```
 
@@ -79,8 +74,7 @@ SQL()  { docker exec signals-b-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POS
 | A's job posting schema (`job_posting_1.0`), shown in the browser  | http://localhost:2742/api/v1/network/schema/blue_dot/provider/job_posting_1.0                                                                                         |
 | Both, as other exchanges fetch them (the browser downloads these) | https://localhost:8444/schemas/blue_dot/provider/job_posting_2.0/attributes.yaml and https://localhost:8443/schemas/blue_dot/provider/job_posting_1.0/attributes.yaml |
 | Source files                                                      | `local-setup/schemas/network.b.json` and `network.a.json`                                                                                                             |
-| What B offers to other exchanges                                  | https://localhost:8444/.well-known/schema-packs.json                                                                                                                  |
-| What A offers                                                     | https://localhost:8443/.well-known/schema-packs.json                                                                                                                  |
+| What each exchange offers                                         | Each console: **Exchange** → **This exchange** → **Record types offered**                                                                                             |
 
 | Expected |                                                                                                       |
 | -------- | ----------------------------------------------------------------------------------------------------- |
@@ -89,10 +83,10 @@ SQL()  { docker exec signals-b-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POS
 
 ## Stage 2: Transformation
 
-| What                                                            | Link                                                                                               |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| The mapping, as pasted in A's console (step 7 of the handshake) | `exchange-adapter/deploy/exchange/mappings/exchange-a.local/exchange-b.local/job_posting_2.0.yaml` |
-| After it is saved: A's console                                  | **Exchange** → Exchange B **Open** → **Data flow** → **View**                                      |
+| What                                                    | Link                                                                                               |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| The mapping, as pasted in A's console (stage 3, step 5) | `exchange-adapter/deploy/exchange/mappings/exchange-a.local/exchange-b.local/job_posting_2.0.yaml` |
+| After it is saved: A's console                          | **Exchange** → Exchange B **Open** → **Data flow** → **View**                                      |
 
 | B (`job_posting_2.0`)                                          | A (`job_posting_1.0`)                              | Conversion                        | On screen                                             |
 | -------------------------------------------------------------- | -------------------------------------------------- | --------------------------------- | ----------------------------------------------------- |
@@ -117,17 +111,16 @@ A value missing from `$types` gives no `natureOfJob`, which A requires, so A rej
 Every step is in the two aggregator consoles (network admins in the sign-in
 table). Run each step where shown, in this order.
 
-| #   | Where                    | Do                                                                                                                         | Expected                                                                                                                                                                      |
-| --- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | A's aggregator console   | Sign in, **Exchange**                                                                                                      | **This exchange**: Published, revision 1 (done at first start by `exchange-init`); a key fingerprint; **Packs offered** `job_posting_1.0`, `profile_1.0`; **Connect** enabled |
-| 2   | B's aggregator console   | Sign in, **Exchange**                                                                                                      | **This exchange**: Published, revision 1; **Packs offered** `job_posting_2.0`                                                                                                 |
-| 3   | A's aggregator console   | **Connect** → `exchange-b.local` → **Check**                                                                               | Exchange B, status Active, its key fingerprint, one pack: `blue_dot/provider/job_posting_2.0`                                                                                 |
-| 4   | A's aggregator console   | Tick the pack                                                                                                              | "No matching schema here: choose one of ours and add a mapping"; **Send request** disabled                                                                                    |
-| 5   | A's aggregator console   | **Our schema**: `blue_dot/provider/job_posting_1.0`; paste the text of `job_posting_2.0.yaml` into **Mapping** → **Check** | "The mapping checks (YAML)."                                                                                                                                                  |
-| 6   | A's aggregator console   | **Test on a sample record**; paste the text of `job_posting_2.0_v2.sample.json` → **Test with this sample**                | **Output (our schema)** in A's field names; "Our schema finds no errors in the output."                                                                                       |
-| 7   | A's aggregator console   | **Send request**                                                                                                           | **Requests** lists `exchange-b.local`, Sent, Pending, Delivered                                                                                                               |
-| 8   | B's aggregator console   | **Requests** → **Approve**                                                                                                 | **Waiting for your approval**: from `exchange-a.local`, asks for `blue_dot/provider/job_posting_2.0`; after Approve: Received, Granted                                        |
-| 9   | Both aggregator consoles | **Exchange**                                                                                                               | A: Exchange B Active, we copy `job_posting_2.0`; B: Exchange A Active, it copies `job_posting_2.0`                                                                            |
+| #   | Where                    | Do                                                                                                                         | Expected                                                                                                                                                                             |
+| --- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | A's aggregator console   | Sign in, **Exchange**                                                                                                      | **This exchange**: Published, revision 1 (done at first start by `exchange-init`); a key fingerprint; **Record types offered** `job_posting_1.0`, `profile_1.0`; **Connect** enabled |
+| 2   | B's aggregator console   | Sign in, **Exchange**                                                                                                      | **This exchange**: Published, revision 1; **Record types offered** `job_posting_2.0`                                                                                                 |
+| 3   | A's aggregator console   | **Connect** → `exchange-b.local` → **Check**                                                                               | Exchange B, status Active, its key fingerprint, one pack: `blue_dot/provider/job_posting_2.0`                                                                                        |
+| 4   | A's aggregator console   | Tick the pack                                                                                                              | "No matching schema here: choose one of ours and add a mapping"; **Send request** disabled                                                                                           |
+| 5   | A's aggregator console   | **Our schema**: `blue_dot/provider/job_posting_1.0`; paste the text of `job_posting_2.0.yaml` into **Mapping** → **Check** | "The mapping checks (YAML)."                                                                                                                                                         |
+| 6   | A's aggregator console   | **Send request**                                                                                                           | **Requests** lists `exchange-b.local`, Sent, Pending, Delivered                                                                                                                      |
+| 7   | B's aggregator console   | **Requests** → **Approve**                                                                                                 | **Waiting for your approval**: from `exchange-a.local`, asks for `blue_dot/provider/job_posting_2.0`; after Approve: Received, Granted                                               |
+| 8   | Both aggregator consoles | **Exchange**                                                                                                               | A: Exchange B Active, we copy `job_posting_2.0`; B: Exchange A Active, it copies `job_posting_2.0`                                                                                   |
 
 No registering, publishing, file placing or URL entry, and no restart.
 
@@ -175,7 +168,7 @@ No registering, publishing, file placing or URL entry, and no restart.
 
 ### Sync
 
-In this local setup A syncs from B every 5 seconds by itself, so `SYNC` is optional. In tab A:
+With the demo timings (README step 5.4) A syncs from B every 5 seconds by itself, so `SYNC` is optional. In tab A:
 
 ```bash
 SYNC        # 202; a 409 means a sync is running: wait a few seconds and repeat
@@ -278,7 +271,7 @@ Then in tab A:
 SYNC; sleep 10; LOG 6          # record rejected … natureOfJob: required, and one line with deleted=1 rejected=1
 ```
 
-To start the next demo from before the handshake instead: runbook step 11.1.
+To start the next demo from before the handshake instead: README step 8.1.
 
 ## If something goes wrong
 
@@ -287,5 +280,4 @@ To start the next demo from before the handshake instead: runbook step 11.1.
 | `SYNC` answers `409`                                  | A sync is running; wait a few seconds and repeat                                                  |
 | No sign-in code in Mailpit                            | Use B's Mailpit (8026), not A's (8025); refresh                                                   |
 | A's list or map doesn't show a change                 | Check `LOG` shows it was accepted; reload the page (the portal keeps a shown list for 90 seconds) |
-| An Adapter fails to start after a Docker restart      | Vault lost its keys: repeat the handshake (runbook step 6)                                        |
 | **Connect** disabled, **This exchange** not published | `exchange-init` has not finished: `docker logs exchange-a-init`; or **Publish** in the console    |

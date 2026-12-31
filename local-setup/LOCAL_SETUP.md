@@ -870,4 +870,4 @@ exchange afresh, stop `exchange-a-registry`, drop the `registry` database and
 start the stack again.
 
 **Two exchanges.** To connect two stacks like two deployments, use the demo in
-`exchange-demo/` (`README.md` there; runbook and checks alongside).
+`exchange-demo/` (`README.md` there: setup, and the Release 1 demo; Release 2 demo in `exchange-demo-r2/`).

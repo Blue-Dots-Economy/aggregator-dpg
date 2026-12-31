@@ -221,9 +221,10 @@ Releases go in this order: signals-search, then signals-dpg, then exchange-adapt
 
 ## Next
 
-| Document                                                             | For                                                |
-| -------------------------------------------------------------------- | -------------------------------------------------- |
-| `EXCHANGE_DEMO_RUNBOOK.md` (this folder)                             | Bring up two stacks and run the handshake and sync |
-| `EXCHANGE_MAPPING_DEMO_RUNBOOK.md` (this folder)                     | Fix a mapping and re-admit                         |
-| `exchange-adapter/docs/exchange/README.md`, `HANDSHAKE-DOCUMENTS.md` | Adapter commands, documents and settings           |
-| `signals-search/README.md`                                           | Exchange endpoints and settings                    |
+| Document                                                             | For                                            |
+| -------------------------------------------------------------------- | ---------------------------------------------- |
+| `../README.md`                                                       | Bring up the two stacks                        |
+| `../CHEATSHEET.md`                                                   | The handshake, sync and mapping fix, as a demo |
+| `exchange-adapter/docs/exchange/README.md`, `HANDSHAKE-DOCUMENTS.md` | Adapter commands, documents and settings       |
+| `docs/exchange/OPERATOR-CONSOLE.md` (aggregator-dpg)                 | The console's Exchange pages                   |
+| `signals-search/README.md`                                           | Exchange endpoints and settings                |

@@ -25,12 +25,12 @@ sequenceDiagram
 
 ## Before you start
 
-| Need                                                                                                                             | Where it is set up            |
-| -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| Both stacks running                                                                                                              | `README.md` §1                |
-| For steps 12–16: signals-search on both stacks, the `exchange-adapter` Keycloak client on both stacks, Keycloak and Mailpit on A | `README.md` §4, Adapter token |
-| For steps 17–21: the above, and `EXCHANGE_ADAPTER_CLIENT_SECRET` in `.env`                                                       | `README.md` §4, Sync          |
-| For steps 32–45: the above, `EXCHANGE_ACTIONS_ENABLED=true` for signals-api, and each stack's web app on its API front           | Steps 32–33                   |
+| Need                                                                                                                             | Where it is set up    |
+| -------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| Both stacks running                                                                                                              | `../README.md` step 4 |
+| For steps 12–16: signals-search on both stacks, the `exchange-adapter` Keycloak client on both stacks, Keycloak and Mailpit on A | `../README.md` step 5 |
+| For steps 17–21: the above, and `EXCHANGE_ADAPTER_CLIENT_SECRET` in `.env`                                                       | `../README.md` step 5 |
+| For steps 32–45: the above, `EXCHANGE_ACTIONS_ENABLED=true` for signals-api, and each stack's web app on its API front           | Steps 32–33           |
 
 Run every command from `aggregator-dpg/local-setup/exchange-demo`, in one terminal: the
 shortcuts in step 1 exist only in the shell that defines them.
@@ -308,8 +308,8 @@ In full, replace `HB` with
 
 Both stacks serve the same signals schemas, so no mapping is needed here. The
 normal route is the aggregator console: **Exchange** → **Connect**, where the
-mapping is written in the editor, checked and tested, and saved on the front door
-as a new file (`exchange-adapter/docs/exchange/OPERATOR-CONSOLE.md`). The
+mapping is written in the editor, checked, and saved on the front door
+as a new file (`docs/exchange/OPERATOR-CONSOLE.md` in aggregator-dpg). The
 Release 1 route below is for recovery. To record one by hand, place a JSONata mapping file (`jsonmapper` format) in
 `exchange-adapter/deploy/exchange/mappings/exchange-a.local/`, then admit B as a
 source again with `--map <B's schema> <A's schema> <mapping file URL>`:
@@ -362,7 +362,7 @@ sequenceDiagram
 ```
 
 Define `tok` in this terminal: `tok A` or `tok B` prints the Adapter's token
-from that stack's Keycloak (`README.md` §4, Adapter token).
+from that stack's Keycloak (`../README.md` step 5).
 
 ```bash
 tok() { curl -s "localhost:$([ "$1" = A ] && echo 8080 || echo 8180)/realms/bluedots/protocol/openid-connect/token" \
@@ -771,15 +771,14 @@ SELECT 'blue_dot','provider','job_posting_2.0','19000000-0000-4000-8000-00000000
 FROM \"user\" WHERE email IS NOT NULL LIMIT 1"
 ```
 
-The posting stores masks (`R***`, `987***`) in place of its hiring contact, and raw SQL cannot store the real values (the API keeps them encrypted). Before the actions steps, set a test contact through B's API, as in `exchange-demo/EXCHANGE_DEMO_RUNBOOK.md` step 7: make `test-provider-1-b@example.in` the owner, sign in at http://localhost:3000 and set Hiring Manager Name `Ravi Kumar`, Mobile `+919876500001`, Email `ravi.textiles@example.in` on the posting's edit page. Otherwise the seeker sees only masks after an acceptance.
+The posting stores masks (`R***`, `987***`) in place of its hiring contact, and raw SQL cannot store the real values (the API keeps them encrypted). Before the actions steps, set a test contact through B's API, as in `../README.md` step 7: make `test-provider-1-b@example.in` the owner, sign in at http://localhost:3000 and set Hiring Manager Name `Ravi Kumar`, Mobile `+919876500001`, Email `ravi.textiles@example.in` on the posting's edit page. Otherwise the seeker sees only masks after an acceptance.
 
 ## 30. Admit the 2.0 pack: first without a mapping, then with one
 
 This step uses the Release 1 commands. In the aggregator console the same is
 **Connect** → **Check** → tick the pack → **Our schema** → paste the mapping
-(the repository file below is the example) → **Test on a sample record**
-(`job_posting_2.0_v2.sample.json` beside it, when A does not copy the pack yet)
-→ **Send request**; B approves in **Requests**.
+(the repository file below is the example) → **Check** → **Send request**; B
+approves in **Requests**.
 
 ```bash
 P2=https://exchange-b.local/schemas/blue_dot/provider/job_posting_2.0/attributes.yaml
@@ -856,8 +855,8 @@ sequenceDiagram
 | `stack-b.env` | `ALLOWED_ORIGINS=http://localhost:3000,http://localhost:2743,http://localhost:2745`, `API_BASE_URL=http://localhost:2745` | B (without it, B's sign-in returns to `localhost:2742`, A's API)                                                                                                        |
 | `.env.search` | `EXCHANGE_ACTIONS_ENABLED=true` (next to `EXCHANGE_NETWORK_ID`)                                                           | A and B (both APIs read it)                                                                                                                                             |
 
-The `exchange-adapter` client and the pinned issuer: `README.md` §4,
-Adapter token. A running Keycloak also needs each front's sign-in return address
+The `exchange-adapter` client and the pinned issuer: `../README.md` step 5.
+A running Keycloak also needs each front's sign-in return address
 (`API_BASE_URL` only reaches a Keycloak created after it is set):
 
 ````bash
@@ -1067,12 +1066,12 @@ What crosses is each action message's `context` in clear and its `message.action
 | `error: the following arguments are required: command`    | Shortcut called without a command, or its body run on its own                         | Define the shortcuts (step 1), then call one with a command: `HA list`                      |
 | `command not found: HA` or `B`                            | New terminal: shortcuts exist only in the shell that defined them                     | Define them again (step 1)                                                                  |
 | `reaching the registry … Connection refused`              | Registry still starting                                                               | Wait about a minute                                                                         |
-| `run.sh: exchange-b-adapter is not running`               | Stack B not running                                                                   | `README.md` §1                                                                              |
+| `run.sh: exchange-b-adapter is not running`               | Stack B not running                                                                   | `../README.md` step 4                                                                       |
 | An answer right after suspend or remove                   | 60-second registry cache                                                              | Wait a minute and send again                                                                |
-| `register` fails: the registry did not store the key      | Vault recreated with a new key                                                        | Reset in `README.md` §5                                                                     |
+| `register` fails: the registry did not store the key      | Vault recreated with a new key                                                        | Reset in `../README.md` step 8                                                              |
 | `FORBIDDEN_CALLER` on sync, publish or purge              | The call carried an API key, not the Adapter's token                                  | Use `tok A` on 3100, `tok B` on 3101                                                        |
-| `curl localhost:3100/health` (or `3101`) fails            | signals-search not running on that stack                                              | `README.md` §4                                                                              |
-| `UNAUTHORIZED` `valid bearer token required` from search  | The token is another stack's, its issuer is not pinned, or the client secret is wrong | Use that stack's `tok`; `README.md` §4, Adapter token                                       |
+| `curl localhost:3100/health` (or `3101`) fails            | signals-search not running on that stack                                              | `../README.md` step 5                                                                       |
+| `UNAUTHORIZED` `valid bearer token required` from search  | The token is another stack's, its issuer is not pinned, or the client secret is wrong | Use that stack's `tok`; `../README.md` step 5                                               |
 | No `exchange synced` line after step 19                   | The sync stopped; nothing was deleted                                                 | `docker logs exchange-b-adapter 2>&1 \| grep catalogcrawler \| tail` shows why              |
 | `exchange synced` with `accepted=0` and no row in step 20 | A holds no live job posting, or the posting is not shareable                          | Step 17; check A's answer in step 18                                                        |
 | `202` for an exchange id that is not admitted             | `/crawl/sync` accepts any id; nothing is copied                                       | Use an id from `HB list`                                                                    |

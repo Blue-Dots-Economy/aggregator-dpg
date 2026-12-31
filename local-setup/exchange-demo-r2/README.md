@@ -40,17 +40,16 @@ separate browser profiles or private windows. The demo uses three portal users
 
 ## Before you start
 
-| Step | Action                                                                                                                                                                                                        | Check                                                                                            |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| 1    | Bring both stacks up as in `../exchange-demo/README.md` §1 and §4 (signals-search with the Adapter's token)                                                                                                   | `curl -s localhost:8092/health` and `localhost:8093/health` answer `bluedots-exchange-adapter`   |
-| 2    | signals-dpg's `.env` has `EXCHANGE_ACTIONS_ENABLED=true` and `EXCHANGE_ADAPTER_CLIENT_SECRET` set                                                                                                             | Without the first, an action on another exchange's record is refused `EXCHANGE_ACTIONS_DISABLED` |
-| 3    | Keep the mapping and its sample record at hand, from the exchange-adapter checkout: `deploy/exchange/mappings/exchange-a.local/exchange-b.local/job_posting_2.0_v2.yaml` and `job_posting_2.0_v2.sample.json` | -                                                                                                |
-| 4    | Reset an earlier run, first on A's portal: Asha withdraws any request still pending (My Actions → **⋯** → **Withdraw** → **Submit**)                                                                          | Done before step 5: the withdrawal is sent to B while the agreement still exists                 |
-| 5    | Then in each console: **Exchange** → **Open** the other exchange → **Remove**. This ends the agreement and deletes the copies                                                                                 | Each console shows "No exchanges connected yet"                                                  |
+| Step | Action                                                                                                                                             | Check                                                                                          |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 1    | Bring both stacks up, with the consoles and B's test postings and hiring contacts: `../exchange-demo/README.md` steps 1–7                          | `curl -s localhost:8092/health` and `localhost:8093/health` answer `bluedots-exchange-adapter` |
+| 2    | Keep the mapping at hand, from the exchange-adapter checkout: `deploy/exchange/mappings/exchange-a.local/exchange-b.local/job_posting_2.0_v2.yaml` | -                                                                                              |
+| 3    | Reset an earlier run, first on A's portal: Asha withdraws any request still pending (My Actions → **⋯** → **Withdraw** → **Submit**)               | Done before step 4: the withdrawal is sent to B while the agreement still exists               |
+| 4    | Then in each console: **Exchange** → **Open** the other exchange → **Remove**. This ends the agreement and deletes the copies                      | Each console shows "No exchanges connected yet"                                                |
 
 Earlier requests stay in My Actions, and earlier entries stay in the consoles' Requests
 and History. For an empty list, start from
-fresh stacks: `../exchange-demo/README.md` §5 (Stop, restart, reset).
+fresh stacks: `../exchange-demo/README.md` step 8.
 
 ## Good to know during the demo
 
@@ -60,4 +59,4 @@ fresh stacks: `../exchange-demo/README.md` §5 (Stop, restart, reset).
 | Consent                | An action on another exchange's record, and every answer to one, shows a notice that must be read to the end before the tick box unlocks. Each exchange records its own user's consent |
 | Status                 | B's answer reaches A at once; if A is down, it is resent for 24 hours                                                                                                                  |
 | Sync                   | Copies refresh on a schedule; **Sync now** starts one at once                                                                                                                          |
-| Schema changes         | Not part of this demo. A breaking change on B pauses that record type in A's console (`docs/exchange/OPERATOR-CONSOLE.md` in exchange-adapter)                                         |
+| Schema changes         | Not part of this demo. A breaking change on B pauses that record type in A's console (`docs/exchange/OPERATOR-CONSOLE.md` in this repo)                                                |

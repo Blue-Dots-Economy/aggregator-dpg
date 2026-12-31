@@ -27,7 +27,7 @@
 # (with COMPOSE_PROFILES=keycloak,search,exchange) is passed to both stacks;
 # stack-b.env changes B's ports, names and exchange id. EXCHANGE_TOPOLOGY=peer puts both
 # exchanges on the shared network and CA (docker-compose.peer.yml in
-# exchange-adapter). Runbook: EXCHANGE_DEMO_RUNBOOK.md; checks: EXCHANGE_VERIFY.md.
+# exchange-adapter). Setup: README.md; checks: dev/VERIFY.md.
 name: signals-dpg
 
 include:
