@@ -76,6 +76,18 @@ describe('loadParticipantConsent', () => {
       expect(readFileMock).not.toHaveBeenCalled();
     });
 
+    it('asks the API for the UI language, and sends no language when none is given', async () => {
+      existsSyncMock.mockReturnValue(false);
+      const fetchMock = vi.fn().mockResolvedValue(apiConsent(validDoc()));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      await loadParticipantConsent('kn');
+      await loadParticipantConsent();
+      const [, withLocale] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const [, without] = fetchMock.mock.calls[1] as [string, RequestInit];
+      expect(withLocale.headers).toEqual({ 'Accept-Language': 'kn' });
+      expect(without.headers).toBeUndefined();
+    });
+
     it('includes profileCreation from the API document', async () => {
       existsSyncMock.mockReturnValue(false);
       global.fetch = vi.fn().mockResolvedValue(

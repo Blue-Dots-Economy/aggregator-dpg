@@ -41,11 +41,13 @@ import {
 import { sniffIdentitySelectors } from './sniffer.js';
 import { applyUrlRule } from './uri-fields.js';
 import {
+  ConsentLocaleFileSchema,
   NetworkLanguagesSchema,
   NetworkLocaleFileSchema,
   buildEnglishLabels,
   localeFileLabels,
   mergeLabels,
+  type ConsentLocaleFile,
   type LabelTree,
 } from './labels.js';
 import { resolveConsentSourceOverride, resolveNetworkSourceOverride } from './paths.js';
@@ -197,7 +199,16 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
     const consentSource = yaml.aggregator.network.consent_source;
     if (consentSource) {
       const consent = await this.fetchConsent(consentSource);
-      if (consent) resolved.value.participantConsent = consent;
+      if (consent) {
+        resolved.value.participantConsent = consent;
+        const consentLabels = await this.loadConsentLabels(consentSource, labels.languages);
+        if (Object.keys(consentLabels.files).length > 0) {
+          resolved.value.participantConsentLabels = consentLabels.files;
+        }
+        if (consentLabels.warnings.length > 0) {
+          resolved.value.warnings = [...(resolved.value.warnings ?? []), ...consentLabels.warnings];
+        }
+      }
     }
 
     this.cached = resolved.value;
@@ -439,7 +450,7 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
    *
    * @param source - The `network.json` URL.
    * @param network - The parsed `network.json`.
-   * @returns Labels per language, the network's own language, and any warnings.
+   * @returns Labels per language, the network's own language, the other languages offered, and any warnings.
    */
   private async loadLabels(
     source: string,
@@ -447,6 +458,7 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
   ): Promise<{
     labels: Record<string, LabelTree>;
     defaultLocale: string;
+    languages: string[];
     warnings: NetworkConfigWarning[];
   }> {
     const warnings: NetworkConfigWarning[] = [];
@@ -484,7 +496,45 @@ export class FileNetworkConfigLoader extends NetworkConfigLoaderBase {
         });
       }
     }
-    return { labels, defaultLocale: languages.default, warnings };
+    return { labels, defaultLocale: languages.default, languages: others, warnings };
+  }
+
+  /**
+   * Loads `locales/consent.<lang>.json` beside the participant `consent.json`
+   * for each other language the network offers (signals-dpg#1277), in
+   * parallel. Same rules as {@link loadLabels}: never fails boot.
+   *
+   * @param consentSource - The participant `consent.json` URL.
+   * @param languages - The languages to load, other than the network's own.
+   * @returns The consent translations per language, and any warnings.
+   */
+  private async loadConsentLabels(
+    consentSource: string,
+    languages: readonly string[],
+  ): Promise<{ files: Record<string, ConsentLocaleFile>; warnings: NetworkConfigWarning[] }> {
+    const files: Record<string, ConsentLocaleFile> = {};
+    const warnings: NetworkConfigWarning[] = [];
+    const fetched = await Promise.all(
+      languages.map(async (locale) => ({
+        locale,
+        file: await this.fetchLocale(
+          new URL(`locales/consent.${locale}.json`, consentSource).toString(),
+          ConsentLocaleFileSchema,
+        ),
+      })),
+    );
+    for (const { locale, file } of fetched) {
+      if (file.kind === 'found') {
+        files[locale] = file.file;
+      } else if (file.kind !== 'missing') {
+        warnings.push({
+          path: `locales/consent.${locale}.json`,
+          code: 'LOCALE_FILE_DROPPED',
+          reason: file.kind === 'invalid' ? file.reason : 'unreachable, and no cached copy',
+        });
+      }
+    }
+    return { files, warnings };
   }
 
   /**

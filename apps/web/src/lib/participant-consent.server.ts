@@ -140,17 +140,19 @@ function shapeParticipantConsent(
 }
 
 /**
- * Fetches the participant consent document from the aggregator API.
+ * Fetches the participant consent document from the aggregator API, in the
+ * given language where a translation exists (signals-dpg#1277).
  *
  * Returns null on any failure or when there is no document.
  */
-async function loadFromApi(): Promise<ParticipantConsentFile | null> {
+async function loadFromApi(locale: string | undefined): Promise<ParticipantConsentFile | null> {
   const apiBase = process.env.API_BASE_URL ?? 'http://localhost:4000';
   const start = Date.now();
   try {
     const res = await fetch(`${apiBase}/v1/participant-consent`, {
       cache: 'no-store',
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      ...(locale ? { headers: { 'Accept-Language': locale } } : {}),
     });
     if (!res.ok) {
       logger.warn({
@@ -198,13 +200,15 @@ async function loadFromDisk(): Promise<ParticipantConsentFile | null> {
  * Prefers the API, then the on-disk copy. Returns null when neither is usable;
  * the form then shows a plain checkbox label. Never throws.
  *
+ * @param locale - The UI language; the API answers in it where the network has
+ *   a translation for the current version. The on-disk copy is English only.
  * @returns The versioned Terms/Privacy (+ profile-creation) content, or null.
  */
-export async function loadParticipantConsent(): Promise<ParticipantConsent | null> {
+export async function loadParticipantConsent(locale?: string): Promise<ParticipantConsent | null> {
   const supportEmail = process.env.CONSENT_SUPPORT_EMAIL?.trim() || DEFAULT_SUPPORT_EMAIL;
   // Consent problems must never throw to the page.
   try {
-    const fromApi = await loadFromApi();
+    const fromApi = await loadFromApi(locale);
     const shapedApi = fromApi ? shapeParticipantConsent(fromApi, supportEmail) : null;
     if (shapedApi) return shapedApi;
     // Fall back to the on-disk copy.

@@ -295,6 +295,7 @@ describe('PublicRegistrationPage (server component)', () => {
     const el = await PublicRegistrationPage({
       params: Promise.resolve({ org: 'acme', slug: 'winter25' }),
     });
+    expect(loadParticipantConsent).toHaveBeenCalledWith('en');
     expect(el.props.consentContent).toEqual({
       terms: { version: 1, title: 'T', content: 'c' },
       privacy: { version: 1, title: 'P', content: 'c' },

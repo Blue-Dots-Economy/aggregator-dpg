@@ -13,7 +13,7 @@
 
 import { z } from 'zod';
 import { LOCALE_CODE_PATTERN } from '@aggregator-dpg/shared-primitives/locale';
-import type { LabelTree } from './interface.js';
+import type { ConsentLocaleText, LabelTree } from './interface.js';
 
 export type { LabelTree };
 
@@ -362,4 +362,66 @@ export function localiseSchema<T extends object>(schema: T, labels: unknown): Lo
     }
   }
   return { schema: result, enumLabels: enumLabelsOut };
+}
+
+// ─── Participant consent (signals-dpg#1277) ──────────────────────────────────
+
+/** One translated consent version: a document's `title`/`content`, or a statement. */
+const ConsentTextSchema = z
+  .object({
+    title: z.string().optional(),
+    content: z.string().optional(),
+    statement: z.string().optional(),
+  })
+  .loose();
+
+/**
+ * A `locales/consent.<lang>.json` file beside `consent.json` (the same files
+ * Signals reads). Text is keyed by document and version number, so a
+ * translation only ever applies to the version it was made from.
+ */
+export const ConsentLocaleFileSchema = z
+  .object({
+    documents: z.record(z.string(), z.record(z.string(), ConsentTextSchema)).optional(),
+  })
+  .loose();
+export type ConsentLocaleFile = z.infer<typeof ConsentLocaleFileSchema>;
+
+const CONSENT_TEXT_KEYS = ['title', 'content', 'statement'] as const;
+
+/**
+ * Returns a copy of a participant `consent.json` with each version's text
+ * replaced by its translation, where the translation has that exact version.
+ *
+ * Versions, dates and every other field are unchanged, so the consent a
+ * participant records (document and version) is the same in every language.
+ *
+ * @param doc - The participant consent document.
+ * @param translation - The language's `locales/consent.<lang>.json`, or undefined.
+ * @returns The translated copy.
+ */
+export function localiseConsent<T extends object>(
+  doc: T,
+  translation: ConsentLocaleText | undefined,
+): T {
+  const result = structuredClone(doc);
+  const copy: unknown = result;
+  const translated = translation?.documents;
+  if (!translated || !isObject(copy) || !isObject(copy['documents'])) return result;
+  for (const [name, document] of Object.entries(copy['documents'])) {
+    const byVersion = translated[name];
+    if (!byVersion || !isObject(document) || !Array.isArray(document['versions'])) continue;
+    for (const version of document['versions']) {
+      if (!isObject(version)) continue;
+      const text = byVersion[String(version['version'])];
+      if (!text) continue;
+      for (const key of CONSENT_TEXT_KEYS) {
+        const value = text[key];
+        if (typeof value === 'string' && value.trim() !== '' && typeof version[key] === 'string') {
+          version[key] = value;
+        }
+      }
+    }
+  }
+  return result;
 }
