@@ -217,8 +217,8 @@ function settingsOf(state: ConfigEditorState): VcSettingsBody {
 
 /**
  * The credential provider keys the instance allows. Empty when it has none.
- * Null when the list could not be read: the settings of a config are then
- * neither shown, checked nor sent, so the saved values stay.
+ * Null when the list could not be read. In both cases the settings of a
+ * config are not edited and not sent, so the saved values stay.
  */
 export type AllowedProviders = readonly string[] | null;
 
@@ -273,7 +273,7 @@ function sameAttributes(
  * @param state - The editor's values.
  * @param schemaKeys - The attribute keys of the schema version, in display order.
  * @param providers - The credential provider keys the instance allows; null when they could not be read.
- * @returns The changed fields; empty when nothing changed. With no providers, `settings` is sent only to drop a saved provider, which the API refuses on every update; the saved template is kept. `settings` is never sent when the provider list could not be read.
+ * @returns The changed fields; empty when nothing changed. `settings` is sent only when the instance has providers and a value changed; otherwise the saved provider and template stay.
  */
 export function updateBody(
   saved: VerificationConfig,
@@ -284,12 +284,10 @@ export function updateBody(
   const name = state.name.trim();
   const description = state.description.trim() || null;
   const attributes = attributesOf(state, schemaKeys);
-  const settings =
-    providers && providers.length > 0
-      ? settingsOf(state)
-      : settingsOf({ ...state, provider: '', template: saved.credentialTemplate ?? '' });
+  const settings = settingsOf(state);
   const settingsChanged =
     providers !== null &&
+    providers.length > 0 &&
     ((settings.credential_provider ?? null) !== saved.credentialProvider ||
       (settings.credential_template ?? null) !== saved.credentialTemplate);
   return {

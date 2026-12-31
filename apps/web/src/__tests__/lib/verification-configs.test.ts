@@ -248,15 +248,12 @@ describe('updateBody', () => {
     expect(updateBody(config, state({ provider: '', template: '' }), keys, null)).toEqual({});
   });
 
-  it('drops a saved provider, and keeps the template, when the instance has no providers', () => {
-    expect(updateBody(config, state({ name: 'Renamed' }), keys, [])).toEqual({
-      name: 'Renamed',
-      settings: { credential_template: 'seeker-v1' },
-    });
+  it('never sends settings when the instance has no providers, so a saved provider stays', () => {
+    expect(updateBody(config, state(), keys, [])).toEqual({});
+    expect(updateBody(config, state({ name: 'Renamed' }), keys, [])).toEqual({ name: 'Renamed' });
+    expect(updateBody(config, state({ provider: '', template: '' }), keys, [])).toEqual({});
     const noTemplate = { ...config, credentialTemplate: null };
-    expect(updateBody(noTemplate, editorStateOf(noTemplate, keys), keys, [])).toEqual({
-      settings: {},
-    });
+    expect(updateBody(noTemplate, editorStateOf(noTemplate, keys), keys, [])).toEqual({});
   });
 });
 

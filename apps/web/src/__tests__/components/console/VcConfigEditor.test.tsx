@@ -207,6 +207,76 @@ describe('<VcConfigEditor />', () => {
       expect(screen.queryByText(copy.editor.providers_unavailable)).not.toBeInTheDocument();
     });
 
+    describe('when the instance has no providers and the saved config names one', () => {
+      const saved: VerificationConfig = {
+        ...config,
+        credentialProvider: 'ooru',
+        credentialTemplate: 'seeker-v1',
+      };
+
+      it('shows the saved provider and template as text, with a note that they are kept', () => {
+        renderEditor({ mode: 'edit', source: saved, providers: [] });
+        expect(screen.queryByLabelText(copy.fields.provider)).not.toBeInTheDocument();
+        expect(screen.queryByLabelText(copy.fields.template)).not.toBeInTheDocument();
+        expect(screen.getByText(copy.fields.provider)).toBeInTheDocument();
+        expect(screen.getByText('ooru')).toBeInTheDocument();
+        expect(screen.getByText(copy.fields.template)).toBeInTheDocument();
+        expect(screen.getByText('seeker-v1')).toBeInTheDocument();
+        expect(screen.getByText(copy.editor.provider_kept)).toBeInTheDocument();
+        expect(screen.queryByText(copy.editor.provider_not_copied)).not.toBeInTheDocument();
+        expect(screen.queryByText(copy.editor.providers_unavailable)).not.toBeInTheDocument();
+      });
+
+      it('leaves out the template line when the config has none', () => {
+        renderEditor({
+          mode: 'edit',
+          source: { ...saved, credentialTemplate: null },
+          providers: [],
+        });
+        expect(screen.getByText('ooru')).toBeInTheDocument();
+        expect(screen.queryByText(copy.fields.template)).not.toBeInTheDocument();
+      });
+
+      it('sends nothing on Save without a change', async () => {
+        global.fetch = vi.fn();
+        renderEditor({ mode: 'edit', source: saved, providers: [] });
+        fireEvent.click(save());
+        await waitFor(() => expect(push).toHaveBeenCalledWith(TAB));
+        expect(global.fetch).not.toHaveBeenCalled();
+      });
+
+      it('sends only the name when the name changed', async () => {
+        global.fetch = vi.fn(async () => json(record));
+        renderEditor({ mode: 'edit', source: saved, providers: [] });
+        typeName('Renamed');
+        fireEvent.click(save());
+        await waitFor(() => expect(push).toHaveBeenCalledWith(TAB));
+        expect(sent().body).toEqual({ name: 'Renamed' });
+      });
+
+      it('says on a copy that the provider is not carried over, and creates without settings', async () => {
+        global.fetch = vi.fn(async () => json(record, 201));
+        renderEditor({ mode: 'copy', source: saved, providers: [] });
+        expect(screen.getByText('ooru')).toBeInTheDocument();
+        expect(screen.getByText(copy.editor.provider_not_copied)).toBeInTheDocument();
+        expect(screen.queryByText(copy.editor.provider_kept)).not.toBeInTheDocument();
+        fireEvent.click(save());
+        await waitFor(() => expect(push).toHaveBeenCalledWith(TAB));
+        expect(sent().body).not.toHaveProperty('settings');
+      });
+    });
+
+    it('shows no note when the instance has no providers and the saved config names none', () => {
+      renderEditor({
+        mode: 'edit',
+        source: { ...config, credentialProvider: null, credentialTemplate: 'seeker-v1' },
+        providers: [],
+      });
+      expect(screen.queryByText(copy.editor.provider_kept)).not.toBeInTheDocument();
+      expect(screen.queryByText(copy.fields.provider)).not.toBeInTheDocument();
+      expect(screen.queryByText('seeker-v1')).not.toBeInTheDocument();
+    });
+
     describe('when the provider list could not be read', () => {
       const saved: VerificationConfig = {
         ...config,
@@ -526,22 +596,6 @@ describe('<VcConfigEditor />', () => {
       fireEvent.click(save());
       expect(await screen.findByText(messages.console.errors.generic)).toBeInTheDocument();
       expect(nameInput()).toHaveAttribute('aria-invalid', 'true');
-    });
-
-    it('drops a saved provider when the instance has none, so the save is accepted', async () => {
-      global.fetch = vi.fn(async () => json(record));
-      renderEditor({
-        mode: 'edit',
-        source: { ...config, credentialProvider: 'ooru', credentialTemplate: 'seeker-v1' },
-        providers: [],
-      });
-      typeName('Renamed');
-      fireEvent.click(save());
-      await waitFor(() => expect(push).toHaveBeenCalledWith(TAB));
-      expect(sent().body).toEqual({
-        name: 'Renamed',
-        settings: { credential_template: 'seeker-v1' },
-      });
     });
 
     it('says someone else changed the config on a 412, and reloads on request', async () => {
