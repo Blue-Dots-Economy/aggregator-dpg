@@ -191,7 +191,7 @@ describe('<VoiceOrFormView /> first screen', () => {
     expect(screen.getByText('Already registered?')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sign in with OTP' })).toHaveAttribute(
       'href',
-      SIGNALS_URL,
+      `${SIGNALS_URL}?lang=en`,
     );
   });
 
@@ -296,7 +296,7 @@ describe('<VoiceOrFormView /> voice request', () => {
       'tel:+911234567890',
     );
     await user.click(screen.getByRole('button', { name: call.continue_to_signals }));
-    expect(navigateMock).toHaveBeenCalledWith(SIGNALS_URL);
+    expect(navigateMock).toHaveBeenCalledWith(`${SIGNALS_URL}?lang=en`);
   });
 
   it('shows "You already have an account" for an existing one', async () => {
@@ -326,7 +326,7 @@ describe('<VoiceOrFormView /> voice request', () => {
     expect(navigateMock).not.toHaveBeenCalled();
     setVisibility('hidden');
     setVisibility('visible');
-    expect(navigateMock).toHaveBeenCalledWith(SIGNALS_URL);
+    expect(navigateMock).toHaveBeenCalledWith(`${SIGNALS_URL}?lang=en`);
   });
 
   it('hides the call form and keeps the form option on 409 VOICE_BOT_UNAVAILABLE', async () => {
@@ -402,7 +402,7 @@ describe('<VoiceOrFormView /> under 18', () => {
       });
     }
     expect(navigateMock).toHaveBeenCalledTimes(1);
-    expect(navigateMock).toHaveBeenCalledWith(SIGNALS_URL);
+    expect(navigateMock).toHaveBeenCalledWith(`${SIGNALS_URL}?lang=en`);
   });
 
   it('opens the Signals page at once on "Go now"', async () => {
@@ -411,7 +411,7 @@ describe('<VoiceOrFormView /> under 18', () => {
     renderView({ consentContent: CONSENT_CONTENT });
     await chooseOption(screen.getByLabelText(new RegExp(call.year_of_birth_label)), MINOR_YEAR);
     await user.click(screen.getByRole('button', { name: 'Go now' }));
-    expect(navigateMock).toHaveBeenCalledWith(SIGNALS_URL);
+    expect(navigateMock).toHaveBeenCalledWith(`${SIGNALS_URL}?lang=en`);
   });
 
   it('removes the notice when the year is changed to an adult one', async () => {

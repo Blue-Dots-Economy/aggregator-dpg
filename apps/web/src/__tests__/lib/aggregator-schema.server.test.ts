@@ -7,6 +7,9 @@ vi.mock('node:fs/promises', () => ({
   default: { readFile: readFileMock },
 }));
 
+const getLocaleMock = vi.fn(async () => 'en');
+vi.mock('next-intl/server', () => ({ getLocale: getLocaleMock }));
+
 const { resolveAggregatorSchemaPath, patchTypeFromNetwork, loadRegistrationSchema } =
   await import('@/lib/aggregator-schema.server');
 
@@ -230,6 +233,29 @@ describe('loadRegistrationSchema', () => {
   afterEach(() => {
     globalThis.fetch = origFetch;
     readFileMock.mockReset();
+  });
+
+  it('translates the network domain options too, after patching them (signals-dpg#809)', async () => {
+    getLocaleMock.mockResolvedValueOnce('hi');
+    readFileMock.mockImplementation(async (file: string) => {
+      if (file.endsWith(path.join('locales', 'hi.json'))) {
+        return JSON.stringify({ text: { Seekers: 'नौकरी चाहने वाले' } });
+      }
+      return file.endsWith('.ui.json')
+        ? JSON.stringify({ type: {} })
+        : JSON.stringify({ type: 'object', properties: { type: { enum: ['old'] } } });
+    });
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ domains: [{ id: 'seeker', label: 'Seekers' }] }), {
+        status: 200,
+      }),
+    ) as unknown as typeof fetch;
+    const { schema, uiSchema } = await loadRegistrationSchema();
+    expect(uiSchema['type']).toEqual({ 'ui:enumNames': ['नौकरी चाहने वाले'] });
+    expect(schema.properties?.['type']).toMatchObject({
+      enum: ['seeker'],
+      oneOf: [{ const: 'seeker', title: 'नौकरी चाहने वाले' }],
+    });
   });
 
   it('loads schema + uiSchema and patches the type enum', async () => {

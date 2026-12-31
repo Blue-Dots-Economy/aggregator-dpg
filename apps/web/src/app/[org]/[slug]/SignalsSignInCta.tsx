@@ -5,7 +5,7 @@
  * participant who already has a Signals account.
  */
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { resolveSignalsCta } from '@aggregator-dpg/network-config/signals-cta';
 import { useAggregatorConfig, DEFAULT_AGGREGATOR_CONFIG } from '../../../hooks/useAggregatorConfig';
 
@@ -53,16 +53,31 @@ export function navigateToSignals(url: string): void {
 }
 
 /**
+ * Adds the portal's UI language to a Signals UI URL as `lang`, which the
+ * Signals UI reads first, so the participant stays in the language they chose.
+ *
+ * @param url - An absolute Signals UI URL.
+ * @param locale - The current UI language.
+ * @returns The URL with `lang` set.
+ */
+export function withLanguage(url: string, locale: string): string {
+  const target = new URL(url);
+  target.searchParams.set('lang', locale);
+  return target.toString();
+}
+
+/**
  * The domain's Signals UI URL, or `null` when none is configured or it is unsafe.
  *
  * Not gated by the link's `signals_cta` setting: the voice page sends an
  * under-18 participant, and a participant who has called, to Signals either way.
  *
  * @param domain - The link's domain id (e.g. `seeker`).
- * @returns The configured Signals UI URL, or `null`.
+ * @returns The configured Signals UI URL with the UI language as `lang`, or `null`.
  */
 export function useSignalsUiUrl(domain: string): string | null {
   const { data: cfg = DEFAULT_AGGREGATOR_CONFIG } = useAggregatorConfig();
+  const locale = useLocale();
   const urls = cfg.signals_ui_urls;
   const url = urls && Object.hasOwn(urls, domain) ? urls[domain] : undefined;
   if (!url) return null;
@@ -73,7 +88,7 @@ export function useSignalsUiUrl(domain: string): string | null {
     );
     return null;
   }
-  return url;
+  return withLanguage(url, locale);
 }
 
 /**

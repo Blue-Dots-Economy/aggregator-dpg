@@ -10,7 +10,7 @@
  */
 
 import 'server-only';
-import { loadConsentConfig } from '@aggregator-dpg/config-loader/fs';
+import { loadTranslatedConsentConfig } from './consent-translation.server';
 
 /** Current-version attestation copy shown before a bulk upload. */
 export interface BulkAttestationContent {
@@ -47,7 +47,7 @@ async function loadBulkUploadDocument(
   const network = process.env.AGGREGATOR_NETWORK?.trim() || 'blue_dot';
   const brand = process.env.AGGREGATOR_BRAND?.trim() || undefined;
   try {
-    const cfg = await loadConsentConfig(network, brand);
+    const cfg = await loadTranslatedConsentConfig(network, brand);
     const doc = cfg.audiences.aggregator.documents[name];
     if (!doc?.versions?.length) return null;
     const v = doc.versions.find((x) => x.version === doc.current_version) ?? doc.versions[0];

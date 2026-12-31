@@ -6,7 +6,7 @@
  */
 
 import 'server-only';
-import { loadConsentConfig } from '@aggregator-dpg/config-loader/fs';
+import { loadTranslatedConsentConfig } from '@/lib/consent-translation.server';
 import { logger } from '../../../lib/logger';
 import type { ConsentDocContent } from '../../../components/consent/consent-types';
 
@@ -23,7 +23,7 @@ export async function loadConsentContent(): Promise<{
   const network = process.env.AGGREGATOR_NETWORK?.trim() || 'blue_dot';
   const brand = process.env.AGGREGATOR_BRAND?.trim() || undefined;
   try {
-    const cfg = await loadConsentConfig(network, brand);
+    const cfg = await loadTranslatedConsentConfig(network, brand);
 
     const pickDoc = (doc: {
       current_version: number;

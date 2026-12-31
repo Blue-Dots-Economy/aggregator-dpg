@@ -15,7 +15,8 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { RJSFSchema } from '@rjsf/utils';
-import { aggregatorSchemaRelPaths } from './config-paths';
+import { aggregatorConfigRoots, aggregatorSchemaRelPaths } from './config-paths';
+import { localiseFormPair } from './aggregator-form-text.server';
 
 /** Parsed registration schema pair (JSON Schema + RJSF UI schema). */
 export interface AggregatorSchemaPair {
@@ -33,11 +34,7 @@ export interface AggregatorSchemaPair {
  * @returns Absolute path to the most specific schema file that exists.
  */
 export function resolveAggregatorSchemaPath(file: string): string {
-  const roots = [
-    path.resolve(process.cwd(), '../../config'),
-    path.resolve(process.cwd(), '../config'),
-    path.resolve(process.cwd(), 'config'),
-  ];
+  const roots = aggregatorConfigRoots();
   const rel = aggregatorSchemaRelPaths(file);
   // Most specific path first, across all roots.
   const candidates = rel.flatMap((r) => roots.map((root) => path.join(root, r)));
@@ -104,5 +101,6 @@ export async function loadRegistrationSchema(): Promise<AggregatorSchemaPair> {
   const schema = applyUrlRule(parseJsonSchema(schemaRaw));
   const uiSchema = parseJsonObject(uiSchemaRaw);
   await patchTypeFromNetwork(schema, uiSchema);
-  return { schema, uiSchema };
+  // Translate last, so the network's domain options are translated too.
+  return localiseFormPair({ schema, uiSchema });
 }

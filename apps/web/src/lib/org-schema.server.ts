@@ -11,6 +11,7 @@ import { readFile } from 'node:fs/promises';
 import { parseJsonObject, parseJsonSchema } from './json-object';
 import type { RJSFSchema } from '@rjsf/utils';
 import { resolveAggregatorSchemaPath } from './aggregator-schema.server';
+import { localiseFormPair } from './aggregator-form-text.server';
 import { networkDomains } from './console-domains.server';
 import { applyNetworkDomains } from './org-schema';
 
@@ -40,5 +41,6 @@ export async function loadOrgSchema(): Promise<LoadedOrgSchema | null> {
   } catch {
     return null;
   }
-  return applyNetworkDomains(raw.schema, raw.uiSchema, await networkDomains());
+  // Translate last, so the network's domain options are translated too.
+  return localiseFormPair(applyNetworkDomains(raw.schema, raw.uiSchema, await networkDomains()));
 }

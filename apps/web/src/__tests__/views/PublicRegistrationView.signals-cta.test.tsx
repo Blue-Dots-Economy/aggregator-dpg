@@ -231,7 +231,7 @@ describe('pre-form registration chooser', () => {
       submissionShape: 'account_and_profile',
     });
     const link = signInLink();
-    expect(link).toHaveAttribute('href', 'https://signals-provider.example/auth/login');
+    expect(link).toHaveAttribute('href', 'https://signals-provider.example/auth/login?lang=en');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
@@ -340,7 +340,7 @@ describe('pre-form registration chooser', () => {
       submissionShape: 'account_and_profile',
     });
     expect(screen.getByTestId('registration-chooser')).toBeInTheDocument();
-    expect(signInLink()).toHaveAttribute('href', 'http://localhost:5173/auth/login');
+    expect(signInLink()).toHaveAttribute('href', 'http://localhost:5173/auth/login?lang=en');
   });
 
   it('shows neither surface until the aggregator config resolves', () => {
@@ -354,5 +354,17 @@ describe('pre-form registration chooser', () => {
     expect(screen.getByTestId('public-reg-loading')).toBeInTheDocument();
     expect(screen.queryByTestId('registration-chooser')).toBeNull();
     expect(screen.queryByTestId('rjsf-shim')).toBeNull();
+  });
+});
+
+describe('withLanguage (Signals hand-off keeps the UI language)', () => {
+  it('sets lang, keeping the rest of the URL', async () => {
+    const { withLanguage } = await import('@/app/[org]/[slug]/SignalsSignInCta');
+    expect(withLanguage('https://signals.example/auth/login', 'kn')).toBe(
+      'https://signals.example/auth/login?lang=kn',
+    );
+    expect(withLanguage('https://signals.example/auth/login?next=%2Fhome&lang=en', 'hi')).toBe(
+      'https://signals.example/auth/login?next=%2Fhome&lang=hi',
+    );
   });
 });
