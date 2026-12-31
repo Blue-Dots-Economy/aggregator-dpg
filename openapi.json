@@ -17793,11 +17793,40 @@
                           "items": {
                             "type": "string"
                           },
-                          "description": "Keys of the credential providers a verification config may name."
+                          "description": "Keys of the credential providers a VC config may name: those enabled for `vc`."
+                        },
+                        "providers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string"
+                              },
+                              "uses": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "verification",
+                                    "vc"
+                                  ]
+                                },
+                                "description": "What the provider is enabled for; at least one."
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "uses"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The credential providers of the deployment, in the order of the setting."
                         }
                       },
                       "required": [
-                        "credential_providers"
+                        "credential_providers",
+                        "providers"
                       ],
                       "additionalProperties": false
                     }

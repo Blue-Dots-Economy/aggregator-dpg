@@ -2303,21 +2303,37 @@ describe('console routes /v1/user, /v1/org', () => {
           "profile_types[].identity_fields.phone",
           "profile_types[].item_type",
           "verification.credential_providers[]",
+          "verification.providers[]",
         ]
       `);
     });
 
-    it('lists the credential providers the deployment allows', async () => {
+    it('lists the credential providers with their uses, and the keys a VC config may name', async () => {
       const saved = config.CREDENTIAL_PROVIDERS;
-      const providers = async () =>
+      const verification = async () =>
         z
-          .object({ verification: z.object({ credential_providers: z.array(z.string()) }) })
-          .parse((await get('/v1/instance/settings', 'na')).json()).verification
-          .credential_providers;
+          .object({
+            verification: z.object({
+              credential_providers: z.array(z.string()),
+              providers: z.array(z.object({ key: z.string(), uses: z.array(z.string()) })),
+            }),
+          })
+          .parse((await get('/v1/instance/settings', 'na')).json()).verification;
       try {
-        expect(await providers()).toEqual([]);
-        config.CREDENTIAL_PROVIDERS = ['ooru', 'cred-issuer-2'];
-        expect(await providers()).toEqual(['ooru', 'cred-issuer-2']);
+        expect(await verification()).toEqual({ credential_providers: [], providers: [] });
+        config.CREDENTIAL_PROVIDERS = [
+          { key: 'ooru', uses: ['vc'] },
+          { key: 'snap-kyc', uses: ['verification'] },
+          { key: 'acme', uses: ['verification', 'vc'] },
+        ];
+        expect(await verification()).toEqual({
+          credential_providers: ['ooru', 'acme'],
+          providers: [
+            { key: 'ooru', uses: ['vc'] },
+            { key: 'snap-kyc', uses: ['verification'] },
+            { key: 'acme', uses: ['verification', 'vc'] },
+          ],
+        });
       } finally {
         config.CREDENTIAL_PROVIDERS = saved;
       }

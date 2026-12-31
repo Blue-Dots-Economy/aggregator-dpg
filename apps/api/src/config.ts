@@ -25,35 +25,81 @@ export const VerificationConfigCacheTimeoutSchema = z.coerce.number().int().posi
 /** A credential provider key: lower-case letters and digits, in groups joined by single hyphens. */
 const CREDENTIAL_PROVIDER_KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+/** What a credential provider can be enabled for, in the order they are listed. */
+export const CREDENTIAL_PROVIDER_USES = ['verification', 'vc'] as const;
+export type CredentialProviderUse = (typeof CREDENTIAL_PROVIDER_USES)[number];
+
+/** One credential provider of the deployment and what it is enabled for. */
+export interface CredentialProvider {
+  readonly key: string;
+  /** At least one use, in the order of `CREDENTIAL_PROVIDER_USES`. */
+  readonly uses: readonly CredentialProviderUse[];
+}
+
+/** Separates a provider key from its uses in a `CREDENTIAL_PROVIDERS` entry. */
+const PROVIDER_USES_SEPARATOR = ':';
+
+/** Separates the uses of one `CREDENTIAL_PROVIDERS` entry. */
+const PROVIDER_USE_SEPARATOR = '+';
+
 /**
- * Parses `CREDENTIAL_PROVIDERS`: a comma-separated list of provider keys.
+ * Parses `CREDENTIAL_PROVIDERS`: a comma-separated list of `key:uses` entries.
  *
- * Entries are trimmed, empty entries are dropped and a repeated key is kept
- * once. A key that is not lower-case kebab-case fails the parse. The list is
- * frozen.
+ * `uses` is `verification`, `vc` or `verification+vc`. Entries and their parts
+ * are trimmed and empty entries are dropped. The parse fails for a key that
+ * is not lower-case kebab-case, an entry without a use, an unknown or
+ * repeated use and a repeated key. The list and its entries are frozen.
  */
 export const CredentialProvidersSchema = z
   .string()
   .default('')
-  .transform((raw, ctx): readonly string[] => {
-    const keys = [
-      ...new Set(
-        raw
-          .split(',')
-          .map((entry) => entry.trim())
-          .filter(Boolean),
-      ),
-    ];
-    for (const key of keys) {
+  .transform((raw, ctx): readonly CredentialProvider[] => {
+    const providers: CredentialProvider[] = [];
+    const refuse = (entry: string, reason: string) =>
+      ctx.addIssue({ code: 'custom', message: `CREDENTIAL_PROVIDERS entry "${entry}" ${reason}` });
+    const entries = raw
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== '');
+    for (const entry of entries) {
+      const [key = '', usesPart, ...rest] = entry
+        .split(PROVIDER_USES_SEPARATOR)
+        .map((part) => part.trim());
       if (!CREDENTIAL_PROVIDER_KEY_PATTERN.test(key)) {
-        ctx.addIssue({
-          code: 'custom',
-          message: `CREDENTIAL_PROVIDERS entry "${key}" must be lower-case kebab-case`,
-        });
+        refuse(entry, 'must start with a lower-case kebab-case key');
+        continue;
       }
+      if (usesPart === undefined || rest.length > 0) {
+        refuse(entry, 'must be key:uses, where uses is verification, vc or verification+vc');
+        continue;
+      }
+      const given = usesPart.split(PROVIDER_USE_SEPARATOR).map((use) => use.trim());
+      const uses = CREDENTIAL_PROVIDER_USES.filter((use) => given.includes(use));
+      if (uses.length !== given.length) {
+        refuse(entry, 'must list verification, vc or verification+vc, each once');
+        continue;
+      }
+      if (providers.some((provider) => provider.key === key)) {
+        refuse(entry, 'repeats a provider key');
+        continue;
+      }
+      providers.push(Object.freeze({ key, uses: Object.freeze(uses) }));
     }
-    return Object.freeze(keys);
+    return Object.freeze(providers);
   });
+
+/**
+ * Returns the keys of the providers enabled for one use.
+ *
+ * @param providers - The parsed `CREDENTIAL_PROVIDERS`.
+ * @param use - The use to filter by.
+ */
+export function providerKeysFor(
+  providers: readonly CredentialProvider[],
+  use: CredentialProviderUse,
+): string[] {
+  return providers.filter((provider) => provider.uses.includes(use)).map(({ key }) => key);
+}
 
 const ConfigSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -391,8 +437,10 @@ const ConfigSchema = z.object({
    */
   VERIFICATION_CONFIG_CACHE_TIMEOUT_MS: VerificationConfigCacheTimeoutSchema,
   /**
-   * Keys of the credential providers a `vc` verification config may name,
-   * comma-separated. Empty: no config may name a provider.
+   * The credential providers of the deployment and what each is enabled for:
+   * comma-separated `key:uses` entries, `uses` being `verification`, `vc` or
+   * `verification+vc`. A `vc` verification config may name only a provider
+   * enabled for `vc`. Empty: no providers.
    */
   CREDENTIAL_PROVIDERS: CredentialProvidersSchema,
 });

@@ -37,7 +37,7 @@ import {
   type VerificationConfigFieldError,
 } from '@aggregator-dpg/network-config/verification-config';
 import { verificationConfigHash } from '@aggregator-dpg/network-config/verification-config-hash';
-import { config } from '../config.js';
+import { config, providerKeysFor } from '../config.js';
 import { httpError, type HttpError } from '../errors/http-error.js';
 import { errorResponses } from '../errors/openapi.js';
 import { isNetworkAdmin, requireActor } from '../services/auth/actor/index.js';
@@ -192,7 +192,7 @@ async function checkContext(): Promise<VerificationConfigContext> {
     profileTypes = buildProfileTypeKeys(cfg);
     profileTypeKeysByConfig.set(cfg, profileTypes);
   }
-  return { profileTypes, credentialProviders: config.CREDENTIAL_PROVIDERS };
+  return { profileTypes, credentialProviders: providerKeysFor(config.CREDENTIAL_PROVIDERS, 'vc') };
 }
 
 /** The attribute keys of one scope; none when the profile type or schema version is not loaded. */
