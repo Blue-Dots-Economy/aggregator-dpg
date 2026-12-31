@@ -542,6 +542,50 @@ describe('RayaVoiceProvider', () => {
     expect(createBody.contacts[0].country_code).toBe('+91');
   });
 
+  it('keeps the cleaned contact values when a variable has the same name as a Raya contact key', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, CREATE_OK_BODY))
+      .mockResolvedValueOnce(jsonResponse(200, START_OK_BODY));
+
+    const provider = new RayaVoiceProvider({
+      baseUrl: 'https://raya.example.com/api',
+      apiKey: 'key-abc',
+      acquireSlot: vi.fn().mockResolvedValue(undefined),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await provider.dispatch(
+      baseInput({
+        contacts: [
+          {
+            ref: 'i1',
+            name: 'Asha',
+            phone: '9000000001',
+            countryCode: '91',
+            variables: {
+              contact_name: 'Asha Enterprises',
+              contact_phone: '+91 90000 00001',
+              country_code: 'IN',
+              ref: 'other',
+              services_offered: 'Training',
+            },
+          },
+        ],
+      }),
+    );
+
+    const [, createInit] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    const createBody = JSON.parse(createInit.body as string);
+    expect(createBody.contacts[0]).toEqual({
+      contact_name: 'Asha',
+      contact_phone: '9000000001',
+      country_code: '91',
+      ref: 'i1',
+      services_offered: 'Training',
+    });
+  });
+
   it('applies the full error-row mapping ruleset: explicit message, field-fallback, "rejected"-fallback, duplicate rows, and out-of-range rows', async () => {
     const input = baseInput({
       contacts: [

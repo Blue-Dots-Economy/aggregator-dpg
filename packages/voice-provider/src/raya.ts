@@ -282,12 +282,14 @@ export class RayaVoiceProvider extends VoiceProviderBase {
       const createResult = await this.request(RayaCreateBatchResponseSchema, 'POST', '/batch', {
         agent_id: input.agentRef,
         batch_name: input.batchName,
+        // Variables first: a profile field named like a Raya contact key (a
+        // provider's own `contact_phone`) must not overwrite the cleaned value.
         contacts: input.contacts.map((c) => ({
+          ...c.variables,
           contact_name: c.name,
           contact_phone: c.phone,
           ...(c.countryCode ? { country_code: c.countryCode } : {}),
           ref: c.ref,
-          ...c.variables,
         })),
       });
       if (!createResult.success) return err(attachRejectedContacts(createResult.error, input));
