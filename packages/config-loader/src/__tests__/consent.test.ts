@@ -428,6 +428,39 @@ describe('loadConsentTranslation', () => {
     });
   });
 
+  it("skips the network's translation of a document the brand defines itself", async () => {
+    writeConsentFile(tmpDir, 'blue_dot');
+    const brandDir = join(tmpDir, 'config', 'blue_dot', 'ka-dhwd', 'schemas', 'aggregator');
+    mkdirSync(brandDir, { recursive: true });
+    writeFileSync(
+      join(brandDir, 'consent.json'),
+      JSON.stringify({
+        audiences: { org: { documents: { terms: makeAudience().documents.terms } } },
+      }),
+      'utf8',
+    );
+    writeTranslation(
+      tmpDir,
+      'kn',
+      {
+        audiences: {
+          org: {
+            documents: {
+              terms: { '1': { title: 'ನೆಟ್‌ವರ್ಕ್', content: 'a' } },
+              privacy: { '1': { title: 'ಗೌಪ್ಯತೆ', content: 'b' } },
+            },
+          },
+        },
+      },
+      'blue_dot',
+    );
+    expect(await loadConsentTranslation('blue_dot', 'kn', 'ka-dhwd', tmpDir)).toEqual({
+      audiences: {
+        org: { documents: { privacy: { '1': { title: 'ಗೌಪ್ಯತೆ', content: 'b' } } } },
+      },
+    });
+  });
+
   it('returns null for English, a malformed code, or no file', async () => {
     writeConsentFile(tmpDir, 'blue_dot');
     writeTranslation(tmpDir, 'hi', terms('शर्तें'), 'blue_dot');

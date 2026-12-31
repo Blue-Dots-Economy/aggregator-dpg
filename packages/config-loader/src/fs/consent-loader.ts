@@ -128,7 +128,9 @@ export async function loadConsentConfig(
  * Loads the translation of the aggregator consent for one language
  * (signals-dpg#1277): `locales/consent.<locale>.json` beside the
  * `consent.json` that {@link loadConsentConfig} reads, with the brand's file
- * merged over the network's the same way. `__SUPPORT_EMAIL__` is filled in.
+ * merged over the network's the same way. A document the brand's own
+ * `consent.json` defines takes only the brand's translation. `__SUPPORT_EMAIL__`
+ * is filled in.
  *
  * The file mirrors `consent.json`: `audiences.<audience>.documents.<doc>.<version>`
  * holding `title` and `content`, so a translation applies only to the version
@@ -159,8 +161,17 @@ export async function loadConsentTranslation(
   const files = [localeFile(...baseDirs)];
   if (brand !== undefined) files.push(localeFile(network, brand));
 
+  // A brand's own documents take only the brand's translation: a base one
+  // with the same version number was made from different text.
+  const brandConsent =
+    brand === undefined ? undefined : join(configDir, network, brand, CONSENT_SUFFIX);
+  const brandDocs =
+    brandConsent !== undefined && (await fileExists(brandConsent))
+      ? await readJson(brandConsent)
+      : undefined;
+
   let merged: Record<string, unknown> | null = null;
-  for (const file of files) {
+  for (const [i, file] of files.entries()) {
     if (!(await fileExists(file))) continue;
     const raw = await readJson(file);
     if (!isRecord(raw)) {
@@ -169,7 +180,33 @@ export async function loadConsentTranslation(
         details: { filePath: file },
       });
     }
-    merged = merged ? deepMerge(merged, raw) : raw;
+    const own = i === 0 ? withoutDocuments(raw, brandDocs) : raw;
+    merged = merged ? deepMerge(merged, own) : own;
   }
   return merged;
+}
+
+/**
+ * Drops from a translation every document that a consent file defines.
+ *
+ * @param translation - A parsed `consent.<lang>.json`.
+ * @param consent - A parsed `consent.json`, or undefined to keep everything.
+ * @returns A copy of the translation without those documents.
+ */
+function withoutDocuments(
+  translation: Record<string, unknown>,
+  consent: unknown,
+): Record<string, unknown> {
+  const out = structuredClone(translation);
+  const audiences = isRecord(consent) ? consent['audiences'] : undefined;
+  const translated = out['audiences'];
+  if (!isRecord(audiences) || !isRecord(translated)) return out;
+  for (const [audience, value] of Object.entries(audiences)) {
+    const docs = isRecord(value) ? value['documents'] : undefined;
+    const target = translated[audience];
+    const targetDocs = isRecord(target) ? target['documents'] : undefined;
+    if (!isRecord(docs) || !isRecord(targetDocs)) continue;
+    for (const doc of Object.keys(docs)) delete targetDocs[doc];
+  }
+  return out;
 }
