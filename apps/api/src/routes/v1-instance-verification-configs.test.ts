@@ -875,6 +875,84 @@ describe('verification config routes', () => {
     });
   });
 
+  describe('PATCH update with a stored provider the deployment no longer lists', () => {
+    const STORED_SETTINGS = { credential_provider: 'ooru', credential_template: 'seeker-v1' };
+
+    /** Creates a config naming `ooru`, then empties the provider list. */
+    async function storedWithProvider() {
+      const record = await created({ settings: STORED_SETTINGS });
+      config.CREDENTIAL_PROVIDERS = [];
+      return record;
+    }
+
+    it('changes the name and keeps the provider and template', async () => {
+      const record = await storedWithProvider();
+
+      const res = await update(record.config_id, { name: 'Renamed' }, '"1"');
+
+      expect(res.statusCode).toBe(200);
+      expect(recordOf(res)).toMatchObject({ name: 'Renamed', settings: STORED_SETTINGS });
+      const read = await get(`${BASE}/read/${record.config_id}`);
+      expect(recordOf(read).settings).toEqual(STORED_SETTINGS);
+    });
+
+    it('changes the attributes and keeps the provider', async () => {
+      const record = await storedWithProvider();
+
+      const res = await update(
+        record.config_id,
+        { attributes: [{ key: 'name', required: true }] },
+        '"1"',
+      );
+
+      expect(res.statusCode).toBe(200);
+      expect(recordOf(res).settings).toEqual(STORED_SETTINGS);
+    });
+
+    it('still checks the attributes of a patch without settings', async () => {
+      const record = await storedWithProvider();
+
+      const res = await update(
+        record.config_id,
+        { attributes: [{ key: 'no_such_key', required: true }] },
+        '"1"',
+      );
+
+      expect(res.statusCode).toBe(400);
+      expect(problemOf(res).errors?.[0]).toMatchObject({
+        pointer: '/attributes/0/key',
+        code: 'unknown_attribute',
+      });
+    });
+
+    it('refuses settings that send the stored provider again', async () => {
+      const record = await storedWithProvider();
+
+      const res = await update(
+        record.config_id,
+        { settings: { credential_provider: 'ooru' } },
+        '"1"',
+      );
+
+      expect(res.statusCode).toBe(400);
+      expect(problemOf(res).errors).toEqual([
+        expect.objectContaining({
+          pointer: '/settings/credential_provider',
+          code: 'unknown_credential_provider',
+        }),
+      ]);
+    });
+
+    it('removes the provider when the patch sends empty settings', async () => {
+      const record = await storedWithProvider();
+
+      const res = await update(record.config_id, { settings: {} }, '"1"');
+
+      expect(res.statusCode).toBe(200);
+      expect(recordOf(res).settings).toEqual({});
+    });
+  });
+
   describe('POST retire', () => {
     it('answers 200 with the retired record and ETag', async () => {
       const record = await created();

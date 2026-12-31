@@ -287,6 +287,14 @@ function throwStoreError(error: VerificationConfigStoreError, subOperation: stri
   }
 }
 
+/** The JSON Pointer of the `settings` field in a request body. */
+const SETTINGS_POINTER = '/settings';
+
+/** Tells whether a field error points at `settings` or a field inside it. */
+function isSettingsPointer(pointer: string): boolean {
+  return pointer === SETTINGS_POINTER || pointer.startsWith(`${SETTINGS_POINTER}/`);
+}
+
 /**
  * Refuses a config that breaks a content rule, with one field error per broken rule.
  *
@@ -619,7 +627,7 @@ export function registerV1InstanceVerificationConfigRoutes(base: FastifyInstance
           security: [{ bearerAuth: [] }],
           summary: 'Update a verification config (network admin)',
           description:
-            'Changes the name, description, attributes or settings of an active config. An absent field is not changed; `description: null` clears it; `attributes` and `settings` replace the stored value. The config type, profile type and schema version cannot change. The stored config with the patch applied is checked with the rules of the create route, so a config whose schema lost an attribute must drop it in the same patch. Needs If-Match with the ETag from the read: 428 without one, 412 when the config changed since. A patch that changes nothing answers 200 with the same version. 409 verification_config_retired for a retired config; 409 verification_config_duplicate when another active config has the same content.',
+            'Changes the name, description, attributes or settings of an active config. An absent field is not changed; `description: null` clears it; `attributes` and `settings` replace the stored value. The config type, profile type and schema version cannot change. The stored config with the patch applied is checked with the rules of the create route, so a config whose schema lost an attribute must drop it in the same patch. Settings are checked only when the patch sends `settings`; without it the stored settings, the credential provider included, are kept unchecked. Needs If-Match with the ETag from the read: 428 without one, 412 when the config changed since. A patch that changes nothing answers 200 with the same version. 409 verification_config_retired for a retired config; 409 verification_config_duplicate when another active config has the same content.',
           consumes: [MERGE_PATCH_CONTENT_TYPE, 'application/json'],
           params: ConfigParamsSchema,
           headers: WriteHeadersSchema,
@@ -651,15 +659,19 @@ export function registerV1InstanceVerificationConfigRoutes(base: FastifyInstance
           profile_type: current.profileType,
           schema_version: current.schemaVersion,
         };
+        const fieldErrors = checkVerificationConfig(
+          {
+            ...scopeOf,
+            attributes: body.attributes ?? current.attributes,
+            settings: body.settings ?? current.settings,
+          },
+          context,
+        );
+        // Stored settings are kept as they are when the patch does not send `settings`.
         refuseFieldErrors(
-          checkVerificationConfig(
-            {
-              ...scopeOf,
-              attributes: body.attributes ?? current.attributes,
-              settings: body.settings ?? current.settings,
-            },
-            context,
-          ),
+          body.settings === undefined
+            ? fieldErrors.filter((error) => !isSettingsPointer(error.pointer))
+            : fieldErrors,
         );
 
         const patch: UpdateVerificationConfigPatch = {
