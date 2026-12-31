@@ -291,6 +291,15 @@ export const ERR = {
       'This email is already registered. Please use a different email, or sign in if it’s yours.',
     hint: 'Pre-check at idp.findByEmail returned non-null. Stale or duplicate KC user.',
   },
+  // 400, not Signals' 409: the registrant corrects the input, and the public
+  // submit route keeps 409 for the already-owned-elsewhere reply.
+  IDENTITY_MISMATCH: {
+    code: 'IDENTITY_MISMATCH',
+    status: 400,
+    title: 'Email and phone belong to different people',
+    detail: 'The email and phone number belong to two different users.',
+    hint: 'Signals found the email on one account and the phone on another, and wrote nothing.',
+  },
   PHONE_EXISTS: {
     code: 'PHONE_EXISTS',
     status: 409,
