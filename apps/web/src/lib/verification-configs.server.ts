@@ -15,7 +15,12 @@ import {
 import { requireNetworkAdminPage } from './instance-settings.server';
 import type { ProfileItemType, ProfileType } from './profile-type-attributes';
 import { listOf, readProfileTypes } from './profile-type-attributes.server';
-import { VC_CONFIG_TYPE, type ConfigScope, type VerificationConfig } from './verification-configs';
+import {
+  VC_CONFIG_TYPE,
+  type ConfigScope,
+  type ProviderUses,
+  type VerificationConfig,
+} from './verification-configs';
 
 /** Upstream path of the verification config routes. */
 const CONFIGS_PATH = '/v1/instance/verification/configs';
@@ -47,10 +52,20 @@ const ConfigRecordSchema = z.object({
 /** Body of the list route. A malformed record is dropped and the rest stay. */
 const ConfigPageSchema = z.object({ data: listOf(ConfigRecordSchema) });
 
-/** The part of `GET /v1/instance/settings` these pages read. A missing or malformed provider list reads as not set. */
+/**
+ * The part of `GET /v1/instance/settings` these pages read. A missing or
+ * malformed list reads as not set; `credential_providers` holds the keys a VC
+ * config may name, `providers` every provider with its uses.
+ */
 const ProviderSettingsSchema = z.object({
   verification: z
-    .object({ credential_providers: z.array(z.string()).optional().catch(undefined) })
+    .object({
+      credential_providers: z.array(z.string()).optional().catch(undefined),
+      providers: z
+        .array(z.object({ key: z.string(), uses: z.array(z.string()) }))
+        .optional()
+        .catch(undefined),
+    })
     .optional()
     .catch(undefined),
 });
@@ -132,6 +147,24 @@ export async function readCredentialProviders(): Promise<string[] | null> {
   await requireNetworkAdminPage();
   const body = await consoleReadOptional('/v1/instance/settings', ProviderSettingsSchema);
   return body?.verification?.credential_providers ?? null;
+}
+
+/**
+ * Reads the credential providers of the instance and what each is enabled for.
+ *
+ * @returns The providers in the API's order; empty only when the API sends an empty list; null when the read failed or the response has no valid list.
+ * @throws Navigation (`notFound`) for a caller who is not the network admin.
+ */
+export async function readProviderUses(): Promise<ProviderUses[] | null> {
+  await requireNetworkAdminPage();
+  const body = await consoleReadOptional('/v1/instance/settings', ProviderSettingsSchema);
+  const providers = body?.verification?.providers;
+  if (!providers) return null;
+  return providers.map(({ key, uses }) => ({
+    key,
+    verification: uses.includes('verification'),
+    vc: uses.includes('vc'),
+  }));
 }
 
 /** The configs the VC Config tab shows for one scope. */

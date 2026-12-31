@@ -215,6 +215,13 @@ function settingsOf(state: ConfigEditorState): VcSettingsBody {
   };
 }
 
+/** What a credential provider can be enabled for, in display order. */
+export const PROVIDER_USES = ['verification', 'vc'] as const;
+export type ProviderUse = (typeof PROVIDER_USES)[number];
+
+/** One credential provider of the instance and whether it is enabled for each use. */
+export type ProviderUses = { key: string } & Record<ProviderUse, boolean>;
+
 /**
  * The credential provider keys the instance allows. Empty when it has none.
  * Null when the list could not be read. In both cases the settings of a
