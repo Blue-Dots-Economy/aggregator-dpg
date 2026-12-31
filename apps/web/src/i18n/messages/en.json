@@ -1611,7 +1611,27 @@
         "publish": "Published",
         "withdraw": "Request withdrawn",
         "withdrawn_received": "Withdrawn by {peer}",
-        "sync": "Sync started"
+        "sync": "Sync started",
+        "schema_changed": "Schema changed",
+        "sync_paused": "Sync paused",
+        "sync_resumed": "Sync resumed",
+        "by_sync": "Automatic"
+      },
+      "checks": {
+        "paused_title": "Sync of {pack} is paused",
+        "reason_schema": "{peer} changed a schema we copy, and the change breaks the mapping. Copies already made stay until they expire.",
+        "reason_failures": "{failed} of {seen} records failed in the last sync, more than 5%. Copies already made stay until they expire.",
+        "theirs": "Their schema",
+        "ours": "Our schema",
+        "removed": "Removed: {fields}",
+        "retyped": "Type changed: {fields}",
+        "required": "Now required: {fields}",
+        "added": "Added: {fields}",
+        "breaking": "Breaks the mapping: {fields}",
+        "fix": "Fix mapping",
+        "resume": "Resume sync",
+        "resumed": "Sync resumed. The next sync tests the records again.",
+        "newer": "{peer} now publishes {pack}. Moving to it needs a new connection request."
       }
     }
   },

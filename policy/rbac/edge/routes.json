@@ -468,6 +468,13 @@
     },
     {
       "method": "POST",
+      "path": "/v1/exchange/exchanges/:id/packs/resume",
+      "access": {
+        "capability": "exchange.operate"
+      }
+    },
+    {
+      "method": "POST",
       "path": "/v1/exchange/exchanges/:id/resume",
       "access": {
         "capability": "exchange.operate"

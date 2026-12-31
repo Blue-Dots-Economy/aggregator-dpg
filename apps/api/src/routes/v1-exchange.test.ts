@@ -237,6 +237,14 @@ const ROUTES: RouteCase[] = [
     status: 202,
     operation: 'syncExchange',
   },
+  {
+    name: 'resume pack',
+    method: 'POST',
+    url: `/v1/exchange/exchanges/${SOURCE_PEER}/packs/resume`,
+    payload: { schemaPack: PEER_PACK },
+    status: 200,
+    operation: 'resumePack',
+  },
 ];
 
 describe('exchange routes /v1/exchange', () => {
@@ -247,7 +255,20 @@ describe('exchange routes /v1/exchange', () => {
   function seedFake(): void {
     fake.seedExchanges([
       buildExchange({ id: PEER }),
-      buildExchange({ id: SOURCE_PEER, source: [PEER_PACK] }),
+      buildExchange({
+        id: SOURCE_PEER,
+        source: [PEER_PACK],
+        schemaChecks: [
+          {
+            schemaPack: PEER_PACK,
+            state: 'paused',
+            reason: 'failures',
+            seen: 10,
+            failed: 2,
+            checkedAt: 't',
+          },
+        ],
+      }),
     ]);
     fake.seedPreviews([buildExchangePreview({ id: PEER })]);
     fake.seedRequests([
@@ -731,6 +752,15 @@ describe('exchange routes /v1/exchange', () => {
       );
       expect(res.statusCode).toBe(409);
       expect((res.json() as { error: { code: string } }).error.code).toBe('EXCHANGE_SYNC_RUNNING');
+    });
+
+    it('answers 409 EXCHANGE_CONFLICT for a resume of a pack that is not paused', async () => {
+      const url = `/v1/exchange/exchanges/${SOURCE_PEER}/packs/resume`;
+      const first = await call({ method: 'POST', url, payload: { schemaPack: PEER_PACK } }, 'na');
+      expect(first.statusCode).toBe(200);
+      const again = await call({ method: 'POST', url, payload: { schemaPack: PEER_PACK } }, 'na');
+      expect(again.statusCode).toBe(409);
+      expect((again.json() as { error: { code: string } }).error.code).toBe('EXCHANGE_CONFLICT');
     });
 
     it('answers 409 EXCHANGE_NOT_PENDING for a change to a request that is not ours and pending', async () => {

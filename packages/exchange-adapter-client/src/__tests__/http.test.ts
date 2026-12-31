@@ -170,6 +170,14 @@ describe('HttpExchangeAdapterClient requests', () => {
       run: (c) => c.syncExchange(CTX, 'x'),
     },
     {
+      name: 'resumePack',
+      method: 'POST',
+      url: '/exchanges/x/packs/resume',
+      body: { schemaPack: 'p1' },
+      reply: peer,
+      run: (c) => c.resumePack(CTX, 'x', 'p1'),
+    },
+    {
       name: 'resumeExchange',
       method: 'POST',
       url: '/exchanges/x/resume',

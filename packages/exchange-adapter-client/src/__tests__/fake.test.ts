@@ -188,6 +188,36 @@ describe('ExchangeAdapterClientFake', () => {
     expect((await failure(fake.syncExchange(CTX, 'giver'))).details).toMatchObject({ status: 409 });
   });
 
+  it('resumes a paused pack, recording it, and refuses one that is not paused', async () => {
+    const fake = new ExchangeAdapterClientFake();
+    fake.seedExchanges([
+      buildExchange({
+        id: 'x',
+        source: ['p1', 'p2'],
+        schemaChecks: [
+          {
+            schemaPack: 'p1',
+            state: 'paused',
+            reason: 'failures',
+            seen: 10,
+            failed: 2,
+            checkedAt: 't',
+          },
+          { schemaPack: 'p2', state: 'ok', checkedAt: 't' },
+        ],
+      }),
+    ]);
+    const r = await fake.resumePack(CTX, 'x', 'p1');
+    expect(r.success && r.value.schemaChecks?.map((c) => c.state)).toEqual(['ok', 'ok']);
+    const events = await fake.listEvents(CTX, {});
+    expect(events.success && events.value[0]).toMatchObject({
+      action: 'sync_resumed',
+      schemaPacks: ['p1'],
+    });
+    expect((await failure(fake.resumePack(CTX, 'x', 'p2'))).details).toMatchObject({ status: 409 });
+    expect((await failure(fake.resumePack(CTX, 'n', 'p1'))).details).toMatchObject({ status: 404 });
+  });
+
   it('answers 404 for each peer action on an unknown peer', async () => {
     const fake = new ExchangeAdapterClientFake();
     for (const p of [

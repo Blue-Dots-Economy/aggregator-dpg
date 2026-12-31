@@ -1611,7 +1611,27 @@
         "publish": "Published",
         "withdraw": "Request withdrawn",
         "withdrawn_received": "Withdrawn by {peer}",
-        "sync": "Sync started"
+        "sync": "Sync started",
+        "schema_changed": "स्कीमा बदला",
+        "sync_paused": "सिंक रुका",
+        "sync_resumed": "सिंक फिर शुरू",
+        "by_sync": "स्वचालित"
+      },
+      "checks": {
+        "paused_title": "{pack} का सिंक रुका है",
+        "reason_schema": "{peer} ने एक स्कीमा बदला है जिसे हम कॉपी करते हैं, और इस बदलाव से मैपिंग टूट जाती है। पहले बनी कॉपियाँ समय पूरा होने तक रहेंगी।",
+        "reason_failures": "पिछले सिंक में {seen} में से {failed} रिकॉर्ड विफल रहे, जो 5% से अधिक है। पहले बनी कॉपियाँ समय पूरा होने तक रहेंगी।",
+        "theirs": "उनका स्कीमा",
+        "ours": "हमारा स्कीमा",
+        "removed": "हटाए गए: {fields}",
+        "retyped": "प्रकार बदला: {fields}",
+        "required": "अब ज़रूरी: {fields}",
+        "added": "जोड़े गए: {fields}",
+        "breaking": "मैपिंग टूटती है: {fields}",
+        "fix": "मैपिंग ठीक करें",
+        "resume": "सिंक फिर शुरू करें",
+        "resumed": "सिंक फिर शुरू हुआ। अगला सिंक रिकॉर्ड फिर से जाँचेगा।",
+        "newer": "{peer} अब {pack} प्रकाशित करता है। उस पर जाने के लिए नया कनेक्शन अनुरोध चाहिए।"
       }
     }
   },

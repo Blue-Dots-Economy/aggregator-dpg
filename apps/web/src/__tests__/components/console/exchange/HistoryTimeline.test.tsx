@@ -18,6 +18,11 @@ const timeline = (events: ExchangeEvent[]) =>
   show(<HistoryTimeline events={events} peer="Exchange B" now={NOW} />);
 
 describe('HistoryTimeline', () => {
+  it('names what the sync decided as automatic', () => {
+    timeline([event({ action: 'sync_paused', actor: 'sync' })]);
+    expect(screen.getByText('Automatic')).toBeInTheDocument();
+  });
+
   it.each([
     ['connect', 'Connection requested'],
     ['request_received', 'Request received'],
@@ -33,6 +38,9 @@ describe('HistoryTimeline', () => {
     ['withdraw', 'Request withdrawn'],
     ['withdrawn_received', 'Withdrawn by Exchange B'],
     ['publish', 'Published'],
+    ['schema_changed', 'Schema changed'],
+    ['sync_paused', 'Sync paused'],
+    ['sync_resumed', 'Sync resumed'],
   ])('words %s as "%s"', (action, text) => {
     // An approval carries the packs granted; a refusal grants none.
     timeline([event({ action, schemaPacks: ['https://b.example.org/p.yaml'] })]);

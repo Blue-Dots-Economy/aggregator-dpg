@@ -1,5 +1,5 @@
 /**
- * One exchange: key facts, data flow, actions and history. Needs capability
+ * One exchange: paused syncs, key facts, data flow, actions and history. Needs capability
  * `exchange.operate` and the Exchange feature.
  */
 
@@ -17,6 +17,10 @@ import { ExchangeStats } from '@/components/console/exchange/ExchangeStats';
 import { ExchangeStatePill, Fingerprint } from '@/components/console/exchange/ExchangeUi';
 import { HistoryTimeline } from '@/components/console/exchange/HistoryTimeline';
 import { MappingsPanel } from '@/components/console/exchange/MappingsPanel';
+import {
+  MAPPINGS_ANCHOR,
+  SchemaChecksBanner,
+} from '@/components/console/exchange/SchemaChecksBanner';
 
 /** The URL-decoded segment; a malformed one reads as empty, which no id is. */
 function decodeSegment(raw: string): string {
@@ -70,19 +74,22 @@ export default async function ExchangeDetailPage({
         }
       />
       <div className="flex flex-col gap-4">
+        <SchemaChecksBanner id={exchange.id} peer={exchange.name} checks={exchange.schemaChecks} />
         <ExchangeStats
           weCopy={exchange.source.length}
           theyCopy={exchange.requester.length}
           since={since}
           mappings={exchange.schemaMappings.length}
         />
-        <ConsoleSection title={t('detail.flow')}>
-          <MappingsPanel
-            id={exchange.id}
-            packs={exchange.source}
-            mappings={exchange.schemaMappings}
-          />
-        </ConsoleSection>
+        <div id={MAPPINGS_ANCHOR} className="scroll-mt-4">
+          <ConsoleSection title={t('detail.flow')}>
+            <MappingsPanel
+              id={exchange.id}
+              packs={exchange.source}
+              mappings={exchange.schemaMappings}
+            />
+          </ConsoleSection>
+        </div>
         <ConsoleSection title={t('detail.history')}>
           {events.length === 0 ? (
             <EmptyState>{t('detail.history_empty')}</EmptyState>

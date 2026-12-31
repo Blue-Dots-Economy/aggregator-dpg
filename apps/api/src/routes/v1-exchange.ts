@@ -9,6 +9,8 @@
  *   POST   /v1/exchange/exchanges                     send a connect request
  *   POST   /v1/exchange/exchanges/:id/suspend         stop traffic with a peer
  *   POST   /v1/exchange/exchanges/:id/resume          restore a suspended peer
+ *   POST   /v1/exchange/exchanges/:id/sync            sync a peer now
+ *   POST   /v1/exchange/exchanges/:id/packs/resume    resume the sync of a pack paused by its schema check
  *   PUT    /v1/exchange/exchanges/:id/mappings        replace the mappings of a peer
  *   DELETE /v1/exchange/exchanges/:id                 remove a peer
  *   GET    /v1/exchange/requests                      handshake requests
@@ -80,6 +82,8 @@ const MAX_EXCHANGE_ID_CHARS = 253;
 const MAX_REQUEST_ID_CHARS = 128;
 
 const ExchangeIdParamsSchema = z.object({ id: z.string().min(1).max(MAX_EXCHANGE_ID_CHARS) });
+/** Body of a pack resume: the paused pack. */
+const ResumePackBodySchema = z.object({ schemaPack: z.string().min(1).max(2000) });
 const RequestIdParamsSchema = z.object({
   requestId: z.string().min(1).max(MAX_REQUEST_ID_CHARS),
 });
@@ -349,6 +353,29 @@ export function registerV1ExchangeRoutes(base: FastifyInstance): void {
       reply
         .status(200)
         .send(await run(req, 'resumeExchange', (c, ctx) => c.resumeExchange(ctx, req.params.id))),
+  );
+
+  app.post(
+    '/v1/exchange/exchanges/:id/packs/resume',
+    {
+      config: access,
+      schema: {
+        tags: ['exchange'],
+        summary:
+          'Resume the sync of a pack its schema check paused: the schemas it paused on are accepted (409 EXCHANGE_CONFLICT when the pack is not paused)',
+        params: ExchangeIdParamsSchema,
+        body: ResumePackBodySchema,
+        response: { 200: ExchangeSchema, ...errors },
+      },
+    },
+    async (req, reply) =>
+      reply
+        .status(200)
+        .send(
+          await run(req, 'resumePack', (c, ctx) =>
+            c.resumePack(ctx, req.params.id, req.body.schemaPack),
+          ),
+        ),
   );
 
   app.put(

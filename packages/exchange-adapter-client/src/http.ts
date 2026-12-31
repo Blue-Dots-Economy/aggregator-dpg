@@ -302,6 +302,20 @@ export class HttpExchangeAdapterClient extends ExchangeAdapterClientBase {
     });
   }
 
+  override resumePack(
+    ctx: ExchangeCallContext,
+    id: string,
+    schemaPack: string,
+  ): Promise<ExchangeResult<Exchange>> {
+    return this.send(ctx, {
+      operation: 'resumePack',
+      method: 'POST',
+      path: `/exchanges/${encodeURIComponent(id)}/packs/resume`,
+      body: { schemaPack },
+      schema: ExchangeSchema,
+    });
+  }
+
   override resumeExchange(
     ctx: ExchangeCallContext,
     id: string,

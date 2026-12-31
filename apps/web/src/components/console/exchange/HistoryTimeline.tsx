@@ -10,6 +10,7 @@ import { I } from '@/icons';
 import { cn } from '@/lib/cn';
 import {
   PEER_ACTOR,
+  SYNC_ACTOR,
   eventKind,
   formatTime,
   humaniseAction,
@@ -96,7 +97,9 @@ export function HistoryTimeline({
               <p className="mt-0.5 text-[12.5px] text-ink-500">
                 {e.actor === PEER_ACTOR
                   ? td('by_peer', { id: e.exchangeId })
-                  : t('by', { actor: e.actor })}
+                  : e.actor === SYNC_ACTOR
+                    ? t('by_sync')
+                    : t('by', { actor: e.actor })}
               </p>
               {change ? (
                 <p className="mt-1.5">

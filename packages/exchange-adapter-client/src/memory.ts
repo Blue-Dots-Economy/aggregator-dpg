@@ -464,6 +464,29 @@ export class InMemoryExchangeAdapterClient extends ExchangeAdapterClientBase {
     return ok({ status: 'active' });
   }
 
+  override async resumePack(
+    ctx: ExchangeCallContext,
+    id: string,
+    schemaPack: string,
+  ): Promise<ExchangeResult<Exchange>> {
+    const f = this.enter('resumePack', ctx);
+    if (f) return err(f);
+    const p = this.peer(id);
+    if (p instanceof UpstreamError) return err(p);
+    const checks = p.schemaChecks ?? [];
+    if (!checks.some((c) => c.schemaPack === schemaPack && c.state === 'paused'))
+      return err(rejected(409, 'CONFLICT', `sync of ${schemaPack} is not paused`));
+    const updated = {
+      ...p,
+      schemaChecks: checks.map((c) =>
+        c.schemaPack === schemaPack ? { schemaPack, state: 'ok', checkedAt: c.checkedAt } : c,
+      ),
+    };
+    this.exchanges.set(id, updated);
+    this.record(ctx, 'sync_resumed', id, { schemaPacks: [schemaPack] });
+    return ok(updated);
+  }
+
   override async setMappings(
     ctx: ExchangeCallContext,
     id: string,

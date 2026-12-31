@@ -9,6 +9,9 @@ const PACK_URL = /\/schemas\/([^/]+)\/([^/]+)\/([^/]+)\//;
 /** `event.actor` value for a change made by the other exchange. */
 export const PEER_ACTOR = 'peer';
 
+/** `event.actor` value for what the sync decided on its own. */
+export const SYNC_ACTOR = 'sync';
+
 /**
  * Shortens a schema-pack URL to `<network>/<domain>/<item type>`.
  *
@@ -229,6 +232,9 @@ const EVENT_KINDS: Readonly<Record<string, EventKind>> = {
   resend: { key: 'resend', icon: 'send', tone: 'blue' },
   publish: { key: 'publish', icon: 'trending', tone: 'green' },
   sync: { key: 'sync', icon: 'refresh', tone: 'blue' },
+  schema_changed: { key: 'schema_changed', icon: 'refresh', tone: 'blue' },
+  sync_paused: { key: 'sync_paused', icon: 'pause', tone: 'red' },
+  sync_resumed: { key: 'sync_resumed', icon: 'check', tone: 'green' },
 };
 
 /**

@@ -11,6 +11,7 @@ import { DELETE as remove } from '@/app/api/console/exchange/exchanges/[id]/rout
 import { POST as suspend } from '@/app/api/console/exchange/exchanges/[id]/suspend/route';
 import { POST as resume } from '@/app/api/console/exchange/exchanges/[id]/resume/route';
 import { POST as sync } from '@/app/api/console/exchange/exchanges/[id]/sync/route';
+import { POST as resumePack } from '@/app/api/console/exchange/exchanges/[id]/packs/resume/route';
 import { PUT as mappings } from '@/app/api/console/exchange/exchanges/[id]/mappings/route';
 import { POST as publishSelf } from '@/app/api/console/exchange/self/publish/route';
 import { POST as checkMapping } from '@/app/api/console/exchange/mappings/check/route';
@@ -71,6 +72,14 @@ describe('console exchange BFF routes', () => {
     expect(callApi).toHaveBeenLastCalledWith('/v1/exchange/exchanges/b.example.org/sync', {
       method: 'POST',
       body: {},
+    });
+    await resumePack(
+      req('POST', '{"schemaPack":"https://b.example.org/p.yaml"}'),
+      p('b.example.org'),
+    );
+    expect(callApi).toHaveBeenLastCalledWith('/v1/exchange/exchanges/b.example.org/packs/resume', {
+      method: 'POST',
+      body: { schemaPack: 'https://b.example.org/p.yaml' },
     });
     await resume(req('POST'), p('b.example.org:8443'));
     expect(callApi).toHaveBeenLastCalledWith('/v1/exchange/exchanges/b.example.org%3A8443/resume', {

@@ -35,6 +35,40 @@ describe('exchange schemas', () => {
       source: [],
       requester: ['p'],
       schemaMappings: [],
+      schemaChecks: [],
+    });
+  });
+
+  it('reads a paused schema check, its null lists as empty', () => {
+    const [e] = ExchangeListSchema.parse([
+      {
+        id: 'b',
+        name: 'B',
+        status: 'active',
+        source: ['p'],
+        requester: [],
+        schemaMappings: [],
+        schemaChecks: [
+          {
+            schemaPack: 'p',
+            state: 'paused',
+            reason: 'schema_changed',
+            diff: {
+              theirs: { added: null, removed: ['title'], retyped: null, requiredAdded: null },
+            },
+            checkedAt: 't',
+          },
+        ],
+      },
+    ]);
+    expect(e!.schemaChecks[0]).toEqual({
+      schemaPack: 'p',
+      state: 'paused',
+      reason: 'schema_changed',
+      diff: { theirs: { added: [], removed: ['title'], retyped: [], requiredAdded: [] } },
+      breaking: [],
+      newerPacks: [],
+      checkedAt: 't',
     });
   });
 

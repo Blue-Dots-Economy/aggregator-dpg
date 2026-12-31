@@ -55,6 +55,37 @@ export const MappingInputSchema = MappingSchema.extend({
 });
 export type MappingInput = z.infer<typeof MappingInputSchema>;
 
+/** What changed in one version of a schema, by field path (`parent.child`, `list[].child`). */
+export const SchemaDiffSchema = z.object({
+  added: z.array(z.string()),
+  removed: z.array(z.string()),
+  retyped: z.array(z.object({ field: z.string(), from: z.string(), to: z.string() })),
+  requiredAdded: z.array(z.string()),
+});
+export type SchemaDiff = z.infer<typeof SchemaDiffSchema>;
+
+/**
+ * The schema check of one pack we copy from a peer. `state` is `ok` or
+ * `paused`; a paused pack is not synced and its copies stay until they expire.
+ * `reason` is `schema_changed` (a breaking change, with `diff` and `breaking`)
+ * or `failures` (more than 5 % of a run's records failed: `failed` of `seen`).
+ * `newerPacks` are newer versions of the pack the peer publishes.
+ */
+export const SchemaCheckSchema = z.object({
+  schemaPack: z.string(),
+  state: z.string(),
+  reason: z.string().optional(),
+  diff: z
+    .object({ theirs: SchemaDiffSchema.optional(), ours: SchemaDiffSchema.optional() })
+    .optional(),
+  breaking: z.array(z.string()).optional(),
+  seen: z.number().int().optional(),
+  failed: z.number().int().optional(),
+  checkedAt: z.string(),
+  newerPacks: z.array(z.string()).optional(),
+});
+export type SchemaCheck = z.infer<typeof SchemaCheckSchema>;
+
 /** A peer exchange. `status` is `active`, `inactive` or `suspended`. */
 export const ExchangeSchema = z.object({
   id: z.string(),
@@ -67,6 +98,8 @@ export const ExchangeSchema = z.object({
   schemaMappings: z.array(MappingSchema),
   descriptorRevision: z.number().int().optional(),
   keyFingerprint: z.string().optional(),
+  /** Each copied pack's schema check. */
+  schemaChecks: z.array(SchemaCheckSchema).optional(),
 });
 export type Exchange = z.infer<typeof ExchangeSchema>;
 
@@ -128,6 +161,8 @@ export const HandshakeEventSchema = z.object({
   schemaPacks: z.array(z.string()).optional(),
   result: z.string(),
   error: z.string().optional(),
+  /** JSON text: why a pack's sync paused or its schema changed. */
+  detail: z.string().optional(),
   time: z.string(),
 });
 export type HandshakeEvent = z.infer<typeof HandshakeEventSchema>;
@@ -458,6 +493,21 @@ export abstract class ExchangeAdapterClientBase {
     ctx: ExchangeCallContext,
     id: string,
   ): Promise<ExchangeResult<SyncExchangeResponse>>;
+
+  /**
+   * Resumes the sync of one pack paused by its schema check: the schemas it
+   * paused on are accepted, and the next sync tests them on its records.
+   *
+   * @param ctx - The acting person and trace id.
+   * @param id - The peer's exchange id.
+   * @param schemaPack - The paused pack.
+   * @returns ok(the exchange); err with status 409 when the pack is not paused.
+   */
+  abstract resumePack(
+    ctx: ExchangeCallContext,
+    id: string,
+    schemaPack: string,
+  ): Promise<ExchangeResult<Exchange>>;
 
   /**
    * Restores a suspended peer.

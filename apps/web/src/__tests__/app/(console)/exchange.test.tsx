@@ -84,6 +84,7 @@ const exchange = {
   ],
   descriptorRevision: 5,
   keyFingerprint: 'AB:CD',
+  schemaChecks: [],
 };
 
 const request = (over: Record<string, unknown>) => ({

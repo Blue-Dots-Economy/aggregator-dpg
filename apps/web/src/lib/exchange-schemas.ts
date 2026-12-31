@@ -28,6 +28,38 @@ const MappingList = z
   .nullish()
   .transform((v) => v ?? []);
 
+/** What changed in one version of a schema, by field path. */
+export const SchemaDiffSchema = z.object({
+  added: StringList,
+  removed: StringList,
+  retyped: z
+    .array(z.object({ field: z.string(), from: z.string(), to: z.string() }))
+    .nullish()
+    .transform((v) => v ?? []),
+  requiredAdded: StringList,
+});
+export type SchemaDiff = z.infer<typeof SchemaDiffSchema>;
+
+/**
+ * The schema check of one pack we copy. `state` is `ok` or `paused`; `reason`
+ * is `schema_changed` (with `diff` and `breaking`) or `failures` (`failed` of
+ * `seen` records). `newerPacks` are newer versions the other exchange publishes.
+ */
+export const SchemaCheckSchema = z.object({
+  schemaPack: z.string(),
+  state: z.string(),
+  reason: z.string().optional(),
+  diff: z
+    .object({ theirs: SchemaDiffSchema.optional(), ours: SchemaDiffSchema.optional() })
+    .optional(),
+  breaking: StringList,
+  seen: z.number().optional(),
+  failed: z.number().optional(),
+  checkedAt: z.string(),
+  newerPacks: StringList,
+});
+export type SchemaCheck = z.infer<typeof SchemaCheckSchema>;
+
 /** A connected exchange. `source` is what we copy from it; `requester` is what it copies from us. */
 export const ExchangeSchema = z.object({
   id: z.string(),
@@ -38,6 +70,10 @@ export const ExchangeSchema = z.object({
   schemaMappings: MappingList,
   descriptorRevision: z.number().optional(),
   keyFingerprint: z.string().optional(),
+  schemaChecks: z
+    .array(SchemaCheckSchema)
+    .nullish()
+    .transform((v) => v ?? []),
 });
 export type Exchange = z.infer<typeof ExchangeSchema>;
 export const ExchangeListSchema = z
@@ -107,6 +143,7 @@ export const ExchangeEventSchema = z.object({
   schemaPacks: z.array(z.string()).nullish(),
   result: z.string(),
   error: z.string().optional(),
+  detail: z.string().optional(),
   time: z.string(),
 });
 export type ExchangeEvent = z.infer<typeof ExchangeEventSchema>;
