@@ -12,6 +12,7 @@ import {
   VERIFICATION_CONFIG_TYPES,
   VcSettingsSchema,
   checkVerificationConfig,
+  mergeSettings,
   settingsSchemaFor,
   unknownAttributeKeys,
   type VerificationConfigContent,
@@ -91,6 +92,35 @@ describe('VcSettingsSchema', () => {
     expect(VcSettingsSchema.safeParse({ credential_provider: '' }).success).toBe(false);
     expect(VcSettingsSchema.safeParse({ credential_template: '' }).success).toBe(false);
     expect(VcSettingsSchema.safeParse({ level: 'basic' }).success).toBe(false);
+  });
+});
+
+describe('mergeSettings', () => {
+  const stored = { credential_provider: 'ooru', credential_template: 'v1' };
+
+  it('keeps a key the patch does not have', () => {
+    expect(mergeSettings(stored, { credential_template: 'v2' })).toEqual({
+      credential_provider: 'ooru',
+      credential_template: 'v2',
+    });
+  });
+
+  it('removes a key set to null', () => {
+    expect(mergeSettings(stored, { credential_provider: null })).toEqual({
+      credential_template: 'v1',
+    });
+  });
+
+  it('adds a key and ignores null for a key that is not stored', () => {
+    expect(mergeSettings({}, { credential_provider: 'ooru', credential_template: null })).toEqual({
+      credential_provider: 'ooru',
+    });
+  });
+
+  it('changes nothing for an empty patch and does not change its inputs', () => {
+    const merged = mergeSettings(stored, {});
+    expect(merged).toEqual(stored);
+    expect(merged).not.toBe(stored);
   });
 });
 

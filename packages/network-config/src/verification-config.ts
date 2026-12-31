@@ -73,6 +73,28 @@ const attributesSchema = z.array(ConfigAttributeSchema).min(1).max(MAX_CONFIG_AT
 const settingsSchema = z.record(z.string(), z.unknown());
 
 /**
+ * Applies the `settings` of an update request to the stored settings.
+ *
+ * A key the patch does not have keeps its stored value. A key set to `null`
+ * is removed. Any other value replaces the stored one.
+ *
+ * @param stored - The settings of the stored config.
+ * @param patch - The `settings` of the update request.
+ * @returns The settings to check and store.
+ */
+export function mergeSettings(
+  stored: Readonly<Record<string, unknown>>,
+  patch: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...stored };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) delete merged[key];
+    else merged[key] = value;
+  }
+  return merged;
+}
+
+/**
  * The body of a create request.
  *
  * Unknown fields are rejected, so a client cannot send the fields the server
@@ -94,8 +116,9 @@ export type CreateVerificationConfigInput = z.infer<typeof CreateVerificationCon
  * The body of an update request.
  *
  * An absent field is not changed. `description: null` clears the description.
- * `attributes` and `settings` replace the stored value. At least one field is
- * needed, and unknown fields are rejected.
+ * `attributes` replaces the stored list. `settings` is merged key by key: an
+ * absent key is not changed and a `null` key is removed. At least one field
+ * is needed, and unknown fields are rejected.
  */
 export const UpdateVerificationConfigInputSchema = z
   .strictObject({
@@ -142,8 +165,13 @@ export interface VerificationConfigFieldError {
   readonly code: VerificationConfigErrorCode;
 }
 
-/** Escapes one path segment for a JSON Pointer (RFC 6901). */
-function pointerSegment(segment: PropertyKey): string {
+/**
+ * Escapes one path segment for a JSON Pointer (RFC 6901).
+ *
+ * @param segment - The object key or array index.
+ * @returns The segment with `~` and `/` escaped.
+ */
+export function pointerSegment(segment: PropertyKey): string {
   return String(segment).replaceAll('~', '~0').replaceAll('/', '~1');
 }
 
