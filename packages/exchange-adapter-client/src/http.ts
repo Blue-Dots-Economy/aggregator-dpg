@@ -146,7 +146,7 @@ export class HttpExchangeAdapterClient extends ExchangeAdapterClientBase {
   constructor(config: HttpExchangeAdapterClientConfig) {
     super();
     if (!config.baseUrl) throw new Error('HttpExchangeAdapterClient requires baseUrl');
-    if (!(config.timeoutMs > 0)) {
+    if (Number.isNaN(config.timeoutMs) || config.timeoutMs <= 0) {
       throw new Error('HttpExchangeAdapterClient requires a positive timeoutMs');
     }
     this.baseUrl = stripTrailingSlashes(config.baseUrl);

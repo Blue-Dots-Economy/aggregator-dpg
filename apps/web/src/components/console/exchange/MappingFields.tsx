@@ -147,9 +147,10 @@ export function MappingFields({
             {same ? null : (
               <p className="text-[13px] text-ink-500 sm:col-span-2">{t('no_match')}</p>
             )}
-            {!mapped ? null : loading[pack] ? (
+            {mapped && loading[pack] ? (
               <p className="text-[13px] text-ink-500 sm:col-span-2">{t('loading')}</p>
-            ) : (
+            ) : null}
+            {mapped && !loading[pack] ? (
               <>
                 {unreadNotice[pack] ? (
                   <p role="alert" className="text-[13px] text-rose-700 sm:col-span-2">
@@ -167,7 +168,7 @@ export function MappingFields({
                   }
                 />
               </>
-            )}
+            ) : null}
           </li>
         );
       })}

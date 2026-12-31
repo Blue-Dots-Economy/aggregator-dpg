@@ -49,13 +49,9 @@ export function ExchangeActions({
       router.push(EXCHANGE_HREF);
       return;
     }
-    setNotice(
-      action === 'suspend'
-        ? t('deleted_count', { count: r.data.deleted ?? 0 })
-        : action === 'sync'
-          ? t('sync_started')
-          : t('resumed'),
-    );
+    if (action === 'suspend') setNotice(t('deleted_count', { count: r.data.deleted ?? 0 }));
+    else if (action === 'sync') setNotice(t('sync_started'));
+    else setNotice(t('resumed'));
     router.refresh();
   }
 
@@ -81,11 +77,7 @@ export function ExchangeActions({
           {t('remove')}
         </Button>
       </div>
-      {notice ? (
-        <p role="status" className="text-[13px] text-emerald-700">
-          {notice}
-        </p>
-      ) : null}
+      {notice ? <output className="block text-[13px] text-emerald-700">{notice}</output> : null}
       {error ? (
         <p role="alert" className="text-[13px] text-rose-700">
           {error}

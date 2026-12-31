@@ -152,7 +152,8 @@ export function packLabel(url: string): string {
   const embedded = EMBEDDED_VERSION.exec(item);
   const name = humanise(embedded ? (embedded[1] ?? item) : item);
   const version = embedded ? embedded[2] : tail;
-  return `${humanise(domain)} · ${name}${version ? ` ${version}` : ''}`;
+  const suffix = version ? ` ${version}` : '';
+  return `${humanise(domain)} · ${name}${suffix}`;
 }
 
 /**
@@ -163,7 +164,7 @@ export function packLabel(url: string): string {
  */
 export function fileName(url: string): string {
   const path = url.split(/[?#]/)[0] ?? url;
-  const last = path.split('/').filter(Boolean).pop();
+  const last = path.split('/').filter(Boolean).at(-1);
   return last ?? url;
 }
 

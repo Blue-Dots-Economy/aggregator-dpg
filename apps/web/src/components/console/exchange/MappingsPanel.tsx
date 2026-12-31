@@ -207,9 +207,7 @@ export function MappingsPanel({
         </ul>
       )}
       {saved ? (
-        <p role="status" className="text-[13px] text-emerald-700">
-          {t('mappings_saved')}
-        </p>
+        <output className="block text-[13px] text-emerald-700">{t('mappings_saved')}</output>
       ) : null}
       {packs.length > 0 ? (
         <div>

@@ -239,11 +239,11 @@ export function MappingEditor({
       ) : null}
 
       {check?.kind === 'ok' ? (
-        <p role="status" className="text-[13px] text-emerald-700">
+        <output className="block text-[13px] text-emerald-700">
           {check.format
             ? t('check_ok_format', { format: check.format.toUpperCase() })
             : t('check_ok')}
-        </p>
+        </output>
       ) : null}
       {check?.kind === 'problems' ? <MappingProblemsAlert problems={check.problems} /> : null}
       {checkFailed && check === null ? (
@@ -349,9 +349,7 @@ function TestResult({ result }: Readonly<{ result: MappingTest }>) {
         </div>
       </div>
       {result.errors.length === 0 ? (
-        <p role="status" className="text-[13px] text-emerald-700">
-          {t('test_no_errors')}
-        </p>
+        <output className="block text-[13px] text-emerald-700">{t('test_no_errors')}</output>
       ) : (
         <div role="alert" className="flex flex-col gap-1">
           <p className="text-[13px] font-medium text-rose-700">{t('test_errors')}</p>

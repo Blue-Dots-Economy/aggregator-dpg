@@ -93,6 +93,9 @@ function checkContent(content: string): CheckMappingResponse {
   }
 }
 
+/** Orders pack URLs as text. */
+const byText = (a: string, b: string): number => a.localeCompare(b);
+
 export class InMemoryExchangeAdapterClient extends ExchangeAdapterClientBase {
   protected readonly exchanges = new Map<string, Exchange>();
   protected readonly requests = new Map<string, HandshakeRequest>();
@@ -231,7 +234,7 @@ export class InMemoryExchangeAdapterClient extends ExchangeAdapterClientBase {
       .filter((r) => r.peer === peerId && r.direction === 'outgoing' && r.state === 'pending')
       .sort((a, b) => b.issuedAt.localeCompare(a.issuedAt));
     return {
-      packs: [...new Set(pending.flatMap((r) => r.schemaPacks))].sort(),
+      packs: [...new Set(pending.flatMap((r) => r.schemaPacks))].sort(byText),
       newest: pending[0]?.requestId,
     };
   }
@@ -247,7 +250,7 @@ export class InMemoryExchangeAdapterClient extends ExchangeAdapterClientBase {
     return {
       status:
         peer && (peer.status === 'active' || peer.status === 'suspended') ? peer.status : 'none',
-      grantedPacks: peer ? [...peer.source].sort() : [],
+      grantedPacks: peer ? [...peer.source].sort(byText) : [],
       ...(newest ? { pendingRequestId: newest } : {}),
       pendingPacks: packs,
     };
@@ -290,7 +293,7 @@ export class InMemoryExchangeAdapterClient extends ExchangeAdapterClientBase {
       peer: input.domain,
       direction: 'outgoing',
       state: 'pending',
-      schemaPacks: [...input.schemaPacks].sort(),
+      schemaPacks: [...input.schemaPacks].sort(byText),
       grantedPacks: [],
       mappings,
       issuedAt: new Date().toISOString(),
@@ -337,7 +340,8 @@ export class InMemoryExchangeAdapterClient extends ExchangeAdapterClientBase {
       const unasked = granted.find((p) => !r.schemaPacks.includes(p));
       if (unasked) return err(rejected(400, 'INVALID_REQUEST', `${unasked} was not asked for`));
     }
-    const grantedPacks = granted ? (granted.length > 0 ? [...granted].sort() : r.schemaPacks) : [];
+    let grantedPacks: string[] = [];
+    if (granted) grantedPacks = granted.length > 0 ? [...granted].sort(byText) : r.schemaPacks;
     const updated: HandshakeRequest = {
       ...r,
       state: granted ? 'granted' : 'denied',

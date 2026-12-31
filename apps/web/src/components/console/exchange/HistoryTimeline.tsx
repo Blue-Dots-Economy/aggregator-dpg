@@ -58,6 +58,9 @@ export function HistoryTimeline({
         const tone = failed ? 'amber' : (kind?.tone ?? 'grey');
         const date = new Date(e.time);
         const valid = !Number.isNaN(date.getTime());
+        let byLine = t('by', { actor: e.actor });
+        if (e.actor === PEER_ACTOR) byLine = td('by_peer', { id: e.exchangeId });
+        else if (e.actor === SYNC_ACTOR) byLine = t('by_sync');
         const change =
           e.statusBefore || e.statusAfter
             ? [e.statusBefore, e.statusAfter].filter(Boolean).join(' → ')
@@ -94,13 +97,7 @@ export function HistoryTimeline({
                   {valid ? format.relativeTime(date, now) : e.time}
                 </time>
               </div>
-              <p className="mt-0.5 text-[12.5px] text-ink-500">
-                {e.actor === PEER_ACTOR
-                  ? td('by_peer', { id: e.exchangeId })
-                  : e.actor === SYNC_ACTOR
-                    ? t('by_sync')
-                    : t('by', { actor: e.actor })}
-              </p>
+              <p className="mt-0.5 text-[12.5px] text-ink-500">{byLine}</p>
               {change ? (
                 <p className="mt-1.5">
                   <span className="inline-flex rounded-full bg-ink-100 px-2 py-0.5 text-[11.5px] font-medium text-ink-600">

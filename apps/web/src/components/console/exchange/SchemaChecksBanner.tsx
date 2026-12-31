@@ -77,8 +77,7 @@ function PausedCheck({
   }
 
   return (
-    <div
-      role="region"
+    <section
       aria-label={t('paused_title', { pack })}
       className="rounded-xl border border-rose-200 bg-(--bd-tint-rose) p-4 dark:border-rose-900"
     >
@@ -109,16 +108,14 @@ function PausedCheck({
         </Button>
       </div>
       {notice ? (
-        <p role="status" className="mt-2 text-[13px] text-emerald-700">
-          {notice}
-        </p>
+        <output className="block mt-2 text-[13px] text-emerald-700">{notice}</output>
       ) : null}
       {error ? (
         <p role="alert" className="mt-2 text-[13px] text-rose-700">
           {error}
         </p>
       ) : null}
-    </div>
+    </section>
   );
 }
 

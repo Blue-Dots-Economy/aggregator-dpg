@@ -190,9 +190,7 @@ export function SelfPanel({ self }: Readonly<{ self: ExchangeSelf }>) {
             </p>
           ) : null}
           {notice ? (
-            <p role="status" className="mt-2 text-[13px] text-emerald-700">
-              {notice}
-            </p>
+            <output className="block mt-2 text-[13px] text-emerald-700">{notice}</output>
           ) : null}
           {error ? (
             <p role="alert" className="mt-2 text-[13px] text-rose-700">

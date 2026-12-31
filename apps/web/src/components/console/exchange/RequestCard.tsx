@@ -45,33 +45,43 @@ export function RequestCard({ request: r }: Readonly<{ request: ExchangeRequest 
       {r.deliveryError || r.deliveredAt || canResend(r) ? (
         <footer className="flex flex-wrap items-start justify-between gap-3 border-t border-(--bd-border-soft) pt-3">
           <div className="min-w-0 text-[12.5px]">
-            {r.deliveryError ? (
-              <div className="text-amber-700 dark:text-amber-300">
-                <p className="inline-flex items-center gap-1.5 font-medium">
-                  <I.alert size={14} aria-hidden />
-                  {t('requests.delivery_failed')}
-                </p>
-                <details className="mt-0.5">
-                  <summary className="cursor-pointer text-ink-500 hover:text-ink-900">
-                    {t('timeline.details')}
-                  </summary>
-                  <pre className="mt-1 rounded-lg bg-(--bd-bg) p-2.5 font-mono text-[12px] whitespace-pre-wrap text-ink-700 [overflow-wrap:anywhere]">
-                    {r.deliveryError}
-                  </pre>
-                </details>
-              </div>
-            ) : r.deliveredAt ? (
-              <p className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
-                <I.check size={14} aria-hidden />
-                {t('requests.delivered')}
-              </p>
-            ) : (
-              <p className="text-ink-500">{t('requests.not_delivered')}</p>
-            )}
+            <DeliveryState request={r} />
           </div>
           {canResend(r) ? <ResendRequestButton requestId={r.requestId} peer={r.peer} /> : null}
         </footer>
       ) : null}
     </article>
   );
+}
+
+/** Whether a request (or its answer) reached the other exchange. */
+function DeliveryState({ request: r }: Readonly<{ request: ExchangeRequest }>) {
+  const t = useTranslations('console.exchange');
+  if (r.deliveryError) {
+    return (
+      <div className="text-amber-700 dark:text-amber-300">
+        <p className="inline-flex items-center gap-1.5 font-medium">
+          <I.alert size={14} aria-hidden />
+          {t('requests.delivery_failed')}
+        </p>
+        <details className="mt-0.5">
+          <summary className="cursor-pointer text-ink-500 hover:text-ink-900">
+            {t('timeline.details')}
+          </summary>
+          <pre className="mt-1 rounded-lg bg-(--bd-bg) p-2.5 font-mono text-[12px] whitespace-pre-wrap text-ink-700 [overflow-wrap:anywhere]">
+            {r.deliveryError}
+          </pre>
+        </details>
+      </div>
+    );
+  }
+  if (r.deliveredAt) {
+    return (
+      <p className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
+        <I.check size={14} aria-hidden />
+        {t('requests.delivered')}
+      </p>
+    );
+  }
+  return <p className="text-ink-500">{t('requests.not_delivered')}</p>;
 }

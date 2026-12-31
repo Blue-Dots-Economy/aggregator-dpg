@@ -37,7 +37,7 @@ import {
 } from './MappingFields';
 
 /** The answer to connecting is not read; the Requests page shows it. */
-const SentSchema = z.object({}).passthrough();
+const SentSchema = z.looseObject({});
 
 /** The descriptor status that allows connecting. */
 const ACTIVE = 'Active';
