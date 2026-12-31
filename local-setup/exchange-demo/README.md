@@ -5,6 +5,9 @@ admin's console, connected like two deployments. For one stack with the
 exchange, use `aggregator-dpg/local-setup` (full stack) or
 `signals-dpg/local-setup` (signals only).
 
+The Release 2 demo (handshake in the consoles, apply and connect across
+exchanges) runs on these stacks: `../exchange-demo-r2/`.
+
 Each stack is signals-dpg's local stack, with its exchange, plus aggregator-dpg's
 API and web (`docker-compose.aggregator.yml`). `docker-compose.demo.yml` brings
 in both:
