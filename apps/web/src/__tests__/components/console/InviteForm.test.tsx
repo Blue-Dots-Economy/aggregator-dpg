@@ -94,6 +94,7 @@ describe('<InviteForm />', () => {
 
   it('shows a select defaulting to the first organisation when there are several', async () => {
     renderForm();
+    expect(screen.getByText(term('Org'))).toBeInTheDocument();
     expect(screen.getByRole('combobox')).toHaveTextContent('First Org');
     fireEvent.click(screen.getByRole('combobox'));
     expect(await screen.findByRole('option', { name: 'Second Org' })).toBeInTheDocument();
@@ -556,7 +557,7 @@ describe('<InviteForm target org />', () => {
 describe('InviteForm org picker label', () => {
   it('labels the picker with text, never a raw message key, when there are several orgs', () => {
     renderForm();
-    expect(screen.getByText(messages.console.invite.inviting_to)).toBeInTheDocument();
+    expect(screen.getByText(term('Org'))).toBeInTheDocument();
     expect(screen.queryByText('console.invite.org')).toBeNull();
   });
 });
