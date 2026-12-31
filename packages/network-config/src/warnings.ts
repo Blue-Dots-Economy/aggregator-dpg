@@ -28,7 +28,7 @@ const MESSAGES: Record<WarningFinding, string> = {
   voice_bot_default_missing:
     'aggregator.config.yaml: a domain has two or more voice bots and no default; links created there without a bot choice get none',
   network_labels_dropped:
-    'locales/<lang>.json beside network.json is invalid; that language shows English until the file is fixed',
+    'a translation file under locales/ could not be loaded (invalid, or unreachable with no cached copy); that language shows English until it is fixed and the service restarts',
 };
 
 function findingFor(code: NetworkConfigWarning['code']): WarningFinding {

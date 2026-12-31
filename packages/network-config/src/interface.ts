@@ -777,7 +777,7 @@ export interface NetworkConfigWarning {
    * `VOICE_BOT_DROPPED`: a voice bot was ignored.
    * `VOICE_BOT_DEFAULT_DROPPED`: a `default_voice_bots` entry was ignored.
    * `VOICE_BOT_DEFAULT_MISSING`: two or more bots serve a domain that has no default.
-   * `LOCALE_FILE_DROPPED`: a `locales/<lang>.json` was invalid; that language shows English.
+   * `LOCALE_FILE_DROPPED`: a translation file under `locales/` was invalid, or unreachable with no cached copy; that language shows English.
    */
   code:
     | 'MALFORMED_BLOCK_DROPPED'
