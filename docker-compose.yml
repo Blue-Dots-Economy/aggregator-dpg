@@ -433,6 +433,9 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      # This stack runs no notification-service, so the API sends no email.
+      # Without this it refuses to boot; the Helm chart never sets it.
+      EMAIL_DISABLED: "true"
       PORT: "4000"
       HOST: "0.0.0.0"
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -456,17 +459,7 @@ services:
       KEYCLOAK_ALLOWED_AZP: ${KEYCLOAK_ALLOWED_AZP:-aggregator-portal,aggregator-api,aggregator-bff}
       CAMPAIGN_MANAGER_ALLOWED_AZP: ${CAMPAIGN_MANAGER_ALLOWED_AZP:-campaign-manager}
       KEYCLOAK_EXPECTED_AUDIENCE: ${KEYCLOAK_EXPECTED_AUDIENCE:-}
-      # Mailer — `smtp` (default, points at Mailpit in compose) or `ses`
-      MAIL_PROVIDER: ${MAIL_PROVIDER:-smtp}
-      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM: ${SMTP_FROM:-no-reply@bluedots.local}
-      SMTP_SECURE: ${SMTP_SECURE:-false}
       AWS_REGION: ${AWS_REGION:-ap-south-1}
-      SES_FROM: ${SES_FROM:-}
-      SES_CONFIGURATION_SET: ${SES_CONFIGURATION_SET:-}
       # Approval flow
       APPROVAL_TOKEN_SECRET: ${APPROVAL_TOKEN_SECRET:?APPROVAL_TOKEN_SECRET must be set in .env (≥32 chars)}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@bluedots.local}
@@ -559,9 +552,8 @@ services:
       # ── Outward push to signalstack (onboard) and read (blue-dots) ───
       SIGNALSTACK_BASE_URL: ${SIGNALSTACK_BASE_URL:-}
       SIGNALSTACK_ADMIN_KEY: ${SIGNALSTACK_ADMIN_KEY:-}
-      # Platform-wide acting-org id sent as `x-acting-org-id` on the admin
-      # aggregator upsert. Required for the approval flow to register each
-      # newly-approved aggregator as a signalstack org.
+      # The network's own Signals org id. Campaigns submitted by the network
+      # admin need it, here and on the worker.
       SIGNALSTACK_ACTING_ORG_ID: ${SIGNALSTACK_ACTING_ORG_ID:-}
       SIGNALSTACK_ITEM_NETWORK: ${AGGREGATOR_NETWORK:-blue_dot}
       SIGNALSTACK_TIMEOUT_MS: ${SIGNALSTACK_TIMEOUT_MS:-10000}
@@ -688,6 +680,9 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      # This stack runs no notification-service, so the campaign role sends no
+      # email. Without this it refuses to boot; the Helm chart never sets it.
+      EMAIL_DISABLED: "true"
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Worker makes outward TLS calls (SIGNALSTACK_BASE_URL); verify certs by
       # default and arm the config guard on the VM path. See the web/api notes.
@@ -706,19 +701,7 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-      # ─── Mailer (campaign PII export emails the download link, #579) ──
-      # The export job now sends from the worker, so it needs the same mailer
-      # config as the api — `smtp` (Mailpit in compose) or `ses`.
-      MAIL_PROVIDER: ${MAIL_PROVIDER:-smtp}
-      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM: ${SMTP_FROM:-no-reply@bluedots.local}
-      SMTP_SECURE: ${SMTP_SECURE:-false}
       AWS_REGION: ${AWS_REGION:-ap-south-1}
-      SES_FROM: ${SES_FROM:-}
-      SES_CONFIGURATION_SET: ${SES_CONFIGURATION_SET:-}
       # ─── Campaign async-job engine tunables (#579) ─────────────────
       EXPORT_URL_TTL_SECONDS: ${EXPORT_URL_TTL_SECONDS:-86400}
       CAMPAIGN_CONCURRENCY: ${CAMPAIGN_CONCURRENCY:-2}

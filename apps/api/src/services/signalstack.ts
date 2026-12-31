@@ -27,18 +27,6 @@ export function getSignalStackWriter(): SignalStackWriterBase | null {
     writer = null;
     return null;
   }
-  const actingOrgId = config.SIGNALSTACK_ACTING_ORG_ID;
-  if (!actingOrgId) {
-    // Onboard and list work without an acting org; aggregator upsert fails
-    // with SIGNALSTACK_CONFIG_MISSING. Warn the operator early.
-    logger.warn({
-      status: 'warn',
-      sub: 'signalstack.init',
-      message:
-        'SIGNALSTACK_ACTING_ORG_ID not set — aggregator upsert will fail on approval and login fallback',
-    });
-  }
-
   if (config.SIGNALSTACK_AUTH_MODE === 'bearer') {
     const clientId = config.SIGNALSTACK_CLIENT_ID;
     const clientSecret = config.SIGNALSTACK_CLIENT_SECRET;
@@ -64,7 +52,6 @@ export function getSignalStackWriter(): SignalStackWriterBase | null {
         clientId,
         clientSecret,
       }),
-      ...(actingOrgId ? { actingOrgId } : {}),
       timeoutMs: config.SIGNALSTACK_TIMEOUT_MS,
     });
     return writer;
@@ -83,7 +70,6 @@ export function getSignalStackWriter(): SignalStackWriterBase | null {
   writer = new HttpSignalStackWriter({
     baseUrl,
     apiKey,
-    ...(actingOrgId ? { actingOrgId } : {}),
     timeoutMs: config.SIGNALSTACK_TIMEOUT_MS,
   });
   return writer;
@@ -114,8 +100,11 @@ export function getRequestSignalStackWriter(req: FastifyRequest): SignalStackWri
   });
 }
 
-/** Test helper; injects a fake, or null to disable. {@link getRequestSignalStackWriter} returns it too. */
-export function _setSignalStackWriter(w: SignalStackWriterBase | null): void {
+/**
+ * Test helper; injects a fake, or null to disable. {@link getRequestSignalStackWriter} returns it too.
+ * `undefined` clears the cached writer, so the next call builds it from the config.
+ */
+export function _setSignalStackWriter(w: SignalStackWriterBase | null | undefined): void {
   writer = w;
-  injected = w !== null;
+  injected = w !== null && w !== undefined;
 }

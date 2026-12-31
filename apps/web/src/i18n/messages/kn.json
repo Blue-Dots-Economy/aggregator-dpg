@@ -144,12 +144,23 @@
     },
     "filters": {
       "all_statuses": "ಯಾವುದೇ ಸ್ಥಿತಿ",
-      "lifecycle_label": "ಜೀವನಚಕ್ರ",
-      "lifecycle_all": "ಎಲ್ಲಾ ಜೀವನಚಕ್ರಗಳು",
       "lifecycle_draft": "ಕರಡು",
-      "lifecycle_live": "ಸಕ್ರಿಯ",
+      "lifecycle_live": "ಲೈವ್",
       "lifecycle_paused": "ತಡೆಹಿಡಿಯಲಾಗಿದೆ",
-      "lifecycle_account_only": "ಖಾತೆ ಮಾತ್ರ"
+      "lifecycle_account_only": "ಖಾತೆ ಮಾತ್ರ",
+      "button": "ಫಿಲ್ಟರ್‌ಗಳು",
+      "title": "ಎಲ್ಲಾ ಫಿಲ್ಟರ್‌ಗಳು",
+      "clear_all": "ಎಲ್ಲವನ್ನೂ ತೆರವುಗೊಳಿಸಿ",
+      "close": "ಮುಚ್ಚಿ",
+      "section_lifecycle": "ಜೀವನಚಕ್ರ",
+      "section_profile_status": "ಪ್ರೊಫೈಲ್ ಸ್ಥಿತಿ",
+      "section_date_joined": "ಸೇರಿದ ದಿನಾಂಕ",
+      "date_from": "ಇಂದ",
+      "date_to": "ವರೆಗೆ",
+      "applied_filters": "ಅನ್ವಯಿಸಿದ ಫಿಲ್ಟರ್‌ಗಳು",
+      "chip_from": "{date} ರಿಂದ",
+      "chip_to": "{date} ವರೆಗೆ",
+      "remove_filter": "{label} ತೆಗೆದುಹಾಕಿ"
     },
     "aria": {
       "search_participants": "ಭಾಗವಹಿಸುವವರನ್ನು ಹುಡುಕಿ",
@@ -273,17 +284,15 @@
     "verify": {
       "column": "ಪರಿಶೀಲನೆ",
       "verify": "ಪರಿಶೀಲಿಸಿ",
-      "verifying": "ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ…",
+      "revoke": "ಪರಿಶೀಲನೆ ತೆಗೆದುಹಾಕಿ",
       "close": "ಮುಚ್ಚಿ",
       "loading": "ವಿವರಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ…",
       "load_failed": "ಈ ಪ್ರೊಫೈಲ್ ಲೋಡ್ ಆಗಲಿಲ್ಲ. ಮುಚ್ಚಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
-      "success": "ಪರಿಶೀಲಿಸಲಾಗಿದೆ.",
       "error_details_changed": "ನೀವು ತೆರೆದ ನಂತರ ಈ ಪ್ರೊಫೈಲ್ ಬದಲಾಗಿದೆ. ವಿವರಗಳನ್ನು ಮತ್ತೆ ನೋಡಿ, ನಂತರ ಪರಿಶೀಲಿಸಿ.",
-      "error_missing_required": "ಪರಿಶೀಲನೆಗೆ ಅಗತ್ಯವಿರುವ ಕೆಲವು ವಿವರಗಳು ಖಾಲಿ ಇವೆ.",
-      "error_nothing_to_check": "ಈ ಪ್ರೊಫೈಲ್ ಈಗಾಗಲೇ ಪರಿಶೀಲಿಸಲಾಗಿದೆ ಮತ್ತು ಪರಿಶೀಲಿಸಲು ಹೊಸದೇನೂ ಇಲ್ಲ.",
       "error_not_verifiable": "ಈ ಪ್ರೊಫೈಲ್ ಅನ್ನು ಪರಿಶೀಲಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.",
       "error_issuer_not_registered": "ಈ ಸಂಸ್ಥೆಯನ್ನು ಇನ್ನೂ ಪರಿಶೀಲನೆಗೆ ಸಿದ್ಧಪಡಿಸಲಾಗಿಲ್ಲ. DID ಸೆಟಪ್ ಅನ್ನು ನಡೆಸಲು ತಂಡವನ್ನು ಕೇಳಿ.",
-      "not_verifiable_draft": "ಈ ಪ್ರೊಫೈಲ್ ಇನ್ನೂ ಕರಡು ಆಗಿದೆ. ಸಕ್ರಿಯವಾದ ನಂತರ ಇದನ್ನು ಪರಿಶೀಲಿಸಬಹುದು.",
+      "not_verifiable_draft": "ಈ ಪ್ರೊಫೈಲ್ ಇನ್ನೂ ಕರಡು ಆಗಿದೆ. ಲೈವ್ ಆದ ನಂತರ ಇದನ್ನು ಪರಿಶೀಲಿಸಬಹುದು.",
+      "tick_use_verify": "ಈ ವಿವರಕ್ಕೆ ಟಿಕ್ ಮಾಡಲು, \"ಎಲ್ಲಾ\" ಅಥವಾ \"ಪರಿಶೀಲನೆ ಬಾಕಿ\" ಟ್ಯಾಬ್‌ನಲ್ಲಿ \"ಪರಿಶೀಲಿಸಿ\" ಬಳಸಿ.",
       "error_unavailable": "ಈಗ ಪರಿಶೀಲಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
       "status_pending": "ಪರಿಶೀಲನೆ ಬಾಕಿ ಇದೆ",
       "status_verified": "ಪರಿಶೀಲಿಸಲಾಗಿದೆ",
@@ -293,17 +302,57 @@
       "optional": "ಐಚ್ಛಿಕ",
       "block_none_selected": "ಪರಿಶೀಲಿಸಲು ಒಂದು ಪ್ರೊಫೈಲ್ ಆಯ್ಕೆಮಾಡಿ.",
       "block_many_selected": "ಒಮ್ಮೆಗೆ ಒಂದೇ ಪ್ರೊಫೈಲ್ ಪರಿಶೀಲಿಸಬಹುದು. ಒಂದು ಪ್ರೊಫೈಲ್ ಆಯ್ಕೆಮಾಡಿ.",
+      "block_none_selected_revoke": "ಪರಿಶೀಲನೆ ತೆಗೆದುಹಾಕಲು ಒಂದು ಪ್ರೊಫೈಲ್ ಆಯ್ಕೆಮಾಡಿ.",
+      "block_many_selected_revoke": "ಒಮ್ಮೆಗೆ ಒಂದೇ ಪ್ರೊಫೈಲ್‌ನ ಪರಿಶೀಲನೆ ತೆಗೆದುಹಾಕಬಹುದು. ಒಂದು ಪ್ರೊಫೈಲ್ ಆಯ್ಕೆಮಾಡಿ.",
       "tab_all": "ಎಲ್ಲಾ",
       "tab_needs_review": "ಪರಿಶೀಲನೆ ಬಾಕಿ ({count})",
       "tab_verified": "ಪರಿಶೀಲಿಸಲಾಗಿದೆ ({count})",
-      "row_changed": "ವಿವರಗಳು ಬದಲಾಗಿವೆ: {fields}",
-      "row_new_detail": "ಪರಿಶೀಲಿಸಲು ಹೊಸ ವಿವರ: {fields}",
       "not_added": "ಸೇರಿಸಿಲ್ಲ",
-      "check_hint": "ಪರಿಶೀಲಿಸುವ ಮೊದಲು ಈ ವಿವರಗಳನ್ನು ಭಾಗವಹಿಸುವವರೊಂದಿಗೆ ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.",
-      "cannot_verify_missing": "ಇನ್ನೂ ಪರಿಶೀಲಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ. ಇಲ್ಲದಿರುವುದು: {fields}. ಮೊದಲು ಭಾಗವಹಿಸುವವರು ಇವುಗಳನ್ನು ಸೇರಿಸಬೇಕು.",
-      "nothing_new": "{verified}. ಪರಿಶೀಲಿಸಲು ಹೊಸದೇನೂ ಇಲ್ಲ.",
-      "tag_changed": "ಬದಲಾಗಿದೆ",
-      "tag_new": "ಹೊಸ"
+      "tag_new": "ಹೊಸ",
+      "progress": "{total}ರಲ್ಲಿ {done} ಪರಿಶೀಲಿಸಲಾಗಿದೆ",
+      "note_not_checked_yet": "ಇನ್ನೂ ಪರಿಶೀಲಿಸಿಲ್ಲ",
+      "note_check_again": "ಬದಲಿಸಲಾಗಿದೆ · ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ",
+      "note_new_detail": "ಪರಿಶೀಲಿಸಲು ಹೊಸ ವಿವರ",
+      "note_to_check": "ಪರಿಶೀಲಿಸಬೇಕಿದೆ",
+      "note_required_missing": "ಅಗತ್ಯ ವಿವರ ಭರ್ತಿಯಾಗಿಲ್ಲ",
+      "tag_verified": "✓ ಪರಿಶೀಲಿಸಲಾಗಿದೆ",
+      "tag_check_again": "ಬದಲಿಸಲಾಗಿದೆ · ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ",
+      "tag_not_checked": "ಪರಿಶೀಲಿಸಿಲ್ಲ",
+      "tag_will_verify": "ಪರಿಶೀಲಿಸಲಾಗುವುದು",
+      "tag_will_remove": "ಟಿಕ್ ತೆಗೆಯಲಾಗುವುದು",
+      "action_verify": "ಪರಿಶೀಲಿಸಿ",
+      "action_remove": "ಟಿಕ್ ತೆಗೆದುಹಾಕಿ",
+      "action_undo_verify": "ಪರಿಶೀಲಿಸಲಾಗುವುದು. ರದ್ದುಗೊಳಿಸಲು ಆಯ್ಕೆಮಾಡಿ",
+      "action_undo_remove": "ಟಿಕ್ ತೆಗೆಯಲಾಗುವುದು. ರದ್ದುಗೊಳಿಸಲು ಆಯ್ಕೆಮಾಡಿ",
+      "action_verify_field": "{field} ಪರಿಶೀಲಿಸಿ",
+      "action_remove_field": "{field} ಟಿಕ್ ತೆಗೆದುಹಾಕಿ",
+      "action_undo_verify_field": "{field} ಪರಿಶೀಲಿಸಲಾಗುವುದು. ರದ್ದುಗೊಳಿಸಲು ಆಯ್ಕೆಮಾಡಿ",
+      "action_undo_remove_field": "{field} ಟಿಕ್ ತೆಗೆಯಲಾಗುವುದು. ರದ್ದುಗೊಳಿಸಲು ಆಯ್ಕೆಮಾಡಿ",
+      "action_not_added": "ಸೇರಿಸಿಲ್ಲ. ಭಾಗವಹಿಸುವವರು ಮೊದಲು ಇದನ್ನು ಭರ್ತಿ ಮಾಡಬೇಕು.",
+      "tick_all": "ಭರ್ತಿ ಮಾಡಿದ ಎಲ್ಲಾ ವಿವರಗಳಿಗೆ ಟಿಕ್ ಮಾಡಿ",
+      "hint_start": "ಸರಿಯಾಗಿರುವ ವಿವರಗಳಿಗೆ ✓ ಟಿಕ್ ಮಾಡಿ. ಕೆಲವನ್ನು ಈಗ ಉಳಿಸಿ, ಉಳಿದವನ್ನು ನಂತರ ಮುಗಿಸಬಹುದು.",
+      "hint_all_verified": "ಭರ್ತಿ ಮಾಡಿದ ಎಲ್ಲಾ ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗಿದೆ. ಟಿಕ್ ತೆಗೆಯಲು, ಆ ವಿವರದ ಪಕ್ಕದಲ್ಲಿರುವ \"ಟಿಕ್ ತೆಗೆದುಹಾಕಿ\" ಬಳಸಿ.",
+      "hint_draft": "ಈ ಪ್ರೊಫೈಲ್ ಇನ್ನೂ ಕರಡು ಆಗಿದೆ. ಈಗ ಟಿಕ್ ತೆಗೆಯಬಹುದು. ಲೈವ್ ಆದ ನಂತರ ಹೊಸ ಟಿಕ್ ಮಾಡಬಹುದು.",
+      "hint_draft_no_ticks": "ಈ ಪ್ರೊಫೈಲ್ ಇನ್ನೂ ಕರಡು ಆಗಿದೆ. ಲೈವ್ ಆದ ನಂತರ ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಬಹುದು.",
+      "hint_revoke": "ಟಿಕ್ ತೆಗೆಯಲು, ಆ ವಿವರದ ಪಕ್ಕದಲ್ಲಿರುವ \"ಟಿಕ್ ತೆಗೆದುಹಾಕಿ\" ಬಳಸಿ.",
+      "result_becomes_verified": "ಪ್ರೊಫೈಲ್‌ನಲ್ಲಿ \"ಪರಿಶೀಲಿಸಲಾಗಿದೆ\" ಎಂದು ತೋರಿಸುತ್ತದೆ.",
+      "result_stays_verified": "ಪ್ರೊಫೈಲ್‌ನಲ್ಲಿ \"ಪರಿಶೀಲಿಸಲಾಗಿದೆ\" ಎಂದೇ ತೋರಿಸುತ್ತದೆ.",
+      "result_removed_not_checked": "{count, plural, one {ಟಿಕ್ ತೆಗೆದ ವಿವರ \"ಪರಿಶೀಲಿಸಿಲ್ಲ\" ಎಂದು ತೋರಿಸುತ್ತದೆ.} other {ಟಿಕ್ ತೆಗೆದ ವಿವರಗಳು \"ಪರಿಶೀಲಿಸಿಲ್ಲ\" ಎಂದು ತೋರಿಸುತ್ತವೆ.}}",
+      "result_back_to_pending": "ಪ್ರೊಫೈಲ್‌ನಲ್ಲಿ ಮತ್ತೆ \"ಪರಿಶೀಲನೆ ಬಾಕಿ ಇದೆ\" ಎಂದು ತೋರಿಸುತ್ತದೆ.",
+      "result_others_keep": "ಉಳಿದ ಪರಿಶೀಲಿಸಿದ ವಿವರಗಳ ಟಿಕ್ ಹಾಗೆಯೇ ಉಳಿಯುತ್ತದೆ.",
+      "result_ticked_verified": "ಟಿಕ್ ಮಾಡಿದ ವಿವರಗಳು ಪರಿಶೀಲನೆಯಾಗುತ್ತವೆ.",
+      "result_stays_pending": "{fields} ಪರಿಶೀಲನೆಯಾಗುವವರೆಗೆ ಪ್ರೊಫೈಲ್‌ನಲ್ಲಿ \"ಪರಿಶೀಲನೆ ಬಾಕಿ ಇದೆ\" ಎಂದೇ ತೋರಿಸುತ್ತದೆ.",
+      "save_verify": "{count, plural, one {# ವಿವರವನ್ನು ಪರಿಶೀಲಿಸಿ} other {# ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಿ}}",
+      "save_verify_remove": "ಉಳಿಸಿ: {verify} ಪರಿಶೀಲಿಸಿ, {remove} ಟಿಕ್ ತೆಗೆಯಿರಿ",
+      "save_remove": "ಉಳಿಸಿ: {remove} ಟಿಕ್ ತೆಗೆಯಿರಿ",
+      "saving": "ಉಳಿಸಲಾಗುತ್ತಿದೆ…",
+      "toast_now_verified": "{name} ಅವರ ಪ್ರೊಫೈಲ್ ಈಗ ಪರಿಶೀಲಿಸಲಾಗಿದೆ.",
+      "toast_back_to_pending": "{name} ಅವರ ಪ್ರೊಫೈಲ್‌ನಲ್ಲಿ ಮತ್ತೆ \"ಪರಿಶೀಲನೆ ಬಾಕಿ ಇದೆ\" ಎಂದು ತೋರಿಸುತ್ತದೆ.",
+      "toast_stays_verified": "ಉಳಿಸಲಾಗಿದೆ. ಪ್ರೊಫೈಲ್‌ನಲ್ಲಿ \"ಪರಿಶೀಲಿಸಲಾಗಿದೆ\" ಎಂದೇ ತೋರಿಸುತ್ತದೆ.",
+      "toast_stays_pending": "ಉಳಿಸಲಾಗಿದೆ. {total} ಅಗತ್ಯ ವಿವರಗಳಲ್ಲಿ {done} ಪರಿಶೀಲಿಸಲಾಗಿದೆ; ಪ್ರೊಫೈಲ್‌ನಲ್ಲಿ \"ಪರಿಶೀಲನೆ ಬಾಕಿ ಇದೆ\" ಎಂದೇ ತೋರಿಸುತ್ತದೆ.",
+      "error_in_progress": "ಇದನ್ನು ಇನ್ನೂ ಉಳಿಸಲಾಗುತ್ತಿದೆ. ಸ್ವಲ್ಪ ಕಾಯ್ದು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      "result_waits_for_participant": "ಭಾಗವಹಿಸುವವರು {fields} ಭರ್ತಿ ಮಾಡುವವರೆಗೆ ಪ್ರೊಫೈಲ್‌ನಲ್ಲಿ \"ಪರಿಶೀಲನೆ ಬಾಕಿ ಇದೆ\" ಎಂದೇ ತೋರಿಸುತ್ತದೆ.",
+      "result_participant_adds": "ಭಾಗವಹಿಸುವವರು ಇನ್ನೂ {fields} ಭರ್ತಿ ಮಾಡಬೇಕಿದೆ."
     }
   },
   "nav": {
@@ -399,7 +448,8 @@
           "schema_unavailable": "ಅಪ್‌ಲೋಡ್ ಫಾರ್ಮ್ ಲೋಡ್ ಆಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
           "system_error": "ಫೈಲ್ ಓದುವಾಗ ಏನೋ ತಪ್ಪಾಗಿದೆ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.",
           "upload_abandoned": "ಫೈಲ್ ಅಪ್‌ಲೋಡ್ ಎಂದಿಗೂ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.",
-          "processing_stuck": "ಪ್ರಕ್ರಿಯೆಗೆ ಹೆಚ್ಚು ಸಮಯ ಹಿಡಿದು ನಿಲ್ಲಿಸಲಾಯಿತು. ದಯವಿಟ್ಟು ಫೈಲ್ ಅನ್ನು ಮತ್ತೆ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ."
+          "processing_stuck": "ಪ್ರಕ್ರಿಯೆಗೆ ಹೆಚ್ಚು ಸಮಯ ಹಿಡಿದು ನಿಲ್ಲಿಸಲಾಯಿತು. ದಯವಿಟ್ಟು ಫೈಲ್ ಅನ್ನು ಮತ್ತೆ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.",
+          "coordinator_access_ended": "ನಿಮ್ಮ ಖಾತೆ ಇನ್ನು ಮುಂದೆ ಸಕ್ರಿಯವಾಗಿಲ್ಲ, ಆದ್ದರಿಂದ ಫೈಲ್ ಪ್ರಕ್ರಿಯೆಗೊಳ್ಳಲಿಲ್ಲ. ನಿಮ್ಮ ಸಂಸ್ಥೆಯ ಅಡ್ಮಿನ್ ಅನ್ನು ಸಂಪರ್ಕಿಸಿ."
         },
         "status": {
           "pending": "ಬಾಕಿ",
@@ -1049,6 +1099,7 @@
       "clear": "ಎಲ್ಲವನ್ನೂ ತೆರವುಗೊಳಿಸಿ",
       "sent": "{count, plural, =0 {ಯಾವುದೇ ಆಹ್ವಾನ ಕಳುಹಿಸಿಲ್ಲ} one {# ಆಹ್ವಾನ ಕಳುಹಿಸಲಾಗಿದೆ} other {# ಆಹ್ವಾನಗಳನ್ನು ಕಳುಹಿಸಲಾಗಿದೆ}}",
       "not_sent": "ಕಳುಹಿಸಿಲ್ಲ:",
+      "not_emailed": "{count, plural, one {# ಆಹ್ವಾನ (ರಚಿಸಲಾಗಿದೆ, ಆದರೆ ಇಮೇಲ್ ಕಳುಹಿಸಲು ಆಗಲಿಲ್ಲ; ಮತ್ತೆ ಕಳುಹಿಸಿ)} other {# ಆಹ್ವಾನಗಳು (ರಚಿಸಲಾಗಿದೆ, ಆದರೆ ಇಮೇಲ್ ಕಳುಹಿಸಲು ಆಗಲಿಲ್ಲ; ಮತ್ತೆ ಕಳುಹಿಸಿ)}}",
       "reason": {
         "active": "ಈಗಾಗಲೇ ಇಲ್ಲಿ [[user]]ರಾಗಿದ್ದಾರೆ",
         "pending": "ಈಗಾಗಲೇ ನೋಂದಾಯಿಸಲಾಗಿದೆ, ಇಮೇಲ್ ಪರಿಶೀಲನೆಗಾಗಿ ಕಾಯುತ್ತಿದೆ",
@@ -1349,7 +1400,240 @@
       "aggregated_body": "ನಿಮ್ಮ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ಶೀಘ್ರದಲ್ಲೇ ಬರಲಿದೆ.",
       "participants_body": "ನೀವೇ ಸೀಕರ್ ಮತ್ತು ಪ್ರೊವೈಡರ್‌ಗಳನ್ನು ಸೇರಿಸಿದ್ದರೆ ಮಾತ್ರ ಇದು ಕೆಲಸ ಮಾಡುತ್ತದೆ."
     },
-    "acting_ended": "Your onboarding access is no longer available."
+    "acting_ended": "Your onboarding access is no longer available.",
+    "settings": {
+      "read_only": "Read-Only",
+      "read_only_note": "These values come from the instance configuration and are set at deployment.",
+      "coming_soon": "Coming Soon",
+      "yes": "Yes",
+      "no": "No",
+      "not_set": "—",
+      "nav": {
+        "section": "Settings",
+        "configuration": "Configuration",
+        "verification": "Verification"
+      },
+      "pages": {
+        "configuration": {
+          "title": "Configuration",
+          "subtitle": "How this Blue Dots instance is set up."
+        },
+        "instance": {
+          "title": "Instance",
+          "subtitle": "Identity and brand of this Blue Dots instance."
+        },
+        "profile-types": {
+          "title": "Profile Types",
+          "subtitle": "The profile types this instance serves and how they are read."
+        },
+        "onboarding": {
+          "title": "Onboarding",
+          "subtitle": "Rules and limits for bringing participants in."
+        },
+        "organisations": {
+          "title": "Organisations & Access",
+          "subtitle": "Organisation limits, roles and access control."
+        },
+        "communication": {
+          "title": "Communication",
+          "subtitle": "Support and campaign settings."
+        },
+        "integrations": {
+          "title": "Integrations",
+          "subtitle": "Services this instance is connected to."
+        },
+        "verification": {
+          "title": "Verification",
+          "subtitle": "Credential providers, and the verification and credential set-up of each profile type."
+        }
+      },
+      "cards": {
+        "identity": "Identity",
+        "brand": "Brand",
+        "languages": "Languages",
+        "profile_type": "Profile Type: {name}",
+        "dashboard_buckets": "Dashboard Buckets",
+        "bulk_upload": "Bulk Upload",
+        "registration_mode": "Registration Mode: {name}",
+        "public_registration": "Public Registration",
+        "invites": "Invites",
+        "phone_numbers": "Phone Numbers",
+        "hierarchy": "Hierarchy Limits",
+        "roles": "Roles",
+        "access_control": "Access Control",
+        "network_admin": "Network Admin",
+        "support": "Support",
+        "campaign": "Campaign: {name}",
+        "signals": "Signals",
+        "storage": "Object Storage"
+      },
+      "fields": {
+        "instance_name": "Instance Name",
+        "legal_name": "Legal Name",
+        "contact_email": "Contact Email",
+        "network_id": "Network ID",
+        "network_name": "Network Name",
+        "description": "Description",
+        "short_name": "Short Name",
+        "long_name": "Long Name",
+        "tagline": "Tagline",
+        "url_slug": "URL Slug",
+        "primary_color": "Primary Colour",
+        "accent_color": "Accent Colour",
+        "attribution": "Attribution",
+        "enabled_languages": "Enabled Languages",
+        "domain_id": "ID",
+        "singular_label": "Singular Label",
+        "plural_label": "Plural Label",
+        "item_type": "Item Type",
+        "name_field": "Name Field",
+        "phone_field": "Phone Field",
+        "email_field": "Email Field",
+        "guardian_consent_required": "Guardian Consent Required",
+        "go_live_required": "Required to Go Live",
+        "verification_enabled": "Verification Enabled",
+        "by_status": "By Status",
+        "by_initiated_action_status": "By Initiated Action",
+        "by_received_action_status": "By Received Action",
+        "bulk_max_mb": "Maximum File Size (MB)",
+        "csv_array_delimiter": "List Separator",
+        "presume_consent": "Presume Consent",
+        "submission_shape": "Form Collects",
+        "signals_cta": "Signals Hand-Off",
+        "submit_max": "Submissions per Window",
+        "submit_window_seconds": "Window (Seconds)",
+        "signals_ui_urls": "Signals Sign-In URLs",
+        "invite_max_recipients": "Maximum Recipients per Send",
+        "pending_kept_hours": "Pending Registration Kept (Hours)",
+        "phone_countries": "Allowed Countries",
+        "max_depth": "Maximum Depth",
+        "max_children": "Maximum Child Organisations",
+        "max_total_orgs": "Maximum Organisations",
+        "total_orgs": "Organisations Now",
+        "invite_role_label": "Organisation Invite Role",
+        "custom_roles": "Custom Roles",
+        "owner_self_add": "Owner Joins Own Team",
+        "rbac_mode": "Access Control Mode",
+        "network_admin_email": "Email Address",
+        "support_enabled": "Support Form Enabled",
+        "support_email": "Support Address",
+        "attachment_max_files": "Maximum Attachments",
+        "attachment_max_mb": "Maximum Total Attachment Size (MB)",
+        "max_items": "Maximum Participants per Campaign",
+        "max_active_per_org": "Active Campaigns per Organisation",
+        "configured": "Configured",
+        "base_url": "Base URL",
+        "auth_mode": "Sign-In Method",
+        "item_network": "Network",
+        "acting_org_id": "Acting Organisation ID",
+        "storage_provider": "Provider",
+        "storage_bucket": "Bucket",
+        "storage_region": "Region"
+      },
+      "verification": {
+        "tab_label": "Verification settings",
+        "for_profile_type": "{tab}: {profileType}",
+        "tabs": {
+          "providers": {
+            "title": "Credential Providers",
+            "body": "The credential providers this instance works with will be set up here."
+          },
+          "verification": {
+            "title": "Verification Config",
+            "body": "The attributes of each profile type that verification uses, and which of them must be verified."
+          },
+          "vc": {
+            "title": "VC Config",
+            "body": "The attributes of each profile type that go into a credential, and which of them are required."
+          }
+        },
+        "status": {
+          "on": "Enabled",
+          "off": "Off"
+        },
+        "fields": {
+          "level": "Level",
+          "bulk_upload_confirmation": "Bulk Upload Confirmation",
+          "attributes": "Attributes in Config",
+          "required": "Required"
+        },
+        "of_total": "{count} of {total}",
+        "of_included": "{count} of {total}",
+        "columns": {
+          "verification": {
+            "required": "Required for Verification"
+          },
+          "vc": {
+            "required": "Required for VC"
+          }
+        },
+        "required": "Required",
+        "optional": "Optional",
+        "unknown_attributes": "The config names attributes this profile type does not have: {keys}",
+        "note_source": "These values come from the instance config file and are set at deployment.",
+        "no_config": {
+          "verification": "No Verification Config for {profileType}",
+          "vc": "No VC Config for {profileType}",
+          "verification_body": "The instance config file has no verification set-up for this profile type.",
+          "vc_body": "Credentials are not set up for this profile type."
+        },
+        "no_attributes": "The config lists no attributes for this profile type."
+      },
+      "configuration_tab_label": "Configuration settings",
+      "unavailable": "These settings are not available right now. Please try again later.",
+      "partly_unavailable": "Some settings could not be loaded, so they are not shown.",
+      "attributes": {
+        "heading": "Attributes",
+        "columns": {
+          "attribute": "Attribute",
+          "key": "Key",
+          "type": "Type",
+          "required": "Required",
+          "private": "Private",
+          "rules": "Rules",
+          "values": "Allowed Values"
+        },
+        "types": {
+          "text": "Text",
+          "number": "Number",
+          "whole_number": "Whole Number",
+          "yes_no": "Yes / No",
+          "choice": "Choice",
+          "date": "Date",
+          "email": "Email",
+          "link": "Link",
+          "group": "Group",
+          "other": "Other"
+        },
+        "list_of": "{type} (List)",
+        "rules": {
+          "range": "{min} to {max}",
+          "min": "Minimum {value}",
+          "max": "Maximum {value}",
+          "length_range": "Length {min} to {max}",
+          "min_length": "Minimum length {value}",
+          "max_length": "Maximum length {value}",
+          "items_range": "{min} to {max} entries",
+          "min_items": "Minimum entries: {value}",
+          "max_items": "Maximum entries: {value}",
+          "format": "Format: {value}",
+          "pattern": "Pattern",
+          "unique": "No repeated values"
+        },
+        "required": "Required",
+        "private": "Private",
+        "conditional": "Conditional",
+        "more_values": "+{count} more",
+        "count_total": "{count, plural, one {# Attribute} other {# Attributes}}",
+        "count_required": "{count} Required",
+        "count_private": "{count} Private",
+        "other_section": "Other",
+        "none": "This profile type has no attributes.",
+        "unavailable": "The attributes could not be loaded. Please try again later.",
+        "profile_type_label": "Profile type",
+        "item_type_label": "Item type"
+      }
+    }
   },
   "page_error": {
     "title": "ಈ ಪುಟ ಲೋಡ್ ಆಗಲಿಲ್ಲ",

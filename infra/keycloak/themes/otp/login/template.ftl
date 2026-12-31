@@ -19,6 +19,15 @@
     `showBack` — render the Back arrow. Pages where going back reopens a form
     Keycloak has already used (the error page) turn it off.
 -->
+<#-- Panel lines are untranslated theme properties: outside English, use the key's translation
+     only when `<key>Source` says it was made for this exact English value. -->
+<#function panelText key value>
+    <#if value?has_content && (locale.currentLanguageTag!'en') != 'en' && msg(key + "Source") == value>
+        <#local translated = msg(key)>
+        <#if translated != key><#return translated></#if>
+    </#if>
+    <#return value>
+</#function>
 <#macro registrationLayout displayInfo=false displayMessage=true displayRequiredFields=false showAnotherWayIfPresent=true bodyClass="" subtitleKey="" showBack=true>
     <#-- Loop variable `section` is bound by the caller's `<@layout.registrationLayout; section>` syntax. -->
 <!DOCTYPE html>
@@ -86,7 +95,7 @@
                     <#else>
                         <span class="bd-hero-wordmark">${properties.brandShortName!'Aggregator'}</span>
                         <#if (properties.brandSeededBy!'')?has_content>
-                            <span class="bd-hero-strapline">${properties.brandSeededBy}</span>
+                            <span class="bd-hero-strapline">${panelText("brandSeededBy", properties.brandSeededBy)}</span>
                         </#if>
                     </#if>
                 </div>
@@ -105,7 +114,7 @@
                          wrong door. Omitted entirely when unset, so a theme
                          that defines no brandAppLabel renders as before. -->
                     <#if (properties.brandAppLabel!'')?has_content>
-                        <span class="bd-app-label">${properties.brandAppLabel}</span>
+                        <span class="bd-app-label">${panelText("brandAppLabel", properties.brandAppLabel)}</span>
                     </#if>
                 </header>
 
@@ -120,12 +129,12 @@
                 </#if>
 
                 <#if showBack>
-                <a href="javascript:history.back()" class="bd-back" aria-label="Back">
+                <a href="javascript:history.back()" class="bd-back" aria-label="${msg("doBack")}">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <line x1="19" y1="12" x2="5" y2="12"></line>
                         <polyline points="12 19 5 12 12 5"></polyline>
                     </svg>
-                    Back
+                    ${msg("doBack")}
                 </a>
                 </#if>
 
@@ -165,8 +174,8 @@
                 <#if (properties.attrOneLabel!'')?has_content || (properties.attrTwoLabel!'')?has_content>
                     <div class="bd-attribution">
                         <#list [
-                            {"label": properties.attrOneLabel!'', "name": properties.attrOneName!'', "logo": properties.attrOneLogo!''},
-                            {"label": properties.attrTwoLabel!'', "name": properties.attrTwoName!'', "logo": properties.attrTwoLogo!''}
+                            {"label": panelText("attrOneLabel", properties.attrOneLabel!''), "name": properties.attrOneName!'', "logo": properties.attrOneLogo!''},
+                            {"label": panelText("attrTwoLabel", properties.attrTwoLabel!''), "name": properties.attrTwoName!'', "logo": properties.attrTwoLogo!''}
                         ] as row>
                             <#if row.label?has_content>
                                 <div class="bd-attribution-row">

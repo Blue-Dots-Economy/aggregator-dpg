@@ -15,6 +15,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import Papa from 'papaparse';
 import { errorMessage } from '@aggregator-dpg/shared-primitives/errors';
+import type { BulkUploadFailureReason } from '@aggregator-dpg/shared-primitives/bulk-reasons';
 
 /**
  * The bulk CSV field delimiter, used for every parse of an upload.
@@ -24,16 +25,10 @@ import { errorMessage } from '@aggregator-dpg/shared-primitives/errors';
 export const CSV_FIELD_DELIMITER = ',';
 
 /** Reasons the File Processor can reject a file before per-row work begins. */
-export type FileFailureReason =
-  | 'encoding_unsupported'
-  | 'header_mismatch'
-  | 'empty_csv'
-  | 'row_cap_exceeded'
-  | 'row_size_exceeded'
-  | 'schema_unavailable'
-  | 'coordinator_access_ended'
-  | 'coordinator_token_missing'
-  | 'system_error';
+export type FileFailureReason = Exclude<
+  BulkUploadFailureReason,
+  'upload_abandoned' | 'processing_stuck'
+>;
 
 /** A single validated data row produced by {@link streamCsvParse}. */
 export interface StreamedRow {

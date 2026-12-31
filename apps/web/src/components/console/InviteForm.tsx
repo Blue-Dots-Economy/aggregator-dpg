@@ -51,6 +51,14 @@ interface NotSent {
   reason: string;
 }
 
+/** The outcome of a send: invites emailed, addresses not invited, and invites whose email failed. */
+interface SendResult {
+  sent: number;
+  notSent: NotSent[];
+  /** Invites created but not emailed; the API gives only their count. */
+  notEmailed: number;
+}
+
 /** Who is being invited: coordinators, or organisations shown with `roleLabel`. */
 export type InviteTarget = { kind: 'user' } | { kind: 'org'; roleLabel: string };
 
@@ -216,7 +224,7 @@ export function InviteForm({
   const [overflow, setOverflow] = useState(0);
   // The name of a chip moved back into the box, given back when it is added again.
   const [heldName, setHeldName] = useState('');
-  const [result, setResult] = useState<{ sent: number; notSent: NotSent[] } | null>(null);
+  const [result, setResult] = useState<SendResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState(false);
@@ -305,7 +313,11 @@ export function InviteForm({
     const r = await sendInvites(target, orgId, all);
     setBusy(false);
     if (r.ok) {
-      setResult({ sent: r.data.sent + r.data.resent, notSent: notSentOf(r.data) });
+      setResult({
+        sent: r.data.sent + r.data.resent,
+        notSent: notSentOf(r.data),
+        notEmailed: r.data.not_emailed ?? 0,
+      });
       update([]);
       setAttempted(false);
     } else if (r.error.code === RESPONSE_SHAPE_CODE) {
@@ -521,10 +533,12 @@ function OrgHeader({
 function ResultBanner({
   result,
   onDismiss,
-}: Readonly<{ result: { sent: number; notSent: NotSent[] }; onDismiss: () => void }>) {
+}: Readonly<{ result: SendResult; onDismiss: () => void }>) {
   const t = useTranslations('console');
   const reasonText = (reason: string) =>
     t(`invite.reason.${KNOWN_REASONS.has(reason) ? reason : 'other'}`);
+  const notSent = result.notSent.map((n) => `${n.email} (${reasonText(n.reason)})`);
+  if (result.notEmailed > 0) notSent.push(t('invite.not_emailed', { count: result.notEmailed }));
   return (
     <output className="flex items-start gap-3 rounded-[12px] bg-emerald-50 px-4 py-3 text-ink-700">
       <I.send size={16} className="mt-0.5 shrink-0 text-emerald-700" />
@@ -532,10 +546,9 @@ function ResultBanner({
         <span className="block font-semibold text-emerald-800">
           {t('invite.sent', { count: result.sent })}
         </span>
-        {result.notSent.length ? (
+        {notSent.length ? (
           <span className="block break-words text-[13px] text-ink-500">
-            {t('invite.not_sent')}{' '}
-            {result.notSent.map((n) => `${n.email} (${reasonText(n.reason)})`).join(' · ')}
+            {t('invite.not_sent')} {notSent.join(' · ')}
           </span>
         ) : null}
       </span>

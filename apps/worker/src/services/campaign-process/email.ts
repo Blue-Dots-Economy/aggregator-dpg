@@ -2,12 +2,13 @@
  * Campaign email channel in `@aggregator-dpg/worker`.
  *
  * Runs one `email` job: decrypt the open recipients (only the contact fields
- * the template uses), render the Markdown, send with bounded concurrency, and
+ * the template uses), build each message, send with bounded concurrency, and
  * write each recipient's status. `index.ts` owns the job lifecycle.
  *
- * Delivery is at-least-once per recipient. A retry skips items already `sent`,
- * but a crash between the send and the `sent` write means that recipient is
- * emailed again. SMTP and SES have no idempotency key to prevent this.
+ * The body is sent to notification-service as plain text, which NS escapes and frames.
+ *
+ * A retry skips items already `sent`. notification-service gets one key per
+ * recipient, so it replays an email it already accepted instead of sending it again.
  * Unlike export, there is no job-level `notified_at` guard: a partly sent job
  * resumes per recipient.
  *
@@ -15,31 +16,34 @@
  * Never logs PII.
  */
 import type { Result } from '@aggregator-dpg/shared-primitives/result';
-import type { BaseError } from '@aggregator-dpg/shared-primitives/errors';
+import { ConfigError, type BaseError } from '@aggregator-dpg/shared-primitives/errors';
 import type {
   SignalStackFetchDecryptedProfilesQuery,
   SignalStackDecryptedProfiles,
   SignalStackDecryptedProfileRow,
 } from '@aggregator-dpg/signalstack-writer/interface';
-import type { SendInput, SendOk, MailerResult } from '@aggregator-dpg/mailer/interface';
+import { notifyLogFields, sendNotification } from '@aggregator-dpg/notification-client';
+import type { AggregatorEventType } from '@aggregator-dpg/ns-contracts/interface';
 import {
   placeholderValues,
   requiredContactFields,
+  substitute,
   unknownPlaceholders,
   type ContactField,
+  type PlaceholderValues,
 } from '@aggregator-dpg/campaign-template';
 import { emailContentSchema, type EmailContent } from '@aggregator-dpg/campaign-template/content';
-import { renderEmail } from '@aggregator-dpg/campaign-template/render';
+import { toPlainText } from '@aggregator-dpg/campaign-template/plain-text';
 import { TERMINAL_ITEM_STATUSES, type ProcessingJob } from '../campaign-job-client.js';
-import type { CampaignJobDeps } from './index.js';
+import type { CampaignJobDeps, NotifyChannel, NotifyLogFields, RunnableJob } from './index.js';
 import { chunkArray } from './util.js';
 
-/** Email-channel collaborators (decrypt + mailer). */
+/** Email-channel collaborators (decrypt + sender). */
 export interface EmailCollaborators {
+  notify: NotifyChannel;
   fetchDecryptedProfiles: (
     q: SignalStackFetchDecryptedProfilesQuery,
   ) => Promise<Result<SignalStackDecryptedProfiles, BaseError>>;
-  sendMail: (input: SendInput) => Promise<MailerResult<SendOk>>;
 }
 
 /** The message the caller submitted (the job row's `content` block). */
@@ -57,14 +61,14 @@ export interface EmailTemplate {
  * @throws {Error} If `deps.email` is not set, or decrypt or sending fails transiently.
  *   Invalid stored `content` fails the items instead of throwing.
  */
-export async function runEmailForJob(job: ProcessingJob, deps: CampaignJobDeps): Promise<void> {
+export async function runEmailForJob(job: RunnableJob, deps: CampaignJobDeps): Promise<void> {
   const email = deps.email;
   if (!email) throw new Error('campaign email collaborators not wired');
 
   const base = {
     operation: 'campaign.email',
     job_id: job.id,
-    org_id: job.signalstackOrgId,
+    org_id: job.orgId,
     requested: job.items.length,
   };
   const start = Date.now();
@@ -110,13 +114,16 @@ export async function runEmailForJob(job: ProcessingJob, deps: CampaignJobDeps):
       ...(content.reply_to ? { replyTo: content.reply_to } : {}),
     },
     {
-      sendMail: email.sendMail,
       concurrency: deps.config.emailSendConcurrency,
+      stopOnTransient: !isFinalAttempt(deps.attempt),
       markRecipient: (itemId, status, detail) =>
         deps.client.markItem(job.id, itemId, status, detail?.reason, detail?.providerRef),
       // Keeps a long batch from being marked `stalled` by the watchdog.
       heartbeat: () => deps.client.heartbeat(job.id),
       log: deps.log,
+      notify: email.notify,
+      jobId: job.id,
+      ...(job.requestId ? { correlationId: job.requestId } : {}),
     },
   );
   await deps.client.heartbeat(job.id);
@@ -201,8 +208,7 @@ async function settleTransientFailures(
   if (summary.transient.length === 0) return;
 
   const attempt = deps.attempt;
-  const isFinalAttempt = attempt === undefined || attempt.attempt >= attempt.maxAttempts;
-  if (!isFinalAttempt) {
+  if (!isFinalAttempt(attempt)) {
     deps.log.warn({
       ...base,
       status: 'failure',
@@ -224,6 +230,11 @@ async function settleTransientFailures(
   }
 }
 
+/** Whether this is the job's last attempt; an unknown retry position counts as the last. */
+function isFinalAttempt(attempt: CampaignJobDeps['attempt']): boolean {
+  return attempt === undefined || attempt.attempt >= attempt.maxAttempts;
+}
+
 /**
  * Decrypts the job's open items in chunks and bumps the heartbeat per chunk.
  *
@@ -239,7 +250,7 @@ async function settleTransientFailures(
  * @throws {Error} On a profile read failure, or when the response has no contact block.
  */
 async function decryptEmailItems(
-  job: ProcessingJob,
+  job: RunnableJob,
   deps: CampaignJobDeps,
   email: EmailCollaborators,
   content: EmailContent,
@@ -255,7 +266,7 @@ async function decryptEmailItems(
 
   for (const chunk of chunkArray(openItemIds, deps.config.decryptChunk)) {
     const query: SignalStackFetchDecryptedProfilesQuery = {
-      actingOrgId: job.signalstackOrgId,
+      ...job.caller,
       itemIds: chunk,
       // Contact fields only, no item_state.
       fields: [],
@@ -299,24 +310,23 @@ async function decryptEmailItems(
 /** Per-recipient outcome the caller persists as the item's terminal status. */
 export type EmailRecipientStatus = 'sent' | 'skipped_no_contact' | 'failed';
 
-/**
- * Mailer error codes that will not succeed on retry. All others are transient.
- */
-const PERMANENT_SEND_ERRORS: ReadonlySet<string> = new Set(['INVALID_RECIPIENT']);
-
 /** How many recipients to send between watchdog heartbeats inside the loop. */
 const HEARTBEAT_EVERY = 25;
 
 /** Collaborators for the send loop. */
 export interface EmailSendDeps {
-  sendMail: (input: SendInput) => Promise<MailerResult<SendOk>>;
   /** How many recipients to send in parallel (`EMAIL_SEND_CONCURRENCY`). */
   concurrency: number;
+  /**
+   * Start no new recipient after the first transient failure, because the job
+   * will be retried. Otherwise each remaining send would wait out its own time limit.
+   */
+  stopOnTransient?: boolean;
   /** Beats the job's watchdog heartbeat periodically during a long batch. */
   heartbeat?: () => Promise<void>;
   /**
-   * Records one recipient's terminal outcome. `providerRef` is the mailer's
-   * message id, present only on `sent`.
+   * Records one recipient's terminal outcome. `providerRef` is
+   * notification-service's event id, present only on `sent`.
    */
   markRecipient: (
     itemId: string,
@@ -324,6 +334,11 @@ export interface EmailSendDeps {
     detail?: { reason?: string; providerRef?: string },
   ) => Promise<void>;
   log: { info(obj: object): void };
+  notify: NotifyChannel;
+  /** Part of each recipient's idempotency key, so a job retry reuses it. */
+  jobId: string;
+  /** Sent as `correlation_id`. */
+  correlationId?: string;
 }
 
 /** Tally of the loop's outcomes, for the caller's summary log. */
@@ -340,14 +355,18 @@ export interface EmailSendSummary {
 }
 
 /**
- * Renders and sends the campaign message to every supplied recipient row.
+ * Builds and sends the campaign message to every supplied recipient row.
  *
- * One recipient's failure does not stop the batch.
+ * A permanent failure does not stop the batch. With `stopOnTransient`, the
+ * first transient failure does: sends in flight finish and are recorded, and
+ * recipients not started stay open for the job retry.
  *
  * @param rows - Decrypted profile rows to email (already ownership-scoped).
  * @param template - Subject / Markdown body / optional Reply-To.
- * @param deps - Mailer, send concurrency, per-recipient reporter, logger.
+ * @param deps - Sender, send concurrency, per-recipient reporter, logger.
  * @returns The outcome tally across all recipients.
+ * @throws {ConfigError} When notification-service refuses the worker's own setup;
+ *   no further recipient is sent and the job retries.
  */
 export async function sendCampaignEmails(
   rows: readonly SignalStackDecryptedProfileRow[],
@@ -355,11 +374,14 @@ export async function sendCampaignEmails(
   deps: EmailSendDeps,
 ): Promise<EmailSendSummary> {
   const summary: EmailSendSummary = { sent: 0, skippedNoContact: 0, failed: 0, transient: [] };
+  const deliver = notifyDelivery(template, deps);
   let done = 0;
 
-  await mapWithConcurrency([...rows], deps.concurrency, async (profile) => {
+  const stop = () => deps.stopOnTransient === true && summary.transient.length > 0;
+  await mapWithConcurrency([...rows], deps.concurrency, stop, async (profile) => {
     const email = profile.contact?.email?.value ?? '';
     let status: EmailRecipientStatus;
+    let notified: NotifyLogFields | undefined;
 
     if (!email) {
       // No email address on file.
@@ -367,54 +389,38 @@ export async function sendCampaignEmails(
       status = 'skipped_no_contact';
       await deps.markRecipient(profile.item_id, status, { reason: 'no_email_address' });
     } else {
-      const values = placeholderValues({
-        name: profile.contact?.name?.value ?? null,
-        email: profile.contact?.email?.value ?? null,
-        phone: profile.contact?.phone?.value ?? null,
-      });
-      let rendered;
-      try {
-        rendered = renderEmail({
-          subject: template.subject,
-          bodyMarkdown: template.bodyMarkdown,
-          values,
-        });
-      } catch {
-        // A retry would fail the same way, so mark it failed. The error text
-        // is not stored because it can quote the template.
-        summary.failed += 1;
-        status = 'failed';
-        await deps.markRecipient(profile.item_id, status, { reason: 'render_failed' });
-        deps.log.info({ operation: 'campaign.email.recipient', item_id: profile.item_id, status });
-        return;
-      }
-
-      const res = await deps.sendMail({
-        to: email,
-        subject: rendered.subject,
-        html: rendered.html,
-        text: rendered.text,
-        ...(template.replyTo ? { replyTo: template.replyTo } : {}),
-      });
-      if (res.ok) {
+      const delivery = await deliver(
+        email,
+        profile.item_id,
+        placeholderValues({
+          name: profile.contact?.name?.value ?? null,
+          email: profile.contact?.email?.value ?? null,
+          phone: profile.contact?.phone?.value ?? null,
+        }),
+      );
+      notified = delivery.notified;
+      if (delivery.status === 'sent') {
         summary.sent += 1;
         status = 'sent';
-        await deps.markRecipient(profile.item_id, status, { providerRef: res.value.messageId });
-      } else if (PERMANENT_SEND_ERRORS.has(res.error.code)) {
-        // Store only the code. The provider message can contain the address,
-        // and this reason is returned by the poll API.
+        await deps.markRecipient(profile.item_id, status, { providerRef: delivery.providerRef });
+      } else if (delivery.status === 'failed') {
         summary.failed += 1;
         status = 'failed';
-        await deps.markRecipient(profile.item_id, status, { reason: res.error.code });
+        await deps.markRecipient(profile.item_id, status, { reason: delivery.reason });
       } else {
         // Transient: leave the item open for the caller to decide.
-        summary.transient.push({ itemId: profile.item_id, code: res.error.code });
+        summary.transient.push({ itemId: profile.item_id, code: delivery.code });
         status = 'failed';
       }
     }
 
     // Log item_id and status only, never the address.
-    deps.log.info({ operation: 'campaign.email.recipient', item_id: profile.item_id, status });
+    deps.log.info({
+      operation: 'campaign.email.recipient',
+      item_id: profile.item_id,
+      status,
+      ...notified,
+    });
 
     done += 1;
     if (deps.heartbeat && done % HEARTBEAT_EVERY === 0) await deps.heartbeat();
@@ -423,19 +429,103 @@ export async function sendCampaignEmails(
   return summary;
 }
 
-/** Runs `fn` over `items` with at most `limit` in flight at once. */
+/**
+ * One recipient's send result. `failed` is permanent; `transient` may succeed
+ * on a job retry. Reasons and codes are safe to store and return by the poll API.
+ */
+type Delivery = (
+  | { status: 'sent'; providerRef: string }
+  | { status: 'failed'; reason: string }
+  | { status: 'transient'; code: string }
+) & { notified?: NotifyLogFields };
+
+type Deliver = (to: string, itemId: string, values: PlaceholderValues) => Promise<Delivery>;
+
+const CAMPAIGN_EVENT_TYPE: AggregatorEventType = 'aggregator.campaign.message';
+
+/** Sent when the subject is empty after substitution; NS treats an empty value as missing. */
+const EMPTY_SUBJECT = '(no subject)';
+
+/** Sent when the body is empty after substitution. */
+const EMPTY_BODY = '—';
+
+/** Item reason when notification-service gave no verdict on the last attempt; it may still have sent. */
+const OUTCOME_UNKNOWN = 'ns_outcome_unknown';
+
+/**
+ * Sends the subject and plain-text body as an `aggregator.campaign.message`
+ * event. The Markdown becomes text before values are substituted, so a value
+ * is never read as Markdown.
+ */
+function notifyDelivery(template: EmailTemplate, deps: EmailSendDeps): Deliver {
+  return async (to, itemId, values) => {
+    let subject;
+    let body;
+    try {
+      subject = substitute(template.subject, values).trim();
+      body = substitute(toPlainText(template.bodyMarkdown), values).trim();
+    } catch {
+      // A retry would fail the same way. The error text can quote the template.
+      return { status: 'failed', reason: 'render_failed' };
+    }
+
+    const outcome = await sendNotification(
+      {
+        event_type: CAMPAIGN_EVENT_TYPE,
+        to: { email: to },
+        variables: { subject: subject || EMPTY_SUBJECT, body: body || EMPTY_BODY },
+        priority: 'bulk',
+        idempotency_key: `aggregator:campaign:${deps.jobId}:${itemId}`,
+        ...(deps.correlationId ? { correlation_id: deps.correlationId } : {}),
+        ...(template.replyTo ? { reply_to: template.replyTo } : {}),
+      },
+      { client: deps.notify.client, budgetMs: deps.notify.budgetMs },
+    );
+    const notified = notifyLogFields(CAMPAIGN_EVENT_TYPE, outcome);
+    switch (outcome.result) {
+      case 'accepted':
+        return { status: 'sent', providerRef: outcome.notification_event_id, notified };
+      case 'unknown':
+        return { status: 'transient', code: OUTCOME_UNKNOWN, notified };
+      case 'refused':
+        // The worker's own setup is wrong: fix it and retry rather than fail
+        // every recipient for good.
+        if (outcome.kind === 'configuration') {
+          throw new ConfigError(
+            `notification-service refused the campaign email: ${outcome.code}`,
+            { code: 'NOTIFY_CONFIGURATION_REFUSED', details: notified },
+          );
+        }
+        return { status: 'failed', reason: `ns_${outcome.code}`, notified };
+    }
+  };
+}
+
+/**
+ * Runs `fn` over `items` with at most `limit` in flight at once.
+ *
+ * No further item starts once `stop()` is true or after the first rejection.
+ * It rejects with that error once the items already in flight have finished.
+ */
 async function mapWithConcurrency<T>(
   items: T[],
   limit: number,
+  stop: () => boolean,
   fn: (item: T) => Promise<void>,
 ): Promise<void> {
   let cursor = 0;
+  let failure: { error: unknown } | undefined;
   const runners = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
-    while (cursor < items.length) {
+    while (cursor < items.length && !failure && !stop()) {
       const index = cursor;
       cursor += 1;
-      await fn(items[index]!);
+      try {
+        await fn(items[index]!);
+      } catch (error) {
+        failure ??= { error };
+      }
     }
   });
   await Promise.all(runners);
+  if (failure) throw failure.error;
 }

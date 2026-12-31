@@ -86,12 +86,6 @@ export interface Coordinator {
   createdAt: Date;
   updatedAt: Date;
   /**
-   * Signalstack organisation id returned by `POST /admin/aggregator/upsert`.
-   * Mirrors the `signalstack_org_id` Keycloak attribute. NULL until approval
-   * (or the login-time backfill) records it. Used for the `x-acting-org-id` header.
-   */
-  signalstackOrgId: string | null;
-  /**
    * The coordinator's org (`users.org_id`), the single authority for the
    * org-coordinator link. Every coordinator has one; the type allows `null`
    * only for a store without org data.
@@ -280,20 +274,6 @@ export abstract class UserStoreBase {
     id: string,
     updatedBy: string,
   ): Promise<StoreResult<Coordinator | null>>;
-  /**
-   * Stamps the signalstack organisation id on a coordinator row.
-   *
-   * Called by approval and by the login-time backfill. Idempotent.
-   *
-   * @param id - Coordinator UUID.
-   * @param signalstackOrgId - Org id returned by the upsert call.
-   * @param updatedBy - Audit field; the actor that triggered the write.
-   */
-  abstract updateSignalstackOrgId(
-    id: string,
-    signalstackOrgId: string,
-    updatedBy: string,
-  ): Promise<StoreResult<Coordinator>>;
   abstract deleteById(id: string): Promise<StoreResult<void>>;
   /**
    * Deletes a coordinator only while it is still `pending` and older than `cutoff`.
@@ -330,12 +310,10 @@ export abstract class UserStoreBase {
     hideInactiveIn?: readonly string[],
   ): Promise<StoreResult<Record<string, OrgCoordinatorCounts>>>;
   /**
-   * Coordinator names by their Signals org id, for the "verified by" line.
+   * Coordinator names by id, for the "verified by" line.
    *
-   * @param signalstackOrgIds - Signals org ids (empty → empty result).
-   * @returns Signals org id → name; ids with no coordinator are left out.
+   * @param ids - Coordinator ids (empty → empty result); a value that is not a uuid is left out.
+   * @returns Coordinator id → name; ids with no coordinator are left out.
    */
-  abstract namesBySignalstackOrgId(
-    signalstackOrgIds: string[],
-  ): Promise<StoreResult<Record<string, string>>>;
+  abstract namesByIds(ids: readonly string[]): Promise<StoreResult<Record<string, string>>>;
 }

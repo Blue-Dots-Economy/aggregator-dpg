@@ -32,7 +32,7 @@ interface JobRow {
   id: string;
   seq: number;
   userId: string;
-  signalstackOrgId: string;
+  orgId: string;
   channel: JobRecord['channel'];
   status: CampaignJobStatus;
   idempotencyKey: string | null;
@@ -59,6 +59,9 @@ interface ItemRow {
 
 const TERMINAL_ITEM = new Set<CampaignJobItemStatus>(TERMINAL_ITEM_STATUSES);
 
+/** Stands in for the org the database's insert trigger sets. */
+const TRIGGER_ORG_ID = '00000000-0000-4000-8000-0000000000aa';
+
 export class InMemoryCampaignJobStore extends CampaignJobStoreBase {
   private readonly jobs = new Map<string, JobRow>();
   private readonly items = new Map<string, ItemRow[]>();
@@ -68,10 +71,8 @@ export class InMemoryCampaignJobStore extends CampaignJobStoreBase {
   async createJob(
     input: CreateJobInput,
   ): Promise<StoreResult<{ job: JobRecord; created: boolean }>> {
-    // Idempotency is per org: one org's key must never resolve another org's job.
-    const idemKey = input.idempotencyKey
-      ? `${input.signalstackOrgId}\u0000${input.idempotencyKey}`
-      : null;
+    // Idempotency is per account: one account's key must never resolve another's job.
+    const idemKey = input.idempotencyKey ? `${input.userId}\u0000${input.idempotencyKey}` : null;
     if (idemKey) {
       const existingId = this.byIdempotencyKey.get(idemKey);
       if (existingId) {
@@ -85,7 +86,7 @@ export class InMemoryCampaignJobStore extends CampaignJobStoreBase {
       id,
       seq: ++this.seq,
       userId: input.userId,
-      signalstackOrgId: input.signalstackOrgId,
+      orgId: input.orgId ?? TRIGGER_ORG_ID,
       channel: input.channel,
       status: 'queued',
       idempotencyKey: input.idempotencyKey ?? null,
@@ -138,14 +139,11 @@ export class InMemoryCampaignJobStore extends CampaignJobStoreBase {
     return dup;
   }
 
-  async countActiveJobs(
-    signalstackOrgId: string,
-    channel?: CampaignChannel,
-  ): Promise<StoreResult<number>> {
+  async countActiveJobs(userId: string, channel?: CampaignChannel): Promise<StoreResult<number>> {
     let n = 0;
     for (const job of this.jobs.values()) {
       if (
-        job.signalstackOrgId === signalstackOrgId &&
+        job.userId === userId &&
         ACTIVE_JOB_STATUSES.includes(job.status) &&
         (channel === undefined || job.channel === channel)
       ) {
@@ -155,29 +153,23 @@ export class InMemoryCampaignJobStore extends CampaignJobStoreBase {
     return { ok: true, value: n };
   }
 
-  async getJob(jobId: string, signalstackOrgId: string): Promise<StoreResult<JobView | null>> {
+  async getJob(jobId: string, userId: string): Promise<StoreResult<JobView | null>> {
     const job = this.jobs.get(jobId);
-    if (job?.signalstackOrgId !== signalstackOrgId) return { ok: true, value: null };
+    if (job?.userId !== userId) return { ok: true, value: null };
     return { ok: true, value: this.toView(job) };
   }
 
-  async getJobItems(
-    jobId: string,
-    signalstackOrgId: string,
-  ): Promise<StoreResult<JobItemView[] | null>> {
+  async getJobItems(jobId: string, userId: string): Promise<StoreResult<JobItemView[] | null>> {
     const job = this.jobs.get(jobId);
-    if (job?.signalstackOrgId !== signalstackOrgId) return { ok: true, value: null };
+    if (job?.userId !== userId) return { ok: true, value: null };
     return { ok: true, value: (this.items.get(jobId) ?? []).map((i) => ({ ...i })) };
   }
 
-  async listJobs(
-    signalstackOrgId: string,
-    options: ListJobsOptions,
-  ): Promise<StoreResult<ListJobsResult>> {
+  async listJobs(userId: string, options: ListJobsOptions): Promise<StoreResult<ListJobsResult>> {
     const limit = options.limit ?? 20;
     const cursorSeq = options.cursor ? Number(options.cursor) : Number.POSITIVE_INFINITY;
     const rows = [...this.jobs.values()]
-      .filter((j) => j.signalstackOrgId === signalstackOrgId)
+      .filter((j) => j.userId === userId)
       .filter((j) => (options.channel ? j.channel === options.channel : true))
       .filter((j) => j.seq < cursorSeq)
       .sort((a, b) => b.seq - a.seq);
@@ -195,7 +187,7 @@ export class InMemoryCampaignJobStore extends CampaignJobStoreBase {
         id: job.id,
         channel: job.channel,
         status: job.status,
-        signalstackOrgId: job.signalstackOrgId,
+        orgId: job.orgId,
         metadata: job.metadata,
         content: job.content,
         requestedBy: job.requestedBy,
@@ -297,7 +289,7 @@ export class InMemoryCampaignJobStore extends CampaignJobStoreBase {
       id: row.id,
       channel: row.channel,
       status: row.status,
-      signalstackOrgId: row.signalstackOrgId,
+      orgId: row.orgId,
     };
   }
 

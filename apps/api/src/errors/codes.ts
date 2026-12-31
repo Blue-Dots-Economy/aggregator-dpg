@@ -98,22 +98,22 @@ export const ERR = {
     status: 429,
     title: 'Too many requests',
     detail: 'Too many campaign requests in a short window. Please retry shortly.',
-    hint: 'Ingress rate-limit tripped (per-channel CAMPAIGN_<CHANNEL>_SUBMIT_MAX per CAMPAIGN_<CHANNEL>_SUBMIT_WINDOW_SECONDS, per org). See Retry-After.',
+    hint: 'Ingress rate-limit tripped (per-channel CAMPAIGN_<CHANNEL>_SUBMIT_MAX per CAMPAIGN_<CHANNEL>_SUBMIT_WINDOW_SECONDS, per account). See Retry-After.',
   },
   CAMPAIGN_ACTIVE_LIMIT: {
     code: 'CAMPAIGN_ACTIVE_LIMIT',
     status: 429,
     title: 'Too many active jobs',
     detail:
-      'This organisation already has the maximum number of campaign jobs in progress. Wait for one to finish.',
-    hint: 'Active (queued|processing) job count reached CAMPAIGN_<CHANNEL>_MAX_ACTIVE_PER_ORG for this signalstack_org_id.',
+      'Your account already has the maximum number of campaign jobs in progress. Wait for one to finish.',
+    hint: 'Active (queued|processing) job count reached CAMPAIGN_<CHANNEL>_MAX_ACTIVE_PER_ORG for this account (campaign_job.user_id).',
   },
   CAMPAIGN_JOB_FORBIDDEN: {
     code: 'CAMPAIGN_JOB_FORBIDDEN',
     status: 403,
     title: 'Job not accessible',
-    detail: 'That campaign job does not belong to your organisation.',
-    hint: 'getJob/getJobItems is tenant-scoped by signalstack_org_id. Per the contract spec §5 an unknown or other-org job id is a 403, not a 404.',
+    detail: 'That campaign job does not belong to your account.',
+    hint: 'getJob/getJobItems is scoped to the account that created the job (campaign_job.user_id). An unknown job id, or one of another account, is a 403, not a 404.',
   },
   CAMPAIGN_NOT_CONFIGURED: {
     code: 'CAMPAIGN_NOT_CONFIGURED',
@@ -156,21 +156,6 @@ export const ERR = {
     title: 'Consent required',
     detail: 'You must accept the terms and privacy policy to continue.',
     hint: 'The registration submit did not carry consent_terms=true and consent_privacy=true. The form must send both as booleans.',
-  },
-  JOB_TOKEN_REQUIRED: {
-    code: 'JOB_TOKEN_REQUIRED',
-    status: 400,
-    title: 'Sign in again to start this upload',
-    detail:
-      'Your session cannot run this upload for you. Sign out, sign in again and start the upload once more.',
-    hint: 'JOB_TOKEN_REQUIRED is true and the start carried no usable offline refresh token (x-job-refresh-token): missing, not an offline token, another user, another client, or an owner acting as a coordinator. The log line names the reason. The portal session needs OIDC_SCOPE with offline_access.',
-  },
-  JOB_TOKEN_STORE_UNAVAILABLE: {
-    code: 'JOB_TOKEN_STORE_UNAVAILABLE',
-    status: 503,
-    title: 'Service temporarily unavailable',
-    detail: 'The upload could not be started. Please try again shortly.',
-    hint: 'JOB_TOKEN_REQUIRED is true and Redis refused the job-token write. The upload is left uploaded; starting it again stores the token. Check Redis.',
   },
   U18_REGISTRATION_REDIRECT: {
     code: 'U18_REGISTRATION_REDIRECT',
@@ -362,10 +347,9 @@ export const ERR = {
   SIGNALSTACK_ORG_NOT_REGISTERED: {
     code: 'SIGNALSTACK_ORG_NOT_REGISTERED',
     status: 503,
-    title: 'Aggregator not registered with signalstack',
-    detail:
-      'This aggregator has no signalstack organisation id on file. Submissions cannot be pushed until the aggregator owner signs into the portal once so the org registration completes.',
-    hint: 'aggregators.signalstack_org_id is NULL. Either the approval-time upsert failed and was never retried, or the login-time backfill has not run yet for this aggregator.',
+    title: 'Registration unavailable',
+    detail: 'Registrations cannot be saved right now. Please try again later.',
+    hint: 'SIGNALSTACK_BASE_URL is unset, so this API has no Signals client.',
   },
 
   SIGNALSTACK_PROBE_FAILED: {
@@ -383,14 +367,14 @@ export const ERR = {
     status: 503,
     title: 'Support unavailable',
     detail: 'Support is not configured on this instance.',
-    hint: 'Set SUPPORT_EMAIL to enable the contact-support form.',
+    hint: 'Set SUPPORT_EMAIL and the notification-service settings to enable the contact-support form.',
   },
   SUPPORT_SEND_FAILED: {
     code: 'SUPPORT_SEND_FAILED',
     status: 502,
     title: 'Could not send support message',
     detail: 'Failed to send your message. Please try again later.',
-    hint: 'The mail transport rejected or failed the send.',
+    hint: 'notification-service refused the email or gave no answer.',
   },
   // One code per reason so the form can say what to change. The handler sets `detail` to the limit or filename.
   ATTACHMENT_COUNT_EXCEEDED: {
@@ -453,13 +437,6 @@ export const ERR = {
     detail:
       'We saved your details but failed to issue an approval link. An admin can still process the request.',
     hint: 'mintApprovalToken() threw. Check JWT signing key + jose library.',
-  },
-  MAIL_FAILED: {
-    code: 'MAIL_FAILED',
-    status: 500,
-    title: 'Email delivery failed',
-    detail: 'We could not send the email. Please contact support.',
-    hint: 'mailer.send returned non-ok. Check SMTP config + provider response.',
   },
 
   // ── Generic resource ────────────────────────────────────────────────────
@@ -773,6 +750,35 @@ export const ERR = {
     title: 'Required details missing',
     detail: 'Some details required for verification are empty.',
     hint: 'fields.missing_required lists the empty required fields.',
+  },
+  INVALID_VERIFY_REQUEST: {
+    code: 'INVALID_REQUEST',
+    status: 400,
+    title: 'Details cannot be saved',
+    detail:
+      'A detail was both ticked and unticked, or is not a verification detail of this profile.',
+    hint: 'fields.fields lists the details in both lists or not shown on the verify screen.',
+  },
+  MISSING_VALUE: {
+    code: 'MISSING_VALUE',
+    status: 422,
+    title: 'Detail is empty',
+    detail: 'A detail you ticked has no value.',
+    hint: 'fields.missing_value lists the ticked details with no value.',
+  },
+  IDEMPOTENCY_KEY_REUSED: {
+    code: 'IDEMPOTENCY_KEY_REUSED',
+    status: 422,
+    title: 'Retry key already used',
+    detail: 'This retry key was already used for a different request.',
+    hint: 'The same Idempotency-Key came with another body; the client must send a new key per save.',
+  },
+  REQUEST_IN_PROGRESS: {
+    code: 'REQUEST_IN_PROGRESS',
+    status: 409,
+    title: 'Still saving',
+    detail: 'Your earlier request is still being saved. Please wait a moment.',
+    hint: 'A request with the same Idempotency-Key has not finished yet.',
   },
   VERIFICATION_UNAVAILABLE: {
     code: 'VERIFICATION_UNAVAILABLE',

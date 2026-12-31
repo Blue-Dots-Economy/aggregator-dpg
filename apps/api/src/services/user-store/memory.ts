@@ -154,7 +154,6 @@ export class InMemoryUserStore extends UserStoreBase {
       updatedBy: input.updatedBy,
       createdAt: now,
       updatedAt: now,
-      signalstackOrgId: null,
       parentOrgId: input.orgId,
       inviteEmail: input.inviteId ? (this.inviteEmails.get(input.inviteId) ?? null) : null,
       inviteId: input.inviteId ?? null,
@@ -276,23 +275,6 @@ export class InMemoryUserStore extends UserStoreBase {
     return this.update(id, { status: 'active', updatedBy });
   }
 
-  updateSignalstackOrgId(
-    id: string,
-    signalstackOrgId: string,
-    updatedBy: string,
-  ): Promise<StoreResult<Coordinator>> {
-    const existing = this.byId.get(id);
-    if (!existing) return Promise.resolve(errResult('NOT_FOUND', id));
-    const next: Coordinator = {
-      ...existing,
-      signalstackOrgId,
-      updatedBy,
-      updatedAt: new Date(),
-    };
-    this.byId.set(id, next);
-    return Promise.resolve({ ok: true, value: this.view(next) });
-  }
-
   deleteById(id: string): Promise<StoreResult<void>> {
     const row = this.byId.get(id);
     if (!row) return Promise.resolve(errResult('NOT_FOUND', id));
@@ -368,15 +350,11 @@ export class InMemoryUserStore extends UserStoreBase {
     return Promise.resolve({ ok: true, value: out });
   }
 
-  namesBySignalstackOrgId(
-    signalstackOrgIds: string[],
-  ): Promise<StoreResult<Record<string, string>>> {
-    const wanted = new Set(signalstackOrgIds);
+  namesByIds(ids: readonly string[]): Promise<StoreResult<Record<string, string>>> {
     const out: Record<string, string> = {};
-    for (const r of this.byId.values()) {
-      if (r.signalstackOrgId && wanted.has(r.signalstackOrgId) && r.name) {
-        out[r.signalstackOrgId] = r.name;
-      }
+    for (const id of ids) {
+      const name = this.byId.get(id)?.name;
+      if (name) out[id] = name;
     }
     return Promise.resolve({ ok: true, value: out });
   }

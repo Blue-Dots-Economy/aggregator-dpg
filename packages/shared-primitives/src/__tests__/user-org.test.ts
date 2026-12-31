@@ -129,7 +129,16 @@ describe('user-org wire schemas', () => {
     ).toBe(false);
     expect(
       UserInviteResponseSchema.parse({ sent: 1, resent: 0, invalid: [], existing: [] }),
-    ).toBeTruthy();
+    ).not.toHaveProperty('not_emailed');
+    expect(
+      UserInviteResponseSchema.parse({
+        sent: 1,
+        resent: 0,
+        not_emailed: 2,
+        invalid: [],
+        existing: [],
+      }).not_emailed,
+    ).toBe(2);
   });
 
   it('validates the metadata updates', () => {

@@ -52,8 +52,7 @@ import { normaliseEmail } from '@aggregator-dpg/shared-primitives/phone';
 import { parseKnownPhone, phoneForSchema } from '../services/phone.js';
 import { errorMessage, errorType } from '@aggregator-dpg/shared-primitives/errors';
 import { getNetworkConfig } from '../services/network-config.js';
-import { bulkTokenKey } from '@aggregator-dpg/queue/job-token';
-import { getJobWriter } from '../services/job-writer.js';
+import { getSignalStackWriter } from '../services/signalstack.js';
 import { config } from '../config.js';
 import { logger } from '../logger.js';
 import {
@@ -552,41 +551,28 @@ export async function pushToSignalStack(
    */
   geoLocation: ParsedGeoLocation | null = null,
 ): Promise<SignalStackPushResult> {
-  // The uploading coordinator's token when the api stored it, else the service token.
-  const resolved = await getJobWriter(bulkTokenKey(job.uploadId));
-  if (!resolved.success) {
-    log.error({ status: 'failure', sub: 'jobToken.get', code: resolved.error.code });
-    return { success: false, code: resolved.error.code, message: resolved.error.message };
-  }
+  const ss = getSignalStackWriter();
   // Signals push is disabled in this env; count the row as passed.
-  if (!resolved.value) return { success: true, itemId: null, signer: null };
-  const ss = resolved.value.writer;
+  if (!ss) return { success: true, itemId: null, signer: null };
 
-  // The worker has no JWT, so read the aggregator's Signals org id and its organisation from the DB.
-  const { userId } = job;
-  const orgIdRow = await getDb()
+  // Signals stores the profile under the upload's own organisation and coordinator.
+  const uploads = await getDb()
     .select({
-      signalstackOrgId: schema.users.signalstackOrgId,
-      orgId: schema.users.orgId,
+      coordinatorId: schema.bulkUploads.userId,
+      orgId: schema.bulkUploads.orgId,
       orgName: schema.organisations.name,
     })
-    .from(schema.users)
-    .leftJoin(schema.organisations, eq(schema.organisations.id, schema.users.orgId))
-    .where(eq(schema.users.id, userId))
+    .from(schema.bulkUploads)
+    .innerJoin(schema.organisations, eq(schema.organisations.id, schema.bulkUploads.orgId))
+    .where(eq(schema.bulkUploads.id, job.uploadId))
     .limit(1);
-  const signalstackOrgId = orgIdRow[0]?.signalstackOrgId ?? null;
-  if (!signalstackOrgId) {
-    log.error({
-      status: 'failure',
-      sub: 'signalstack.push',
-      code: 'SIGNALSTACK_ORG_NOT_REGISTERED',
-      aggregator_id: userId,
-    });
+  const signer = uploads[0];
+  if (!signer) {
+    log.error({ status: 'failure', sub: 'signalstack.push', code: 'UPLOAD_NOT_FOUND' });
     return {
       success: false,
-      code: 'SIGNALSTACK_ORG_NOT_REGISTERED',
-      message:
-        'aggregator has no signalstack_org_id on file; ask the aggregator owner to sign into the portal once so the backfill records it',
+      code: 'UPLOAD_NOT_FOUND',
+      message: 'the upload this row belongs to no longer exists',
     };
   }
 
@@ -620,7 +606,8 @@ export async function pushToSignalStack(
   // minors server-to-server (U18_NOT_ALLOWED).
   const { ageNum, compliance } = deriveAgeAndConsent(job.payload, presumeConsent);
   const result = await ss.onboard({
-    actingOrgId: signalstackOrgId,
+    actingOrgId: signer.orgId,
+    coordinatorId: signer.coordinatorId,
     // One key per row, so a retried row returns the first result.
     idempotencyKey: `bulk-row:${job.uploadId}:${job.rowIndex}`,
     name,
@@ -656,41 +643,21 @@ export async function pushToSignalStack(
     profile_item_id: result.value.profile_item_id,
     onboarded_at: result.value.onboarded_at,
   });
-  const org = orgIdRow[0];
-  return {
-    success: true,
-    itemId: result.value.profile_item_id || null,
-    signer:
-      org?.orgId && org.orgName
-        ? { signalstackOrgId, orgId: org.orgId, orgName: org.orgName }
-        : null,
-  };
+  return { success: true, itemId: result.value.profile_item_id || null, signer };
 }
 
 /**
- * Verifies a passed row's new profile in the uploading coordinator's organisation's name.
+ * Ticks every filled detail of a passed row's new profile in the uploading coordinator's organisation's name.
  *
- * The row stays passed whatever happens; a row that was not verified gets an errors.csv note.
+ * The profile is signed only when every required detail is filled; otherwise it keeps its ticks and stays Pending.
+ * The row stays passed whatever happens; a row that is not Verified gets an errors.csv note.
  */
 async function verifyRow(
   job: BulkRowProcessJob,
   push: Extract<SignalStackPushResult, { success: true }>,
   log: typeof logger,
 ): Promise<RowOutcome> {
-  const resolved = await getJobWriter(bulkTokenKey(job.uploadId));
-  if (!resolved.success) {
-    // The coordinator's token could not be read: record it, never pass silently.
-    log.error({
-      status: 'failure',
-      sub: 'verification',
-      reason: 'job_token_unavailable',
-      code: resolved.error.code,
-    });
-    return notRecorded(
-      `the uploading coordinator's sign-in could not be used: ${resolved.error.code}`,
-    );
-  }
-  const signals = resolved.value?.writer ?? null;
+  const signals = getSignalStackWriter();
   const credentials = getCredentialService();
   if (!signals || !credentials || !push.itemId || !push.signer) {
     log.warn({
@@ -713,23 +680,34 @@ async function verifyRow(
     },
   );
   switch (outcome.kind) {
-    case 'verified':
-    case 'nothing_to_check':
-      log.info({ status: 'success', sub: 'verification', outcome: outcome.kind });
-      return { outcome: 'passed', category: null, reasons: [], verification: 'verified' };
-    case 'missing_required':
-      log.info({ status: 'skipped', sub: 'verification', outcome: outcome.kind });
+    case 'saved':
+      if (outcome.status === 'verified') {
+        log.info({ status: 'success', sub: 'verification', outcome: 'verified' });
+        return { outcome: 'passed', category: null, reasons: [], verification: 'verified' };
+      }
+      log.info({
+        status: 'skipped',
+        sub: 'verification',
+        outcome: 'stays_pending',
+        missing_required: outcome.missingRequired,
+      });
       return {
         outcome: 'passed',
         category: 'not_verified',
-        reasons: [`Not verified: required fields empty: ${outcome.fields.join(', ')}`],
+        reasons: [
+          outcome.missingRequired.length > 0
+            ? `Filled details verified; profile stays Pending: required fields empty: ${outcome.missingRequired.join(', ')}`
+            : 'Filled details verified; profile stays Pending',
+        ],
         advice: [
-          'Fill in the empty fields for this person, then verify the profile from the participant list.',
+          'Fill in the empty fields for this person, then verify them from the participant list.',
         ],
         verification: 'not_verified_missing_fields',
       };
     case 'not_found':
     case 'not_verifiable':
+    case 'invalid_request':
+    case 'missing_value':
     case 'details_changed':
       log.warn({ status: 'skipped', sub: 'verification', outcome: outcome.kind });
       return notRecorded(

@@ -54,9 +54,9 @@ import type { OrganisationConfig } from '@aggregator-dpg/network-config/interfac
 import { treeRules } from '../services/known-as.js';
 import { newChildRefusal } from '../services/organisation-store/tree.js';
 import { mintInviteBatch } from '../services/invites/mint.js';
+import { getEmailTransport } from '../services/notify/transport.js';
 import { searchOpenInvites } from './invite-shared.js';
 import { getRegistrationInvitesStore } from '../services/registration-invites-store/index.js';
-import { getMailer } from '@aggregator-dpg/mailer';
 import { config } from '../config.js';
 import {
   getOrganisationStore,
@@ -665,7 +665,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
         target_id: org.id,
         parent_id: org.parentId,
       });
-      await notifyOwnerOfParentAction(actor, updated.value, req.log);
+      await notifyOwnerOfParentAction(actor, updated.value, { log: req.log, requestId: req.id });
       return reply.status(200).send(toWireOrg(updated.value));
     },
   );
@@ -716,7 +716,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
           actor,
           org,
           `moved it under ${org.parentName ?? 'the network'}`,
-          req.log,
+          { log: req.log, requestId: req.id },
         );
       }
       return reply.status(200).send(toWireOrg(org));
@@ -770,7 +770,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
         tags: ['console'],
         summary: 'Invite organisations to register under an organisation',
         description:
-          'Mints and mails a 14-day invite per address to register an organisation under `parent_id`: the root for the network admin, else an active organisation the caller owns. The invitee registers, then verifies the invited email with a one-time code; there is no approval step. 409 ORG_DEPTH_LIMIT, ORG_CHILD_LIMIT or ORG_TOTAL_LIMIT when the parent cannot take another organisation. An address that already has an account is mailed a sign-in note and counted as sent.',
+          'Mints and mails a 14-day invite per address to register an organisation under `parent_id`: the root for the network admin, else an active organisation the caller owns. The invitee registers, then verifies the invited email with a one-time code; there is no approval step. 409 ORG_DEPTH_LIMIT, ORG_CHILD_LIMIT or ORG_TOTAL_LIMIT when the parent cannot take another organisation. An address that already has an account is mailed a sign-in note and counted as sent. An invite whose email was refused, or skipped after an earlier email in the request got no answer, is still created and counted under `not_emailed` instead of `sent` or `resent`; send it again.',
         body: OrgInviteRequestSchema,
         response: {
           200: OrgInviteResponseSchema,
@@ -794,7 +794,7 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
       const summary = await mintInviteBatch({
         invites: getRegistrationInvitesStore(),
         role: 'org_owner',
-        mailer: getMailer(),
+        transport: getEmailTransport(),
         orgId: parent.id,
         orgName: parent.displayName,
         inviterEmail: parent.ownerEmail,
@@ -802,12 +802,14 @@ export function registerV1OrgRoutes(base: FastifyInstance): void {
         ttlSec: config.INVITE_TOKEN_TTL_SECONDS,
         createdBy: actor.userId,
         log,
+        requestId: req.id,
       });
       log.info({
         status: 'success',
         parent_id: parent.id,
         sent: summary.sent,
         resent: summary.resent,
+        not_emailed: summary.not_emailed,
         invalid: summary.invalid.length,
       });
       return reply.status(200).send(summary);

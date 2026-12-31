@@ -55,46 +55,6 @@ describe('SignalStackWriterFake.seed — users', () => {
   });
 });
 
-describe('SignalStackWriterFake.seed — aggregators', () => {
-  it('seeds an aggregator with an explicit org_id', () => {
-    const fake = new SignalStackWriterFake();
-    fake.seed({
-      aggregators: [
-        {
-          org_id: 'org-pinned',
-          external_id: 'ext-1',
-          name: 'Org One',
-          slug: 'org-one',
-          metadata: { tier: 'gold' },
-        },
-      ],
-    });
-
-    const aggregators = fake.listAggregators();
-    expect(aggregators).toHaveLength(1);
-    expect(aggregators[0]).toMatchObject({
-      org_id: 'org-pinned',
-      external_id: 'ext-1',
-      name: 'Org One',
-      slug: 'org-one',
-      metadata: { tier: 'gold' },
-    });
-  });
-
-  it('mints a sequential seed-org-N id when none is given', () => {
-    const fake = new SignalStackWriterFake();
-    fake.seed({
-      aggregators: [
-        { external_id: 'ext-1', name: 'Org One', slug: 'org-one' },
-        { external_id: 'ext-2', name: 'Org Two', slug: 'org-two' },
-      ],
-    });
-
-    const aggregators = fake.listAggregators();
-    expect(aggregators.map((a) => a.org_id)).toEqual(['seed-org-1', 'seed-org-2']);
-  });
-});
-
 describe('buildDecryptedProfileRow', () => {
   it('returns a fully-populated default row', () => {
     const row = buildDecryptedProfileRow();
@@ -104,6 +64,9 @@ describe('buildDecryptedProfileRow', () => {
       item_domain: 'seeker',
       item_type: 'profile_1.0',
       item_state: { name: 'Default Name', phone: '+910000000000' },
+      verification_status: 'pending',
+      verified_fields: [],
+      signed_at: null,
       created_at: '2026-01-01T00:00:00.000Z',
       updated_at: '2026-01-01T00:00:00.000Z',
     });

@@ -9,7 +9,7 @@
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { config } from '../config.js';
+import { pendingRegistrationRetentionMs } from '../config.js';
 import { getUserStore } from '../services/user-store/index.js';
 import { getOrganisationStore } from '../services/organisation-store/index.js';
 import { getIdpAdmin, KC_ATTR } from '../services/idp-admin/index.js';
@@ -164,9 +164,7 @@ export function registerAggregatorMaintenanceRoutes(base: FastifyInstance): void
 
       const store = getUserStore();
       const idp = getIdpAdmin();
-      const cutoffMs =
-        Date.now() -
-        (config.APPROVAL_TOKEN_TTL_SECONDS * 1000 + config.REGISTRATION_PENDING_GRACE_MS);
+      const cutoffMs = Date.now() - pendingRegistrationRetentionMs();
       const cutoff = new Date(cutoffMs);
 
       // Filter by age in SQL so the row cap counts only stale rows.

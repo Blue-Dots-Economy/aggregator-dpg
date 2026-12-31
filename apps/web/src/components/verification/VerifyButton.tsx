@@ -1,31 +1,43 @@
 'use client';
 
 /**
- * The Verify action beside the verification tabs.
+ * The Verify action beside the verification tabs; it reads Revoke in the Verified tab and Verify in the others.
  *
- * Verify runs only for exactly one Verify-able profile. Otherwise the button explains
+ * It runs only for exactly one Verify-able profile. Otherwise the button explains
  * why in a tooltip that opens at once on hover, keyboard focus or tap.
  */
 
 import { useId, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { ShieldCheck } from 'lucide-react';
+import { Ban, ShieldCheck } from 'lucide-react';
 import { Button } from '../ui/Button';
-import { VERIFY_BLOCK_KEYS, verifyBlock, type VerifyCandidate } from '../../lib/row-verification';
+import {
+  REVOKE_BLOCK_KEYS,
+  VERIFY_BLOCK_KEYS,
+  verifyBlock,
+  type VerifyCandidate,
+} from '../../lib/row-verification';
+
+/** The red style of the Revoke action, shared by the toolbar button and the popup's save. */
+export const REVOKE_BUTTON_CLASS = 'border-rose-200 text-rose-600 hover:bg-rose-50';
 
 export function VerifyButton({
   selected,
+  revoke,
   onVerify,
 }: Readonly<{
   /** The selected rows. */
   selected: readonly VerifyCandidate[];
+  /** The list shows the Verified tab, so the action reads Revoke and only removes ticks. */
+  revoke: boolean;
   /** Opens the verify popup for the one selected profile. */
   onVerify: () => void;
 }>) {
   const t = useTranslations('dashboard.verify');
   const tooltipId = useId();
   const block = verifyBlock(selected);
-  const reason = block ? t(VERIFY_BLOCK_KEYS[block]) : null;
+  const blockKeys = revoke ? REVOKE_BLOCK_KEYS : VERIFY_BLOCK_KEYS;
+  const reason = block ? t(blockKeys[block]) : null;
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [tappedReason, setTappedReason] = useState<string | null>(null);
@@ -45,8 +57,8 @@ export function VerifyButton({
       onPointerLeave={() => setHovered(false)}
     >
       <Button
-        kind="primary"
-        icon={<ShieldCheck size={14} />}
+        kind={revoke ? 'ghost' : 'primary'}
+        icon={revoke ? <Ban size={14} aria-hidden="true" /> : <ShieldCheck size={14} />}
         aria-disabled={block !== null}
         aria-describedby={reason ? tooltipId : undefined}
         onFocus={() => {
@@ -65,9 +77,9 @@ export function VerifyButton({
           setDismissedReason(null);
           setTappedReason(reason);
         }}
-        className={`min-h-11 px-3 py-1.5 text-[12.5px] sm:min-h-0 ${block ? 'cursor-not-allowed opacity-50' : ''}`}
+        className={`min-h-11 px-3 py-1.5 text-[12.5px] sm:min-h-0 ${revoke ? REVOKE_BUTTON_CLASS : ''} ${block ? 'cursor-not-allowed opacity-50' : ''}`}
       >
-        {t('verify')}
+        {t(revoke ? 'revoke' : 'verify')}
       </Button>
       {reason && (
         <span

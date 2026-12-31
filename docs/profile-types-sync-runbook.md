@@ -13,7 +13,7 @@ After this release:
 - Ids in `serves` that the network no longer has are ignored. A coordinator with only such ids also serves nothing.
 - Approving a coordinator that serves nothing is refused.
 
-The sync makes each coordinator's Keycloak `aggregator_type` match `users.serves`: the served network domains in network order, or no attribute when it serves none. It does not write the database or Signals. A Signals org that still lists old domains gives no access, because requests are checked against the token claim. The next console edit brings Signals in line.
+The sync makes each coordinator's Keycloak `aggregator_type` match `users.serves`: the served network domains in network order, or no attribute when it serves none. It does not write the database. Signals does not store a coordinator's profile types.
 
 ## Before you start
 

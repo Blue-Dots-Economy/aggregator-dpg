@@ -39,7 +39,7 @@ import type {
 } from '@aggregator-dpg/signalstack-writer/interface';
 import type { VoiceContact, VoiceProviderBase } from '@aggregator-dpg/voice-provider/interface';
 import { TERMINAL_ITEM_STATUSES, type ProcessingJob } from '../campaign-job-client.js';
-import type { CampaignJobDeps } from './index.js';
+import type { CampaignJobDeps, RunnableJob } from './index.js';
 import { chunkArray, truncateReason } from './util.js';
 import { splitStoredPhone } from '@aggregator-dpg/shared-primitives/phone';
 import { parseKnownPhone } from '../phone.js';
@@ -316,7 +316,7 @@ async function handleDispatchFailure(
  * @returns The resolved profile rows (owned items only).
  */
 async function decryptVoiceItems(
-  job: ProcessingJob,
+  job: RunnableJob,
   deps: CampaignJobDeps,
   voice: VoiceCollaborators,
   fields: string[] | undefined,
@@ -328,7 +328,7 @@ async function decryptVoiceItems(
 
   for (const chunk of chunkArray(openItemIds, deps.config.decryptChunk)) {
     const query: SignalStackFetchDecryptedProfilesQuery = {
-      actingOrgId: job.signalstackOrgId,
+      ...job.caller,
       itemIds: chunk,
       contact: ['name', 'phone'],
       ...(fields ? { fields } : {}),
@@ -467,7 +467,7 @@ async function recordNamesDefaulted(
  * @param deps - Injected job-client, voice collaborators, config, logger.
  * @throws {Error} If `deps.voice` is not set, decrypt fails, or dispatch fails transiently.
  */
-export async function runVoiceForJob(job: ProcessingJob, deps: CampaignJobDeps): Promise<void> {
+export async function runVoiceForJob(job: RunnableJob, deps: CampaignJobDeps): Promise<void> {
   const voice = deps.voice;
   if (!voice) {
     throw new Error('campaign voice channel requires voice collaborators (deps.voice)');
@@ -475,7 +475,7 @@ export async function runVoiceForJob(job: ProcessingJob, deps: CampaignJobDeps):
   const base: VoiceLogBase = {
     operation: 'campaign.voice',
     job_id: job.id,
-    org_id: job.signalstackOrgId,
+    org_id: job.orgId,
   };
 
   // A stored batch ref means a batch already exists. Do not dispatch again;

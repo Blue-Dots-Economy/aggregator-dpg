@@ -80,26 +80,9 @@ describe('getSignalStackWriter', () => {
     expect(mockLoggerWarn).not.toHaveBeenCalled();
   });
 
-  it('builds the writer and warns when acting org id is unset', async () => {
+  it('builds the writer when the base url and key are set', async () => {
     mockConfig.SIGNALSTACK_BASE_URL = 'https://signalstack.example.com';
     mockConfig.SIGNALSTACK_ADMIN_KEY = 'key-1';
-    const { getSignalStackWriter } = await import('./signalstack.js');
-    const writer = getSignalStackWriter();
-    expect(writer).not.toBeNull();
-    expect(mockLoggerWarn).toHaveBeenCalledWith(
-      expect.objectContaining({ sub: 'signalstack.init' }),
-    );
-    expect(mockHttpWriterCtor).toHaveBeenCalledWith({
-      baseUrl: 'https://signalstack.example.com',
-      apiKey: 'key-1',
-      timeoutMs: 10_000,
-    });
-  });
-
-  it('builds the writer including actingOrgId when set, without the warning', async () => {
-    mockConfig.SIGNALSTACK_BASE_URL = 'https://signalstack.example.com';
-    mockConfig.SIGNALSTACK_ADMIN_KEY = 'key-1';
-    mockConfig.SIGNALSTACK_ACTING_ORG_ID = 'org-1';
     const { getSignalStackWriter } = await import('./signalstack.js');
     const writer = getSignalStackWriter();
     expect(writer).not.toBeNull();
@@ -107,7 +90,6 @@ describe('getSignalStackWriter', () => {
     expect(mockHttpWriterCtor).toHaveBeenCalledWith({
       baseUrl: 'https://signalstack.example.com',
       apiKey: 'key-1',
-      actingOrgId: 'org-1',
       timeoutMs: 10_000,
     });
   });

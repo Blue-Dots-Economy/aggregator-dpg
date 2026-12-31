@@ -53,18 +53,29 @@ mail_clear        # a clean inbox makes "the newest mail" unambiguous
 ```
 
 `stack_up` runs `pnpm stack:up`, which is `docker compose -f docker-compose.yml -f
-docker-compose.dev.yml --profile storage up -d --build`. Three things that matters for:
+docker-compose.dev.yml --profile storage up -d --build`. Four things that matter for:
 
-- **The dev overlay is what makes mail testable.** It points the api, the worker
-  _and_ Keycloak at `mailpit:1025`, so OTP codes and approval links land in
-  mailpit (`http://localhost:8025`) instead of trying real SMTP. Without it the
-  api falls back to whatever `SMTP_HOST` is in `apps/api/.env` — commonly a real
-  Gmail host, which fails auth and makes the login/approval flows untestable.
+- **The dev overlay is what makes sign-in codes testable.** It points Keycloak
+  at `mailpit:1025`, so OTP codes land in mailpit (`http://localhost:8025`)
+  instead of trying real SMTP. The api and worker send every email (invites,
+  support, campaigns) through notification-service, which only the
+  `local-setup/` stack runs (`local-setup/LOCAL_SETUP.md` §11). Without it the
+  root compose starts them with `EMAIL_DISABLED=true` and they send no email:
+  every send is refused as `not_configured`, so no invite or support mail
+  reaches mailpit.
+- **Flows that wait for an aggregator email need notification-service.** Those
+  are the invite link in Phase 2 and Phase 3 flows 1, 2, 3 and 9. On this
+  stack, report each as a **SKIP** with the reason "no notification-service on
+  the root stack, so the api sends no invite or support email". To cover them,
+  run the suite against the `local-setup/` stack instead
+  (`local-setup/LOCAL_SETUP.md` §11), where those mails reach its Mailpit.
+  Login OTP mails come from Keycloak, not the api, so flow 5 runs on either.
 - **Onboarding is by invite only.** There is no public sign-up: an owner invites
   (`/v1/user/invite`, `/v1/org/invite`), the invitee registers from the link and
   becomes active after signing in with the emailed code (`/v1/user/activate`).
-- **`--build` is required, not optional.** `NEXT_PUBLIC_*` is baked into the web
-  image at build time.
+- **`--build` is required, not optional.** It rebuilds the images from the
+  working tree, so the run tests the current code. The web image takes no
+  `NEXT_PUBLIC_*` build args.
 
 Confirm from `wait_for_stack` that `config network` equals `$NETWORK`. If it
 prints something else, the api is reading a stale `AGGREGATOR_CONFIG_PATH` —
@@ -87,7 +98,8 @@ ok "unknown route 404"      "$(code $API_URL/v1/nope)" 404
 Then the invite contract. Accept is service-authed, so drive it through the web
 BFF (`/api/invite/user/accept`, `/api/invite/org/accept`), which attaches the
 service token. Mint an invite as an owner first (Phase 3, flow 2) and take the
-`invite=` token from the mail in mailpit.
+`invite=` token from the mail in mailpit. That mail needs notification-service:
+on the root stack these accept cases are a SKIP (Phase 1).
 
 **Negatives that have each been a real bug — keep them:**
 
@@ -128,6 +140,9 @@ when something fails.
 
 **Flow order matters — later flows need earlier ones:**
 
+Flows 1, 2, 3 and 9 need notification-service (Phase 1): SKIP them on the root
+stack, with the reason.
+
 1. **Invite an organisation** — sign in as the network admin → Onboarded
    Organisations → Invite organisations → invite mail in mailpit → open the
    link in a fresh context → register → sign in with the emailed code → the org
@@ -155,8 +170,10 @@ when something fails.
    rows** — the shape that used to trip PapaParse header re-derivation) and
    confirm the failures are reported per row rather than as a whole-file 500.
 9. **Contact support** — visible in the sidebar only when the api reports
-   `SUPPORT_EMAIL` configured; submit with an attachment, assert mail in mailpit.
-   If unset, that's a **SKIP with the reason**, not a failure.
+   support enabled: `SUPPORT_EMAIL` set **and** notification-service configured.
+   Submit with an attachment, assert mail in mailpit. If either is missing (always
+   the case on the root stack), that's a **SKIP with the reason**, not a failure;
+   `POST /v1/support` then answers `503 SUPPORT_NOT_CONFIGURED`.
 
 ### UI gotchas that will otherwise eat the run
 

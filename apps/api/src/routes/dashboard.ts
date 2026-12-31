@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { errorResponses } from '../errors/openapi.js';
 import { requireApproved, type AuthContext } from '../services/auth/access-token.js';
 import { throwIfActingError } from '../services/auth/acting.js';
+import { signalsCaller } from '../services/auth/signals-caller.js';
 import { getUserStore } from '../services/user-store/index.js';
 import { getRequestSignalStackWriter, getSignalStackWriter } from '../services/signalstack.js';
 import type { SignalStackDecryptedProfileRow } from '@aggregator-dpg/signalstack-writer/interface';
@@ -34,6 +35,9 @@ const DASHBOARD_LIFECYCLE = ['draft', 'live'] as const;
  */
 const EXPORT_MAX_ITEM_IDS = 1000;
 
+/** One status value or a comma list of them, each alphanumeric + underscore. */
+const STATUS_LIST = /^[a-z0-9_]{1,32}(,[a-z0-9_]{1,32})*$/i;
+
 /**
  * Dashboard query schema.
  *
@@ -48,9 +52,11 @@ const DashboardQuerySchema = z.object({
     .string()
     .trim()
     .min(1)
-    .max(32)
-    .regex(/^[a-z0-9_]+$/i, 'status must be alphanumeric + underscore')
-    .optional(),
+    .max(200)
+    .regex(STATUS_LIST, 'status must be one value or a comma list, each alphanumeric + underscore')
+    .refine((v) => new Set(v.split(',')).size === v.split(',').length, 'status repeats a value')
+    .optional()
+    .describe('One profile status, or a comma list matching any of them (status=new,active).'),
   /**
    * Narrows the participant list to one lifecycle, filtered and paginated upstream.
    * When absent, {@link DASHBOARD_LIFECYCLE} is used.
@@ -58,6 +64,14 @@ const DashboardQuerySchema = z.object({
   lifecycle: z.enum(['draft', 'live']).optional(),
   /** Verification tab, forwarded to Signals: every profile, those needing a check, or the verified ones. */
   verification: z.enum(['all', 'needs_review', 'verified']).optional(),
+  joined_on_from: z.iso
+    .date()
+    .optional()
+    .describe('First joining day, YYYY-MM-DD in India time, inclusive.'),
+  joined_on_to: z.iso
+    .date()
+    .optional()
+    .describe('Last joining day, YYYY-MM-DD in India time, inclusive.'),
   /** Bypass signalstack's TTL cache when true. Forwarded verbatim. */
   refresh: z.coerce.boolean().optional().default(false),
 });
@@ -117,6 +131,12 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
       // Validated (and defaulted) by the route's `querystring` zod schema.
       const query = req.query;
       const { page, limit, status, lifecycle, verification, refresh } = query;
+      const { joined_on_from: joinedOnFrom, joined_on_to: joinedOnTo } = query;
+      if (joinedOnFrom && joinedOnTo && joinedOnFrom > joinedOnTo) {
+        throw httpError('SCHEMA_VALIDATION', {
+          detail: 'joined_on_from must not be after joined_on_to.',
+        });
+      }
       const domain = await resolveRequestedDomain(auth, query.domain);
 
       const ss = getSignalStackWriter();
@@ -127,10 +147,10 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
         });
       }
 
-      const actingOrgId = await resolveActingOrgId(auth, log);
+      const caller = await signalsCaller(auth, log);
 
       const result = await ss.fetchDashboard({
-        actingOrgId,
+        ...caller,
         requestId: req.id,
         page,
         limit,
@@ -139,6 +159,8 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
         // Draft + live by default; `?lifecycle=` narrows to one.
         lifecycle: lifecycle ? [lifecycle] : DASHBOARD_LIFECYCLE,
         ...(verification ? { verification } : {}),
+        ...(joinedOnFrom ? { joinedOnFrom } : {}),
+        ...(joinedOnTo ? { joinedOnTo } : {}),
         refresh,
       });
 
@@ -211,10 +233,10 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
         });
       }
 
-      const actingOrgId = await resolveActingOrgId(auth, log);
+      const caller = await signalsCaller(auth, log);
 
       const result = await ss.exportDashboardCsv({
-        actingOrgId,
+        ...caller,
         requestId: req.id,
         ...(status ? { status } : {}),
         domain,
@@ -288,14 +310,14 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
         });
       }
 
-      const actingOrgId = await resolveActingOrgId(auth, log);
+      const caller = await signalsCaller(auth, log);
 
       // Deduplicate so repeated ids do not count against EXPORT_MAX_ITEM_IDS.
       // Order is preserved, so CSV rows follow the request.
       const requestedIds = [...new Set(item_ids)];
 
       const result = await ss.fetchDecryptedProfiles({
-        actingOrgId,
+        ...caller,
         itemIds: requestedIds,
         requestId: req.id,
       });
@@ -316,7 +338,7 @@ export function registerDashboardRoutes(base: FastifyInstance): void {
       const csv = buildDecryptedProfilesCsv(rows);
       const filename = `profiles-${domain}-${new Date().toISOString().slice(0, 10)}.csv`;
 
-      // Signals decrypts only ids this org onboarded in its domains; the rest
+      // Signals decrypts only the profiles this coordinator holds; the rest
       // come back in `skipped`. The UI only sends ids it listed, so a non-zero
       // count means a client bug or probing. Log counts only, never ids or item_state.
       const skippedCount = result.value.skipped.length;
@@ -371,13 +393,13 @@ async function addVerifierNames(
     if (parsed.success) verified.push({ item, block: parsed.data });
   }
   if (verified.length === 0) return;
-  const names = await getUserStore().namesBySignalstackOrgId([
+  const names = await getUserStore().namesByIds([
     ...new Set(verified.map(({ block }) => block.verified_by)),
   ]);
   if (!names.ok) {
     log.warn({
       status: 'failure',
-      sub: 'userStore.namesBySignalstackOrgId',
+      sub: 'userStore.namesByIds',
       code: names.error.code,
     });
     return;
@@ -385,43 +407,6 @@ async function addVerifierNames(
   for (const { item, block } of verified) {
     item.verification = { ...block, verified_by_name: names.value[block.verified_by] ?? null };
   }
-}
-
-/**
- * Resolves the caller's signalstack organisation id.
- *
- * Uses the access-token claim, else the stored user row (covers a token issued
- * before approval).
- *
- * @param auth - The approved caller.
- * @param log - Request logger.
- * @returns The signalstack org id.
- * @throws DB_UNAVAILABLE if the store read fails.
- * @throws SIGNALSTACK_ORG_NOT_REGISTERED if neither source has a value.
- */
-async function resolveActingOrgId(auth: AuthContext, log: FastifyRequest['log']): Promise<string> {
-  let actingOrgId: string | null = auth.signalstackOrgId ?? null;
-  if (!actingOrgId) {
-    const row = await getUserStore().findById(auth.userId);
-    if (!row.ok) {
-      log.error({
-        status: 'failure',
-        sub: 'userStore.findById',
-        code: row.error.code,
-      });
-      throw httpError('DB_UNAVAILABLE', {
-        fields: { sub_operation: 'userStore.findById' },
-      });
-    }
-    actingOrgId = row.value?.signalstackOrgId ?? null;
-  }
-  if (!actingOrgId) {
-    log.warn({ status: 'failure', sub: 'signalstack.org_not_registered' });
-    throw httpError('SIGNALSTACK_ORG_NOT_REGISTERED', {
-      fields: { aggregator_id: auth.userId },
-    });
-  }
-  return actingOrgId;
 }
 
 /**

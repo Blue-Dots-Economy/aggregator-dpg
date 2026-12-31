@@ -15,7 +15,8 @@ import {
 } from '../services/organisation-store/index.js';
 import { IdpAdminFake, _setIdpAdmin } from '../services/idp-admin/index.js';
 import { UserStoreFake, buildCoordinator, _setUserStore } from '../services/user-store/index.js';
-import { FakeMailer, _setMailer } from '@aggregator-dpg/mailer';
+import { NotificationClientFake } from '@aggregator-dpg/notification-client/testing';
+import { NotifyEmailTransport, _setEmailTransport } from '../services/notify/transport.js';
 import { _setAccessTokenVerifier, _resetJwks } from '../services/auth/access-token.js';
 import { ConsentLedgerFake } from '@aggregator-dpg/consent-ledger/testing';
 import { randomUUID } from 'node:crypto';
@@ -49,7 +50,7 @@ describe('aggregator-orgs routes', () => {
   let app: FastifyInstance;
   let orgStore: OrganisationStoreFake;
   let idp: IdpAdminFake;
-  let mailer: FakeMailer;
+  let notify: NotificationClientFake;
   let consentLedger: ConsentLedgerFake;
   let userStore: UserStoreFake;
   let invites: RegistrationInvitesStoreFake;
@@ -110,7 +111,7 @@ describe('aggregator-orgs routes', () => {
     invites = new RegistrationInvitesStoreFake();
     _setRegistrationInvitesStore(invites);
     idp = new IdpAdminFake();
-    mailer = new FakeMailer();
+    notify = new NotificationClientFake();
     consentLedger = new ConsentLedgerFake();
 
     // Permissive by default, NOT `null`. `null` restores the Redis-backed
@@ -130,7 +131,7 @@ describe('aggregator-orgs routes', () => {
     _setOrganisationStore(orgStore);
     _setNetworkConfig(buildBlueDotConfig());
     _setIdpAdmin(idp);
-    _setMailer(mailer);
+    _setEmailTransport(new NotifyEmailTransport(notify, 15_000));
     _setConsentLedger(consentLedger);
     _setAccessTokenVerifier(async (token) => {
       if (token === SERVICE_BEARER) {
@@ -152,7 +153,7 @@ describe('aggregator-orgs routes', () => {
     await app?.close();
     _setOrganisationStore(null);
     _setIdpAdmin(null);
-    _setMailer(null);
+    _setEmailTransport(null);
     _setConsentLedger(null);
     _setAccessTokenVerifier(null);
     _setSubmitRateChecker(null);
@@ -232,7 +233,7 @@ describe('aggregator-orgs routes', () => {
     expect(stored.ok && stored.value?.ownerKcSub).toBeTruthy();
     const owner = await idp.findByEmail('ravi@enable.org');
     expect(owner.ok && owner.value).toMatchObject({ enabled: true, emailVerified: false });
-    expect(mailer.outbox).toHaveLength(0);
+    expect(notify.sent).toHaveLength(0);
 
     // Consent ledger should have one row for the org
     const ledgerRows = consentLedger.list();
@@ -748,7 +749,7 @@ describe('aggregator-orgs routes', () => {
     expect(res.statusCode).toBe(409);
     const body = res.json() as { error?: { code?: string } };
     expect(body.error?.code).toBe('OWNER_ALREADY_REGISTERED');
-    expect(mailer.outbox.length).toBe(0);
+    expect(notify.sent.length).toBe(0);
   });
 
   it('rejects a second org with a case-insensitively matching name (ORG_NAME_TAKEN, 409)', async () => {

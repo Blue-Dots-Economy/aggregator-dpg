@@ -6,8 +6,8 @@
  *
  * Every request goes through {@link HttpSignalStackWriter.requestWithRetry},
  * which applies the per-attempt timeout and retries transport errors,
- * timeouts, `429`, and `5xx` with exponential backoff. Probe, aggregator
- * upsert, and the reads are idempotent. `onboard` sends `Idempotency-Key` on
+ * timeouts, `429`, and `5xx` with exponential backoff. The probe and the
+ * reads are idempotent. `onboard` sends `Idempotency-Key` on
  * the account and profile creates, so a retry returns the first result.
  */
 
@@ -26,9 +26,9 @@ import { stripTrailingSlashes } from '@aggregator-dpg/shared-primitives/url';
 import {
   SignalStackWriterBase,
   type SignalStackTokenProviderBase,
-  type SignalStackAggregator,
   type SignalStackAttachVerificationInput,
   type SignalStackAttachVerificationResult,
+  type SignalStackCaller,
   type SignalStackDashboardExport,
   type SignalStackDashboardExportQuery,
   type SignalStackDashboardPage,
@@ -41,7 +41,7 @@ import {
   type SignalStackOnboardParticipantResult,
   type SignalStackProbeUserInput,
   type SignalStackProbeUserResult,
-  type SignalStackUpsertAggregatorInput,
+  type SignalStackProfileVerification,
 } from './interface.js';
 import {
   AttachVerificationErrorSchema,
@@ -51,10 +51,10 @@ import {
   AccountSummarySchema,
   ItemListResponseSchema,
   ProblemBodySchema,
+  ProfileVerificationSchema,
   ProblemErrorSchema,
   WrittenItemSchema,
   type ItemReadRow,
-  UpsertAggregatorResponseSchema,
   readJsonBody,
   responseIssues,
 } from './signals-responses.js';
@@ -75,11 +75,6 @@ export interface HttpSignalStackWriterConfig {
    * Set exactly one of this or {@link apiKey}.
    */
   tokenProvider?: SignalStackTokenProviderBase;
-  /**
-   * Platform-wide signalstack organisation id, sent as `x-acting-org-id` on
-   * `POST /api/v1/admin/aggregator/upsert`. Required for that call only.
-   */
-  actingOrgId?: string;
   /** Optional fetch override; defaults to global `fetch`. */
   fetchImpl?: typeof fetch;
   /** Optional per-attempt request timeout in ms; off by default. */
@@ -104,6 +99,14 @@ type SignalStackAuth =
 /** Fetch init with headers as a plain record, so the 401 retry can replace one header. */
 type SignalStackRequestInit = Omit<RequestInit, 'headers'> & { headers: Record<string, string> };
 
+/** The headers naming the organisation and coordinator a call is made for. */
+function callerHeaders(caller: SignalStackCaller): Record<string, string> {
+  return {
+    'x-acting-org-id': caller.actingOrgId,
+    ...(caller.coordinatorId === null ? {} : { 'x-acting-coordinator-id': caller.coordinatorId }),
+  };
+}
+
 /** Default retry count: three attempts in total ride out a brief Signals restart. */
 const DEFAULT_MAX_RETRIES = 2;
 
@@ -116,11 +119,6 @@ const MAX_FILENAME_STATUS_CHARS = 32;
 export class HttpSignalStackWriter extends SignalStackWriterBase {
   private readonly baseUrl: string;
   private readonly auth: SignalStackAuth;
-  /**
-   * Signalstack organisation id sent as `x-acting-org-id` on the aggregator
-   * upsert call. When unset, the upsert returns `SIGNALSTACK_CONFIG_MISSING`.
-   */
-  private readonly actingOrgId: string | undefined;
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number | undefined;
   private readonly maxRetries: number;
@@ -144,7 +142,6 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       throw new Error('HttpSignalStackWriter requires either apiKey or tokenProvider');
     }
     this.baseUrl = stripTrailingSlashes(config.baseUrl);
-    this.actingOrgId = config.actingOrgId;
     this.fetchImpl = config.fetchImpl ?? fetch;
     this.timeoutMs = config.timeoutMs;
     this.maxRetries = config.maxRetries ?? DEFAULT_MAX_RETRIES;
@@ -281,7 +278,7 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
     if (!headersResult.success) return err(headersResult.error);
     const headers = {
       ...headersResult.value,
-      'x-acting-org-id': input.actingOrgId,
+      ...callerHeaders(input),
       ...(input.requestId ? { 'x-request-id': input.requestId } : {}),
     };
 
@@ -441,102 +438,12 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
   }
 
   /**
-   * Calls `POST /api/v1/admin/aggregator/upsert` with the configured
-   * `x-acting-org-id`. Idempotent on `external_id`, so it is safe to retry.
-   *
-   * @param input - external_id (coordinator `users.id`), display name, slug, optional metadata.
-   * @returns ok(SignalStackAggregator) on 2xx with a non-empty `org_id`; err(BaseError) otherwise.
-   */
-  override async upsertAggregator(
-    input: SignalStackUpsertAggregatorInput,
-  ): Promise<Result<SignalStackAggregator, BaseError>> {
-    if (!input?.external_id || !input?.name || !input?.slug) {
-      return err(
-        new ValidationError('external_id, name, and slug are required', {
-          code: 'SIGNALSTACK_INPUT_INVALID',
-        }),
-      );
-    }
-    if (!this.actingOrgId) {
-      return err(
-        new UpstreamError('actingOrgId is required for aggregator upsert', {
-          code: 'SIGNALSTACK_CONFIG_MISSING',
-        }),
-      );
-    }
-
-    const url = `${this.baseUrl}/api/v1/admin/aggregator/upsert`;
-    const body: Record<string, unknown> = {
-      external_id: input.external_id,
-      name: input.name,
-      slug: input.slug,
-    };
-    if (input.domains && input.domains.length > 0) body.domains = input.domains;
-    if (input.metadata) body.metadata = input.metadata;
-
-    const headersResult = await this.buildHeaders();
-    if (!headersResult.success) return err(headersResult.error);
-    const headers = {
-      ...headersResult.value,
-      'x-acting-org-id': this.actingOrgId,
-      ...(input.requestId ? { 'x-request-id': input.requestId } : {}),
-    };
-
-    try {
-      const res = await this.requestWithRetry(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-      });
-      return await this.parseUpsertResponse(res, input);
-    } catch (e) {
-      return err(this.transportError('aggregator upsert', e));
-    }
-  }
-
-  /**
-   * Maps a signalstack aggregator-upsert response to a Result.
-   *
-   * Signals returns only `{ org_id, created }`, so the other aggregator fields
-   * come from the request.
-   */
-  private async parseUpsertResponse(
-    res: Response,
-    input: SignalStackUpsertAggregatorInput,
-  ): Promise<Result<SignalStackAggregator, BaseError>> {
-    if (!res.ok) {
-      const bodyText = await safeReadText(res);
-      const upstreamMsg = extractUpstreamMessage(bodyText);
-      const message = upstreamMsg
-        ? `signalstack aggregator upsert returned ${res.status}: ${upstreamMsg}`
-        : `signalstack aggregator upsert returned ${res.status}`;
-      return err(
-        new UpstreamError(message, {
-          code: this.codeForStatus(res.status),
-          details: { status: res.status },
-        }),
-      );
-    }
-    const json = await readJsonBody(res, 'signalstack aggregator upsert');
-    if (!json.success) return json;
-    const parsed = UpsertAggregatorResponseSchema.safeParse(json.value);
-    if (!parsed.success) return err(badResponseError('aggregator upsert', parsed.error));
-    return ok({
-      org_id: parsed.data.org_id,
-      external_id: input.external_id,
-      name: input.name,
-      slug: input.slug,
-      ...(input.metadata ? { metadata: input.metadata } : {}),
-    });
-  }
-
-  /**
    * Fetches the aggregator dashboard payload from signalstack.
    *
-   * Sends `page`, `limit`, `status`, `lifecycle`, and `refresh`. `domain` is
+   * Sends `page`, `limit`, `status`, `lifecycle`, `refresh` and the verification and joining filters. `domain` is
    * not sent; signalstack does not accept it.
    *
-   * @param query - actingOrgId plus optional pagination/status/domain.
+   * @param query - The caller plus optional pagination/status/domain.
    * @returns ok(SignalStackDashboardPage) on 2xx; err(BaseError) otherwise.
    */
   override async fetchDashboard(
@@ -558,6 +465,8 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       params.set('lifecycle', query.lifecycle.join(','));
     if (query.refresh) params.set('refresh', 'true');
     if (query.verification) params.set('verification', query.verification);
+    if (query.joinedOnFrom) params.set('joined_on_from', query.joinedOnFrom);
+    if (query.joinedOnTo) params.set('joined_on_to', query.joinedOnTo);
     const qs = params.toString();
     const url = `${this.baseUrl}/api/v1/aggregator/dashboard${qs ? `?${qs}` : ''}`;
 
@@ -565,7 +474,7 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
     if (!headersResult.success) return err(headersResult.error);
     const headers = {
       ...headersResult.value,
-      'x-acting-org-id': query.actingOrgId,
+      ...callerHeaders(query),
       ...(query.requestId ? { 'x-request-id': query.requestId } : {}),
     };
 
@@ -606,7 +515,7 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
    * `accept: text/csv` and returns the raw CSV body. The default filename has
    * the status filter and the UTC date.
    *
-   * @param query - actingOrgId plus optional status/domain.
+   * @param query - The caller plus optional status/domain.
    * @returns ok(SignalStackDashboardExport) on 2xx; err(BaseError) otherwise.
    */
   override async exportDashboardCsv(
@@ -630,7 +539,7 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
     if (!headersResult.success) return err(headersResult.error);
     const headers = {
       ...headersResult.value,
-      'x-acting-org-id': query.actingOrgId,
+      ...callerHeaders(query),
       accept: 'text/csv',
       ...(query.requestId ? { 'x-request-id': query.requestId } : {}),
     };
@@ -696,7 +605,7 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
     if (!headersResult.success) return err(headersResult.error);
     const headers = {
       ...headersResult.value,
-      'x-acting-org-id': query.actingOrgId,
+      ...callerHeaders(query),
       ...(query.requestId ? { 'x-request-id': query.requestId } : {}),
     };
 
@@ -716,12 +625,10 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
         const parsed = ItemListResponseSchema.safeParse(json.value);
         if (!parsed.success) return err(badResponseError('profile read', parsed.error));
 
-        const returned = new Map(parsed.data.data.map((row) => [row.item_id, row]));
-        for (const id of chunk) {
-          const row = returned.get(id);
-          if (!row || row.reveal_failed) skipped.push(id);
-          else profiles.push(toDecryptedRow(row, query));
-        }
+        const mapped = mapChunk(chunk, parsed.data.data, query);
+        if (!mapped.success) return err(badResponseError('profile read', mapped.error));
+        profiles.push(...mapped.profiles);
+        skipped.push(...mapped.skipped);
       }
       return ok({ profiles, skipped });
     } catch (e) {
@@ -740,26 +647,28 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
       );
     }
 
-    const url = `${this.baseUrl}/api/v1/aggregator/item/verification/attach`;
+    const url = `${this.baseUrl}/api/v1/items/${encodeURIComponent(input.itemId)}/verification`;
     const headersResult = await this.buildHeaders();
     if (!headersResult.success) return err(headersResult.error);
     const headers = {
       ...headersResult.value,
-      'x-acting-org-id': input.actingOrgId,
+      ...callerHeaders(input),
       ...(input.requestId ? { 'x-request-id': input.requestId } : {}),
+      ...(input.idempotencyKey ? { 'idempotency-key': input.idempotencyKey } : {}),
     };
 
     try {
       const res = await this.requestWithRetry(
         url,
         {
-          method: 'POST',
+          method: 'PUT',
           headers,
           body: JSON.stringify({
-            item_id: input.itemId,
             source: input.source,
             upload_id: input.uploadId,
-            signed_record: input.signedRecord,
+            ...(input.verify ? { verify: input.verify } : {}),
+            ...(input.revoke ? { revoke: input.revoke } : {}),
+            ...(input.signedRecord ? { signed_record: input.signedRecord } : {}),
           }),
         },
         0,
@@ -791,7 +700,7 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
    * aggregator's custody. The result is mapped to {@link SignalStackProbeUserResult}.
    * The phone number is matched when given, else the email.
    *
-   * @param input - actingOrgId, email and/or phoneNumber, network, and domain.
+   * @param input - The caller, email and/or phoneNumber, network, and domain.
    * @returns ok(SignalStackProbeUserResult) on 2xx; err(BaseError) otherwise.
    */
   override async probeUser(
@@ -829,7 +738,7 @@ export class HttpSignalStackWriter extends SignalStackWriterBase {
     if (!headersResult.success) return err(headersResult.error);
     const headers = {
       ...headersResult.value,
-      'x-acting-org-id': input.actingOrgId,
+      ...callerHeaders(input),
       ...(input.requestId ? { 'x-request-id': input.requestId } : {}),
     };
 
@@ -995,22 +904,56 @@ function itemReadParams(
     limit: String(ITEM_READ_CHUNK),
   });
   if (reveal.length > 0) params.set('reveal', reveal.join(','));
-  if (query.verification) params.set('include', 'verification');
+  params.set('include', 'verification');
   return params;
+}
+
+/**
+ * Maps one chunk's rows in the order of its ids.
+ *
+ * An id Signals did not return, or returned with `reveal_failed`, is skipped.
+ */
+function mapChunk(
+  chunk: string[],
+  rows: ItemReadRow[],
+  query: SignalStackFetchDecryptedProfilesQuery,
+):
+  | { success: true; profiles: SignalStackDecryptedProfileRow[]; skipped: string[] }
+  | { success: false; error: z.ZodError } {
+  const returned = new Map(rows.map((row) => [row.item_id, row]));
+  const profiles: SignalStackDecryptedProfileRow[] = [];
+  const skipped: string[] = [];
+  for (const id of chunk) {
+    const row = returned.get(id);
+    if (!row || row.reveal_failed) {
+      skipped.push(id);
+      continue;
+    }
+    const mapped = toDecryptedRow(row, query);
+    if (!mapped.success) return mapped;
+    profiles.push(mapped.data);
+  }
+  return { success: true, profiles, skipped };
 }
 
 /**
  * Maps one `GET /items` row to the decrypted-profile row.
  *
  * `item_state` keeps only `query.fields` when set; with verification and no
- * `fields`, it keeps only the verification fields.
+ * `fields`, it keeps only the verification fields. The full verification block
+ * is parsed only when `query.verification` asked for it.
  */
 function toDecryptedRow(
   row: ItemReadRow,
   query: SignalStackFetchDecryptedProfilesQuery,
-): SignalStackDecryptedProfileRow {
+): { success: true; data: SignalStackDecryptedProfileRow } | { success: false; error: z.ZodError } {
+  let verification: SignalStackProfileVerification | undefined;
+  if (query.verification && row.verification) {
+    const parsed = ProfileVerificationSchema.safeParse(row.verification);
+    if (!parsed.success) return parsed;
+    verification = parsed.data;
+  }
   const state = row.item_state ?? {};
-  const verification = query.verification ? row.verification : undefined;
   const keep =
     query.fields ??
     (verification ? [...verification.required, ...verification.optional] : undefined);
@@ -1026,16 +969,23 @@ function toDecryptedRow(
     const source = row.contact;
     contact = Object.fromEntries(wanted.map((key) => [key, source[key]]));
   }
+  const signedAt = row.verification?.status === 'verified' ? row.verification.verified_at : null;
   return {
-    item_id: row.item_id,
-    item_network: row.item_network,
-    item_domain: row.item_domain,
-    item_type: row.item_type,
-    item_state: itemState,
-    ...(contact ? { contact } : {}),
-    ...(verification ? { verification } : {}),
-    created_at: row.created_at,
-    updated_at: row.updated_at,
+    success: true,
+    data: {
+      item_id: row.item_id,
+      item_network: row.item_network,
+      item_domain: row.item_domain,
+      item_type: row.item_type,
+      item_state: itemState,
+      ...(contact ? { contact } : {}),
+      ...(verification ? { verification } : {}),
+      verification_status: row.verification_status,
+      verified_fields: row.verified_fields,
+      signed_at: signedAt,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    },
   };
 }
 
@@ -1128,6 +1078,9 @@ async function safeReadText(res: Response): Promise<string> {
   }
 }
 
+/** Signals names each field that changed after signing as `/item_state/<field>`. */
+const CHANGED_FIELD_POINTER = '/item_state/';
+
 /** Reads Signals' refusal code and changed fields from a 4xx attach; a 5xx carries no refusal. */
 async function readAttachRefusal(
   res: Response,
@@ -1135,8 +1088,15 @@ async function readAttachRefusal(
   if (res.status >= 500) return {};
   const refusal = AttachVerificationErrorSchema.safeParse(parseJsonObject(await safeReadText(res)));
   if (!refusal.success) return {};
-  const { error, changed_fields: changedFields } = refusal.data;
-  return { upstreamCode: error, ...(changedFields ? { changedFields } : {}) };
+  const changedFields = (refusal.data.errors ?? []).flatMap((e) =>
+    e.code === 'field_changed' && e.pointer?.startsWith(CHANGED_FIELD_POINTER)
+      ? [e.pointer.slice(CHANGED_FIELD_POINTER.length)]
+      : [],
+  );
+  return {
+    upstreamCode: refusal.data.error,
+    ...(changedFields.length > 0 ? { changedFields } : {}),
+  };
 }
 
 /**

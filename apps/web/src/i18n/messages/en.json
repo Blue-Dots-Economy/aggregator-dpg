@@ -144,12 +144,23 @@
     },
     "filters": {
       "all_statuses": "Any status",
-      "lifecycle_label": "Lifecycle",
-      "lifecycle_all": "All lifecycles",
       "lifecycle_draft": "Draft",
       "lifecycle_live": "Live",
       "lifecycle_paused": "Paused",
-      "lifecycle_account_only": "Account only"
+      "lifecycle_account_only": "Account only",
+      "button": "Filters",
+      "title": "All filters",
+      "clear_all": "Clear all",
+      "close": "Close",
+      "section_lifecycle": "Lifecycle",
+      "section_profile_status": "Profile status",
+      "section_date_joined": "Date joined",
+      "date_from": "From",
+      "date_to": "To",
+      "applied_filters": "Applied filters",
+      "chip_from": "From {date}",
+      "chip_to": "To {date}",
+      "remove_filter": "Remove {label}"
     },
     "aria": {
       "search_participants": "Search participants",
@@ -273,17 +284,15 @@
     "verify": {
       "column": "Verification",
       "verify": "Verify",
-      "verifying": "Verifying…",
+      "revoke": "Revoke",
       "close": "Close",
       "loading": "Loading details…",
       "load_failed": "Couldn't load this profile. Close and try again.",
-      "success": "Verified.",
       "error_details_changed": "This profile changed after you opened it. Check the details again, then verify.",
-      "error_missing_required": "Some details required for verification are empty.",
-      "error_nothing_to_check": "This profile is already verified and has nothing new to check.",
       "error_not_verifiable": "This profile can't be verified.",
       "error_issuer_not_registered": "This organisation isn't set up for verification yet. Ask the team to run the DID setup.",
       "not_verifiable_draft": "This profile is still a draft. It can be verified once it is live.",
+      "tick_use_verify": "To tick this detail, use Verify in the All or Needs Review tab.",
       "error_unavailable": "Couldn't verify right now. Please try again.",
       "status_pending": "Pending verification",
       "status_verified": "Verified",
@@ -293,17 +302,57 @@
       "optional": "Optional",
       "block_none_selected": "Select a profile to verify.",
       "block_many_selected": "Only one profile can be verified at a time. Select one profile.",
+      "block_none_selected_revoke": "Select a profile to revoke.",
+      "block_many_selected_revoke": "Only one profile can be revoked at a time. Select one profile.",
       "tab_all": "All",
       "tab_needs_review": "Needs Review ({count})",
       "tab_verified": "Verified ({count})",
-      "row_changed": "Details changed: {fields}",
-      "row_new_detail": "New detail to check: {fields}",
       "not_added": "Not added",
-      "check_hint": "Check these details with the participant before you verify.",
-      "cannot_verify_missing": "Can't verify yet. Missing: {fields}. The participant has to add these first.",
-      "nothing_new": "{verified}. Nothing new to check.",
-      "tag_changed": "Changed",
-      "tag_new": "New"
+      "tag_new": "New",
+      "progress": "{done} of {total} verified",
+      "note_not_checked_yet": "Not checked yet",
+      "note_check_again": "Updated · check again",
+      "note_new_detail": "New detail to check",
+      "note_to_check": "To check",
+      "note_required_missing": "Required detail missing",
+      "tag_verified": "✓ Verified",
+      "tag_check_again": "Updated · check again",
+      "tag_not_checked": "Not checked",
+      "tag_will_verify": "Will be verified",
+      "tag_will_remove": "Will be removed",
+      "action_verify": "Verify",
+      "action_remove": "Remove tick",
+      "action_undo_verify": "Will be verified. Select to undo",
+      "action_undo_remove": "Will be removed. Select to undo",
+      "action_verify_field": "Verify {field}",
+      "action_remove_field": "Remove tick from {field}",
+      "action_undo_verify_field": "{field} will be verified. Select to undo",
+      "action_undo_remove_field": "Tick on {field} will be removed. Select to undo",
+      "action_not_added": "Not added. The participant has to fill it in first.",
+      "tick_all": "Tick all filled details",
+      "hint_start": "Tick ✓ what is correct. You can save part-way and finish later.",
+      "hint_all_verified": "Every filled detail is verified. To take a tick off, use Remove tick next to the detail.",
+      "hint_draft": "This profile is still a draft. You can remove a tick now. New ticks can be added once it is live.",
+      "hint_draft_no_ticks": "This profile is still a draft. Details can be verified once it is live.",
+      "hint_revoke": "To take a tick off, use Remove tick next to the detail.",
+      "result_becomes_verified": "The profile becomes Verified.",
+      "result_stays_verified": "The profile stays Verified.",
+      "result_removed_not_checked": "{count, plural, one {The removed detail shows Not checked.} other {The removed details show Not checked.}}",
+      "result_back_to_pending": "The profile goes back to Pending.",
+      "result_others_keep": "The other verified details keep their ticks.",
+      "result_ticked_verified": "Ticked details are verified.",
+      "result_stays_pending": "The profile stays Pending until {fields} {count, plural, one {is} other {are}} verified.",
+      "save_verify": "{count, plural, one {Verify # detail} other {Verify # details}}",
+      "save_verify_remove": "Save: verify {verify}, remove {remove}",
+      "save_remove": "Save: remove {remove}",
+      "saving": "Saving…",
+      "toast_now_verified": "{name} is now Verified.",
+      "toast_back_to_pending": "{name}'s profile is back to Pending.",
+      "toast_stays_verified": "Saved. The profile stays Verified.",
+      "toast_stays_pending": "Saved. {done} of {total} required details verified; the profile stays Pending.",
+      "error_in_progress": "This save is still running. Wait a moment, then try again.",
+      "result_waits_for_participant": "The profile stays Pending until the participant adds {fields}.",
+      "result_participant_adds": "The participant still has to add {fields}."
     }
   },
   "nav": {
@@ -399,7 +448,8 @@
           "schema_unavailable": "The upload form could not be loaded. Please try again later.",
           "system_error": "Something went wrong while reading the file. Please upload it again.",
           "upload_abandoned": "The file never finished uploading. Please upload it again.",
-          "processing_stuck": "Processing took too long and was stopped. Please upload the file again."
+          "processing_stuck": "Processing took too long and was stopped. Please upload the file again.",
+          "coordinator_access_ended": "Your account is no longer active, so the file was not processed. Contact your organisation's admin."
         },
         "status": {
           "pending": "Pending",
@@ -1049,6 +1099,7 @@
       "clear": "Clear all",
       "sent": "{count, plural, =0 {No invites sent} one {# invite sent} other {# invites sent}}",
       "not_sent": "Not sent:",
+      "not_emailed": "{count, plural, one {# invite (created, but its email couldn't be sent; send it again)} other {# invites (created, but their emails couldn't be sent; send them again)}}",
       "reason": {
         "active": "already a [[user]] here",
         "pending": "already registered, waiting to verify their email",
@@ -1349,7 +1400,240 @@
       "aggregated_body": "Your dashboard is coming soon.",
       "participants_body": "This works only if you have onboarded seekers and providers yourself."
     },
-    "acting_ended": "Your onboarding access is no longer available."
+    "acting_ended": "Your onboarding access is no longer available.",
+    "settings": {
+      "read_only": "Read-Only",
+      "read_only_note": "These values come from the instance configuration and are set at deployment.",
+      "coming_soon": "Coming Soon",
+      "yes": "Yes",
+      "no": "No",
+      "not_set": "—",
+      "nav": {
+        "section": "Settings",
+        "configuration": "Configuration",
+        "verification": "Verification"
+      },
+      "pages": {
+        "configuration": {
+          "title": "Configuration",
+          "subtitle": "How this Blue Dots instance is set up."
+        },
+        "instance": {
+          "title": "Instance",
+          "subtitle": "Identity and brand of this Blue Dots instance."
+        },
+        "profile-types": {
+          "title": "Profile Types",
+          "subtitle": "The profile types this instance serves and how they are read."
+        },
+        "onboarding": {
+          "title": "Onboarding",
+          "subtitle": "Rules and limits for bringing participants in."
+        },
+        "organisations": {
+          "title": "Organisations & Access",
+          "subtitle": "Organisation limits, roles and access control."
+        },
+        "communication": {
+          "title": "Communication",
+          "subtitle": "Support and campaign settings."
+        },
+        "integrations": {
+          "title": "Integrations",
+          "subtitle": "Services this instance is connected to."
+        },
+        "verification": {
+          "title": "Verification",
+          "subtitle": "Credential providers, and the verification and credential set-up of each profile type."
+        }
+      },
+      "cards": {
+        "identity": "Identity",
+        "brand": "Brand",
+        "languages": "Languages",
+        "profile_type": "Profile Type: {name}",
+        "dashboard_buckets": "Dashboard Buckets",
+        "bulk_upload": "Bulk Upload",
+        "registration_mode": "Registration Mode: {name}",
+        "public_registration": "Public Registration",
+        "invites": "Invites",
+        "phone_numbers": "Phone Numbers",
+        "hierarchy": "Hierarchy Limits",
+        "roles": "Roles",
+        "access_control": "Access Control",
+        "network_admin": "Network Admin",
+        "support": "Support",
+        "campaign": "Campaign: {name}",
+        "signals": "Signals",
+        "storage": "Object Storage"
+      },
+      "fields": {
+        "instance_name": "Instance Name",
+        "legal_name": "Legal Name",
+        "contact_email": "Contact Email",
+        "network_id": "Network ID",
+        "network_name": "Network Name",
+        "description": "Description",
+        "short_name": "Short Name",
+        "long_name": "Long Name",
+        "tagline": "Tagline",
+        "url_slug": "URL Slug",
+        "primary_color": "Primary Colour",
+        "accent_color": "Accent Colour",
+        "attribution": "Attribution",
+        "enabled_languages": "Enabled Languages",
+        "domain_id": "ID",
+        "singular_label": "Singular Label",
+        "plural_label": "Plural Label",
+        "item_type": "Item Type",
+        "name_field": "Name Field",
+        "phone_field": "Phone Field",
+        "email_field": "Email Field",
+        "guardian_consent_required": "Guardian Consent Required",
+        "go_live_required": "Required to Go Live",
+        "verification_enabled": "Verification Enabled",
+        "by_status": "By Status",
+        "by_initiated_action_status": "By Initiated Action",
+        "by_received_action_status": "By Received Action",
+        "bulk_max_mb": "Maximum File Size (MB)",
+        "csv_array_delimiter": "List Separator",
+        "presume_consent": "Presume Consent",
+        "submission_shape": "Form Collects",
+        "signals_cta": "Signals Hand-Off",
+        "submit_max": "Submissions per Window",
+        "submit_window_seconds": "Window (Seconds)",
+        "signals_ui_urls": "Signals Sign-In URLs",
+        "invite_max_recipients": "Maximum Recipients per Send",
+        "pending_kept_hours": "Pending Registration Kept (Hours)",
+        "phone_countries": "Allowed Countries",
+        "max_depth": "Maximum Depth",
+        "max_children": "Maximum Child Organisations",
+        "max_total_orgs": "Maximum Organisations",
+        "total_orgs": "Organisations Now",
+        "invite_role_label": "Organisation Invite Role",
+        "custom_roles": "Custom Roles",
+        "owner_self_add": "Owner Joins Own Team",
+        "rbac_mode": "Access Control Mode",
+        "network_admin_email": "Email Address",
+        "support_enabled": "Support Form Enabled",
+        "support_email": "Support Address",
+        "attachment_max_files": "Maximum Attachments",
+        "attachment_max_mb": "Maximum Total Attachment Size (MB)",
+        "max_items": "Maximum Participants per Campaign",
+        "max_active_per_org": "Active Campaigns per Organisation",
+        "configured": "Configured",
+        "base_url": "Base URL",
+        "auth_mode": "Sign-In Method",
+        "item_network": "Network",
+        "acting_org_id": "Acting Organisation ID",
+        "storage_provider": "Provider",
+        "storage_bucket": "Bucket",
+        "storage_region": "Region"
+      },
+      "verification": {
+        "tab_label": "Verification settings",
+        "for_profile_type": "{tab}: {profileType}",
+        "tabs": {
+          "providers": {
+            "title": "Credential Providers",
+            "body": "The credential providers this instance works with will be set up here."
+          },
+          "verification": {
+            "title": "Verification Config",
+            "body": "The attributes of each profile type that verification uses, and which of them must be verified."
+          },
+          "vc": {
+            "title": "VC Config",
+            "body": "The attributes of each profile type that go into a credential, and which of them are required."
+          }
+        },
+        "status": {
+          "on": "Enabled",
+          "off": "Off"
+        },
+        "fields": {
+          "level": "Level",
+          "bulk_upload_confirmation": "Bulk Upload Confirmation",
+          "attributes": "Attributes in Config",
+          "required": "Required"
+        },
+        "of_total": "{count} of {total}",
+        "of_included": "{count} of {total}",
+        "columns": {
+          "verification": {
+            "required": "Required for Verification"
+          },
+          "vc": {
+            "required": "Required for VC"
+          }
+        },
+        "required": "Required",
+        "optional": "Optional",
+        "unknown_attributes": "The config names attributes this profile type does not have: {keys}",
+        "note_source": "These values come from the instance config file and are set at deployment.",
+        "no_config": {
+          "verification": "No Verification Config for {profileType}",
+          "vc": "No VC Config for {profileType}",
+          "verification_body": "The instance config file has no verification set-up for this profile type.",
+          "vc_body": "Credentials are not set up for this profile type."
+        },
+        "no_attributes": "The config lists no attributes for this profile type."
+      },
+      "configuration_tab_label": "Configuration settings",
+      "unavailable": "These settings are not available right now. Please try again later.",
+      "partly_unavailable": "Some settings could not be loaded, so they are not shown.",
+      "attributes": {
+        "heading": "Attributes",
+        "columns": {
+          "attribute": "Attribute",
+          "key": "Key",
+          "type": "Type",
+          "required": "Required",
+          "private": "Private",
+          "rules": "Rules",
+          "values": "Allowed Values"
+        },
+        "types": {
+          "text": "Text",
+          "number": "Number",
+          "whole_number": "Whole Number",
+          "yes_no": "Yes / No",
+          "choice": "Choice",
+          "date": "Date",
+          "email": "Email",
+          "link": "Link",
+          "group": "Group",
+          "other": "Other"
+        },
+        "list_of": "{type} (List)",
+        "rules": {
+          "range": "{min} to {max}",
+          "min": "Minimum {value}",
+          "max": "Maximum {value}",
+          "length_range": "Length {min} to {max}",
+          "min_length": "Minimum length {value}",
+          "max_length": "Maximum length {value}",
+          "items_range": "{min} to {max} entries",
+          "min_items": "Minimum entries: {value}",
+          "max_items": "Maximum entries: {value}",
+          "format": "Format: {value}",
+          "pattern": "Pattern",
+          "unique": "No repeated values"
+        },
+        "required": "Required",
+        "private": "Private",
+        "conditional": "Conditional",
+        "more_values": "+{count} more",
+        "count_total": "{count, plural, one {# Attribute} other {# Attributes}}",
+        "count_required": "{count} Required",
+        "count_private": "{count} Private",
+        "other_section": "Other",
+        "none": "This profile type has no attributes.",
+        "unavailable": "The attributes could not be loaded. Please try again later.",
+        "profile_type_label": "Profile type",
+        "item_type_label": "Item type"
+      }
+    }
   },
   "page_error": {
     "title": "This page couldn't load",

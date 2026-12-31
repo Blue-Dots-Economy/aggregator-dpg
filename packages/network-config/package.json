@@ -43,6 +43,10 @@
     "./consent-versions": {
       "import": "./dist/consent-versions.js",
       "types": "./dist/consent-versions.d.ts"
+    },
+    "./attributes": {
+      "import": "./dist/attributes.js",
+      "types": "./dist/attributes.d.ts"
     }
   },
   "scripts": {

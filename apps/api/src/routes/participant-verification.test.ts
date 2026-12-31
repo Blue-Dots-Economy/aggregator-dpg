@@ -22,10 +22,12 @@ import { CredentialServiceFake } from '@aggregator-dpg/profile-verification/test
 import { reviewVersion } from '@aggregator-dpg/profile-verification/verify';
 import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 import { err } from '@aggregator-dpg/shared-primitives/result';
+import { _setIdempotencyStore } from '../services/idempotency-store/index.js';
+import { IdempotencyStoreFake } from '../services/idempotency-store/testing.js';
 
 const AGG_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ORG = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-const SS_ORG = 'org_aaa_signalstack';
+const COLLEAGUE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const ITEM = 'item-555';
 const AUTH = { authorization: 'Bearer agg-a' };
 
@@ -36,7 +38,7 @@ describe('participant verification routes', () => {
   let userStore: UserStoreFake;
   let orgs: OrganisationStoreFake;
 
-  const seedProfile = (verification: SignalStackProfileVerification, actingOrgId = SS_ORG) =>
+  const seedProfile = (verification: SignalStackProfileVerification, coordinatorId = AGG_A) =>
     writer.seed({
       profiles: [
         {
@@ -46,7 +48,8 @@ describe('participant verification routes', () => {
           item_type: 'profile',
           item_state: { name: 'Asha', phone: '+919999999999' },
           created_by: 'user-1',
-          acting_org_id: actingOrgId,
+          acting_org_id: ORG,
+          coordinator_id: coordinatorId,
         },
       ],
       verifications: [{ item_id: ITEM, verification }],
@@ -73,7 +76,6 @@ describe('participant verification routes', () => {
         id: AGG_A,
         orgSlug: 'agg-a',
         status: 'active',
-        signalstackOrgId: SS_ORG,
         parentOrgId: ORG,
         ...over,
       }),
@@ -103,7 +105,6 @@ describe('participant verification routes', () => {
         orgSlug: 'agg-a',
         name: 'Asha Coordinator',
         status: 'active',
-        signalstackOrgId: SS_ORG,
         parentOrgId: ORG,
       }),
     ]);
@@ -129,7 +130,7 @@ describe('participant verification routes', () => {
         user_id: AGG_A,
         decision_made: 'approved',
         aggregator_type: ['seeker', 'provider'],
-        signalstack_org_id: SS_ORG,
+        signals_acting_orgs: [ORG],
       };
     });
     app = await buildApp();
@@ -144,7 +145,16 @@ describe('participant verification routes', () => {
     _setIdpAdmin(null);
     _setAccessTokenVerifier(null);
     _setNetworkConfig(null);
+    _setIdempotencyStore(null);
   });
+
+  const save = (body: Record<string, unknown>, headers: Record<string, string> = {}) =>
+    app.inject({
+      method: 'POST',
+      url: `/v1/participants/${ITEM}/verify`,
+      headers: { ...AUTH, ...headers },
+      payload: body,
+    });
 
   describe('GET /v1/participants/:itemId/verification', () => {
     it('401 without a token', async () => {
@@ -170,8 +180,18 @@ describe('participant verification routes', () => {
         missing_required: [],
         verified_by_name: null,
         review_version: reviewVersion(ITEM, state),
+        fields: {
+          name: { state: 'not_checked', required: true },
+          phone: { state: 'not_checked', required: true },
+          email: { state: 'not_added', required: false },
+        },
+        needs_review: true,
+        required_verified: 0,
+        required_total: 2,
+        signed_at: null,
       });
       expect(body).not.toHaveProperty('to_sign');
+      expect(body).not.toHaveProperty('current');
       expect(res.headers.etag).toBe(`"${reviewVersion(ITEM, state)}"`);
     });
 
@@ -190,7 +210,8 @@ describe('participant verification routes', () => {
               address: '12 Main Road',
             },
             created_by: 'user-1',
-            acting_org_id: SS_ORG,
+            acting_org_id: ORG,
+            coordinator_id: AGG_A,
           },
         ],
         verifications: [{ item_id: ITEM, verification: buildProfileVerification() }],
@@ -208,7 +229,7 @@ describe('participant verification routes', () => {
       seedProfile(
         buildProfileVerification({
           status: 'verified',
-          verified_by: SS_ORG,
+          verified_by: AGG_A,
           verified_at: '2026-12-04T10:00:00Z',
         }),
       );
@@ -218,19 +239,49 @@ describe('participant verification routes', () => {
         headers: AUTH,
       });
       expect(res.json()).toMatchObject({
-        verified_by: SS_ORG,
+        verified_by: AGG_A,
         verified_by_name: 'Asha Coordinator',
       });
     });
 
-    it('has no review_version when a required field is empty', async () => {
-      seedProfile(buildProfileVerification({ missing_required: ['phone'], to_sign: null }));
-      const res = await app.inject({
-        method: 'GET',
-        url: `/v1/participants/${ITEM}/verification`,
-        headers: AUTH,
+    it('sends an ETag and the empty required detail when a required field has no value', async () => {
+      const state = buildProfileVerification({
+        fields: {
+          name: { state: 'verified', required: true },
+          phone: { state: 'not_added', required: true },
+        },
+        current: { name: { hash: 'h-name', required: true } },
+        to_sign: null,
       });
-      expect(res.json()).toMatchObject({ missing_required: ['phone'], review_version: null });
+      seedProfile(state);
+      const res = await screen();
+      expect(res.json()).toMatchObject({
+        missing_required: ['phone'],
+        required_verified: 1,
+        required_total: 2,
+        review_version: reviewVersion(ITEM, state),
+      });
+      expect(res.headers.etag).toBe(`"${reviewVersion(ITEM, state)}"`);
+    });
+
+    it('fills the deprecated lists from the detail states', async () => {
+      seedProfile(
+        buildProfileVerification({
+          status: 'verified',
+          verified_at: '2026-12-04T10:00:00Z',
+          fields: {
+            name: { state: 'check_again', required: true },
+            phone: { state: 'verified', required: true },
+            email: { state: 'check_again', required: false },
+            city: { state: 'not_checked', required: false },
+          },
+        }),
+      );
+      expect((await screen()).json()).toMatchObject({
+        changed_fields: ['name'],
+        fields_to_check_again: ['email', 'city'],
+        signed_at: '2026-12-04T10:00:00Z',
+      });
     });
 
     it("404 for another coordinator's profile", async () => {
@@ -270,21 +321,88 @@ describe('participant verification routes', () => {
       expect(credentials.signed).toHaveLength(0);
     });
 
-    it('422 MISSING_REQUIRED with the empty fields', async () => {
-      seedProfile(buildProfileVerification({ missing_required: ['phone'], to_sign: null }));
-      const res = await verify('any');
-      expect(res.statusCode).toBe(422);
-      expect(errorOf(res)).toMatchObject({
-        code: 'MISSING_REQUIRED',
-        fields: { missing_required: ['phone'] },
+    it('saves a part-way tick without signing', async () => {
+      const state = buildProfileVerification();
+      seedProfile(state);
+      const res = await save(
+        { verify: ['name'] },
+        { 'if-match': `"${reviewVersion(ITEM, state)}"` },
+      );
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({
+        status: 'pending',
+        signed: false,
+        signed_at: null,
+        verified_fields: ['name'],
       });
+      expect(credentials.signed).toHaveLength(0);
+      expect(writer.attached[0]).toMatchObject({ verify: { name: 'h-name' }, revoke: [] });
     });
 
-    it('409 NOTHING_TO_CHECK for a verified profile with nothing new', async () => {
-      seedProfile(buildProfileVerification({ status: 'verified' }));
-      const res = await verify('any');
-      expect(res.statusCode).toBe(409);
-      expect(errorOf(res).code).toBe('NOTHING_TO_CHECK');
+    it('removes a required tick and goes back to Pending', async () => {
+      const state = buildProfileVerification({
+        status: 'verified',
+        verified_at: '2026-12-04T10:00:00Z',
+        fields: {
+          name: { state: 'verified', required: true },
+          phone: { state: 'verified', required: true },
+        },
+      });
+      seedProfile(state);
+      const res = await save(
+        { revoke: ['phone'] },
+        { 'if-match': `"${reviewVersion(ITEM, state)}"` },
+      );
+      expect(res.json()).toMatchObject({ status: 'pending', signed: false, signed_at: null });
+      expect(writer.attached[0]?.revoke).toEqual(['phone']);
+    });
+
+    it('answers 200 and signs nothing for a verified profile with nothing new', async () => {
+      const state = buildProfileVerification({
+        status: 'verified',
+        verified_at: '2026-12-04T10:00:00Z',
+        fields: {
+          name: { state: 'verified', required: true },
+          phone: { state: 'verified', required: true },
+        },
+      });
+      seedProfile(state);
+      const res = await verify(reviewVersion(ITEM, state));
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({
+        status: 'verified',
+        signed: false,
+        signed_at: '2026-12-04T10:00:00Z',
+        verified_fields: ['name', 'phone'],
+      });
+      expect(writer.attached).toHaveLength(0);
+    });
+
+    it('400 INVALID_REQUEST for a detail in both lists', async () => {
+      const state = buildProfileVerification();
+      seedProfile(state);
+      const res = await save(
+        { verify: ['name'], revoke: ['name'] },
+        { 'if-match': `"${reviewVersion(ITEM, state)}"` },
+      );
+      expect(res.statusCode).toBe(400);
+      expect(errorOf(res)).toMatchObject({ code: 'INVALID_REQUEST', fields: { fields: ['name'] } });
+      const problem = res.json() as { code: string };
+      expect(problem.code).toBe('invalid_request');
+    });
+
+    it('422 MISSING_VALUE for a tick on an empty detail', async () => {
+      const state = buildProfileVerification();
+      seedProfile(state);
+      const res = await save(
+        { verify: ['email'] },
+        { 'if-match': `"${reviewVersion(ITEM, state)}"` },
+      );
+      expect(res.statusCode).toBe(422);
+      expect(errorOf(res)).toMatchObject({
+        code: 'MISSING_VALUE',
+        fields: { missing_value: ['email'] },
+      });
     });
 
     it('409 NOT_VERIFIABLE when verification is off for the profile', async () => {
@@ -416,6 +534,26 @@ describe('participant verification routes', () => {
       expect(credentials.signed).toHaveLength(0);
     });
 
+    it('409 DETAILS_CHANGED, not 412, when Signals refuses a save sent with a matching If-Match', async () => {
+      const state = buildProfileVerification();
+      seedProfile(state);
+      writer.failNextAttach(
+        new UpstreamError('409', {
+          code: 'SIGNALSTACK_CONFLICT',
+          details: { upstreamCode: 'DETAILS_CHANGED', changedFields: ['phone'] },
+        }),
+      );
+      const res = await save(
+        { verify: ['name'] },
+        { 'if-match': `"${reviewVersion(ITEM, state)}"` },
+      );
+      expect(res.statusCode).toBe(409);
+      expect(errorOf(res)).toMatchObject({
+        code: 'DETAILS_CHANGED',
+        fields: { changed_fields: ['phone'] },
+      });
+    });
+
     it('428 for a weak or wildcard If-Match, which does not name the version reviewed', async () => {
       seedProfile(buildProfileVerification());
       for (const value of ['*', 'W/"abc"']) {
@@ -428,6 +566,94 @@ describe('participant verification routes', () => {
         expect(res.statusCode).toBe(428);
       }
       expect(credentials.signed).toHaveLength(0);
+    });
+  });
+
+  describe('retries with Idempotency-Key', () => {
+    let store: IdempotencyStoreFake;
+    let etag: string;
+
+    beforeEach(() => {
+      store = new IdempotencyStoreFake();
+      _setIdempotencyStore(store);
+      const state = buildProfileVerification();
+      seedProfile(state);
+      etag = `"${reviewVersion(ITEM, state)}"`;
+    });
+
+    it('answers a retry with the first response and saves once', async () => {
+      const headers = { 'if-match': etag, 'idempotency-key': 'save-1' };
+      const first = await save({ verify: ['name', 'phone'] }, headers);
+      const second = await save({ verify: ['phone', 'name'] }, headers);
+      expect(first.statusCode).toBe(200);
+      expect(second.statusCode).toBe(200);
+      expect(second.json()).toEqual(first.json());
+      expect(credentials.signed).toHaveLength(1);
+      expect(writer.attached).toHaveLength(1);
+      expect(writer.attached[0]?.idempotencyKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    });
+
+    it('replays a retry that resends the If-Match of the first save after the ETag moved', async () => {
+      const headers = { 'if-match': etag, 'idempotency-key': 'save-1' };
+      const first = await save({ verify: ['name', 'phone'] }, headers);
+      const screen = await app.inject({
+        method: 'GET',
+        url: `/v1/participants/${ITEM}/verification`,
+        headers: AUTH,
+      });
+      expect(screen.headers.etag).not.toBe(etag);
+      const retry = await save({ verify: ['name', 'phone'] }, headers);
+      expect(retry.statusCode).toBe(200);
+      expect(retry.json()).toEqual(first.json());
+    });
+
+    it('replays before checking the If-Match format', async () => {
+      const headers = { 'if-match': etag, 'idempotency-key': 'save-1' };
+      await save({ verify: ['name'] }, headers);
+      const weak = await save(
+        { verify: ['name'] },
+        { 'if-match': `W/${etag}`, 'idempotency-key': 'save-1' },
+      );
+      expect(weak.statusCode).toBe(422);
+    });
+
+    it('422 when the key comes back with another body', async () => {
+      await save({ verify: ['name'] }, { 'if-match': etag, 'idempotency-key': 'save-1' });
+      const res = await save(
+        { verify: ['phone'] },
+        { 'if-match': etag, 'idempotency-key': 'save-1' },
+      );
+      expect(res.statusCode).toBe(422);
+      expect(errorOf(res).code).toBe('IDEMPOTENCY_KEY_REUSED');
+    });
+
+    it('409 while the first request with the key is still running', async () => {
+      store.answerBegin({ kind: 'running' });
+      const res = await save(
+        { verify: ['name'] },
+        { 'if-match': etag, 'idempotency-key': 'save-1' },
+      );
+      expect(res.statusCode).toBe(409);
+      expect(errorOf(res).code).toBe('REQUEST_IN_PROGRESS');
+      expect(writer.attached).toHaveLength(0);
+    });
+
+    it('lets a retry run again after a failed save', async () => {
+      const headers = { 'if-match': etag, 'idempotency-key': 'save-1' };
+      const down = () => new UpstreamError('down', { code: 'CREDENTIAL_SERVICE_UNAVAILABLE' });
+      credentials.failNextSign(down());
+      credentials.failNextSign(down());
+      expect((await save({}, headers)).statusCode).toBe(503);
+      expect((await save({}, headers)).statusCode).toBe(200);
+    });
+
+    it('saves without the store when it is down', async () => {
+      store.failBegin(new UpstreamError('down', { code: 'IDEMPOTENCY_STORE_UNAVAILABLE' }));
+      const res = await save(
+        { verify: ['name'] },
+        { 'if-match': etag, 'idempotency-key': 'save-1' },
+      );
+      expect(res.statusCode).toBe(200);
     });
   });
 
@@ -453,30 +679,23 @@ describe('participant verification routes', () => {
       seedProfile(
         buildProfileVerification({
           status: 'verified',
-          verified_by: SS_ORG,
+          verified_by: AGG_A,
           verified_at: '2026-12-01T00:00:00Z',
         }),
       );
-      vi.spyOn(userStore, 'namesBySignalstackOrgId').mockResolvedValueOnce({
+      vi.spyOn(userStore, 'namesByIds').mockResolvedValueOnce({
         ok: false,
         error: { code: 'DB_UNAVAILABLE', message: 'down' },
       });
       const res = await screen();
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ verified_by: SS_ORG, verified_by_name: null });
+      expect(res.json()).toMatchObject({ verified_by: AGG_A, verified_by_name: null });
     });
 
-    it("404 on verify when the profile is not this coordinator's", async () => {
-      seedProfile(buildProfileVerification(), 'org_someone_else');
-      const res = await verify('any');
-      expect(res.statusCode).toBe(404);
-    });
-
-    it('409 NOT_VERIFIABLE when the coordinator has no organisation', async () => {
-      seedCoordinator({ parentOrgId: null });
-      const res = await verify('any');
-      expect(res.statusCode).toBe(409);
-      expect(errorOf(res).code).toBe('NOT_VERIFIABLE');
+    it("404 on reading and verifying a colleague's profile in the same organisation", async () => {
+      seedProfile(buildProfileVerification(), COLLEAGUE);
+      expect((await screen()).statusCode).toBe(404);
+      expect((await verify('any')).statusCode).toBe(404);
     });
 
     it("409 NOT_VERIFIABLE when the coordinator's organisation is gone", async () => {
@@ -494,32 +713,36 @@ describe('participant verification routes', () => {
       expect(res.statusCode).toBe(503);
     });
 
-    it('503 when the coordinator read fails', async () => {
-      vi.spyOn(userStore, 'findById').mockResolvedValueOnce({
-        ok: false,
-        error: { code: 'DB_UNAVAILABLE', message: 'down' },
+    describe('when the token names no organisation', () => {
+      beforeEach(() => {
+        _setAccessTokenVerifier(async () => ({
+          sub: 'kc-1',
+          email: 'a@x.com',
+          user_id: AGG_A,
+          decision_made: 'approved',
+          aggregator_type: ['seeker', 'provider'],
+        }));
+        seedProfile(buildProfileVerification());
       });
-      const res = await verify('any');
-      expect(res.statusCode).toBe(503);
-    });
 
-    it('reads the Signals org id from the coordinator row when the token has none and the backfill fails', async () => {
-      _setAccessTokenVerifier(async () => ({
-        sub: 'kc-1',
-        email: 'a@x.com',
-        user_id: AGG_A,
-        decision_made: 'approved',
-        aggregator_type: ['seeker', 'provider'],
-      }));
-      vi.spyOn(writer, 'upsertAggregator').mockResolvedValue(
-        err(new UpstreamError('down', { code: 'SIGNALSTACK_SERVER_ERROR' })),
-      );
-      seedProfile(buildProfileVerification());
-      expect((await screen()).statusCode).toBe(200);
+      it('reads it from the coordinator row', async () => {
+        expect((await screen()).statusCode).toBe(200);
+      });
 
-      seedCoordinator({ signalstackOrgId: null });
-      const res = await screen();
-      expect(errorOf(res).code).toBe('SIGNALSTACK_ORG_NOT_REGISTERED');
+      it('403 when the coordinator has no organisation', async () => {
+        seedCoordinator({ parentOrgId: null });
+        const res = await verify('any');
+        expect(res.statusCode).toBe(403);
+        expect(errorOf(res).code).toBe('FORBIDDEN');
+      });
+
+      it('503 when the coordinator read fails', async () => {
+        vi.spyOn(userStore, 'findById').mockResolvedValue({
+          ok: false,
+          error: { code: 'DB_UNAVAILABLE', message: 'down' },
+        });
+        expect((await verify('any')).statusCode).toBe(503);
+      });
     });
   });
 });

@@ -9,6 +9,9 @@ const row = (over: Partial<SignalStackDecryptedProfileRow>): SignalStackDecrypte
   item_type: 'profile_1.0',
   item_state: {},
   created_at: '2026-01-01T00:00:00.000Z',
+  verification_status: 'pending',
+  verified_fields: [],
+  signed_at: null,
   updated_at: '2026-01-01T00:00:00.000Z',
   ...over,
 });
@@ -22,7 +25,9 @@ describe('buildDecryptedProfilesCsv', () => {
       }),
     ]);
     const [header] = csv.split('\r\n');
-    expect(header).toBe('item_id,name,phone,age,city');
+    expect(header).toBe(
+      'item_id,name,phone,age,city,verification_status,verified_fields,verified_at',
+    );
   });
 
   it('unions keys across rows and leaves missing cells empty', () => {
@@ -31,9 +36,9 @@ describe('buildDecryptedProfilesCsv', () => {
       row({ item_id: 'i2', item_state: { name: 'B', city: 'X' } }),
     ]);
     const lines = csv.split('\r\n');
-    expect(lines[0]).toBe('item_id,name,age,city');
-    expect(lines[1]).toBe('i1,A,19,');
-    expect(lines[2]).toBe('i2,B,,X');
+    expect(lines[0]).toBe('item_id,name,age,city,verification_status,verified_fields,verified_at');
+    expect(lines[1]).toBe('i1,A,19,,pending,,');
+    expect(lines[2]).toBe('i2,B,,X,pending,,');
   });
 
   it('escapes commas, quotes, and newlines; stringifies objects', () => {
@@ -44,12 +49,26 @@ describe('buildDecryptedProfilesCsv', () => {
       }),
     ]);
     const lines = csv.split('\r\n');
-    expect(lines[0]).toBe('item_id,name,meta,note');
-    expect(lines[1]).toBe('i1,"Last, First","{""a"":1}","he said ""hi"""');
+    expect(lines[0]).toBe('item_id,name,meta,note,verification_status,verified_fields,verified_at');
+    expect(lines[1]).toBe('i1,"Last, First","{""a"":1}","he said ""hi""",pending,,');
   });
 
   it('returns just the item_id header for an empty input', () => {
-    expect(buildDecryptedProfilesCsv([])).toBe('item_id');
+    expect(buildDecryptedProfilesCsv([])).toBe(
+      'item_id,verification_status,verified_fields,verified_at',
+    );
+  });
+
+  it('ends each row with the verification status, ticked fields and signing time', () => {
+    const csv = buildDecryptedProfilesCsv([
+      row({
+        item_state: { name: 'A' },
+        verification_status: 'verified',
+        verified_fields: ['dob', 'name', 'phone'],
+        signed_at: '2026-12-04T10:00:00.000Z',
+      }),
+    ]);
+    expect(csv.split('\r\n')[1]).toBe('i1,A,verified,dob;name;phone,2026-12-04T10:00:00.000Z');
   });
 
   it('leads with network-specific identity fields (beneficiary_name, mobile_number)', () => {
@@ -61,7 +80,9 @@ describe('buildDecryptedProfilesCsv', () => {
     ]);
     const [header] = csv.split('\r\n');
     // name-like field first, then phone/mobile-like, then the rest alphabetical
-    expect(header).toBe('item_id,beneficiary_name,mobile_number,age,city');
+    expect(header).toBe(
+      'item_id,beneficiary_name,mobile_number,age,city,verification_status,verified_fields,verified_at',
+    );
   });
 
   it('neutralizes spreadsheet formula injection in cell values', () => {
@@ -77,10 +98,14 @@ describe('buildDecryptedProfilesCsv', () => {
       }),
     ]);
     const lines = csv.split('\r\n');
-    expect(lines[0]).toBe('item_id,beneficiary_name,mobile_number,handle,score');
+    expect(lines[0]).toBe(
+      'item_id,beneficiary_name,mobile_number,handle,score,verification_status,verified_fields,verified_at',
+    );
     // Every formula-triggering value is prefixed with a single quote; the
     // HYPERLINK value also needs RFC-4180 quoting because it contains quotes.
-    expect(lines[1]).toBe(`i1,"'=HYPERLINK(""http://evil.com"",""x"")",'+919876801011,'@admin,'-5`);
+    expect(lines[1]).toBe(
+      `i1,"'=HYPERLINK(""http://evil.com"",""x"")",'+919876801011,'@admin,'-5,pending,,`,
+    );
   });
 
   it('does not alter normal values (no false-positive neutralization)', () => {
@@ -90,7 +115,7 @@ describe('buildDecryptedProfilesCsv', () => {
         item_state: { beneficiary_name: 'Divya Test', mobile_number: '9000000315' },
       }),
     ]);
-    expect(csv.split('\r\n')[1]).toBe('i1,Divya Test,9000000315');
+    expect(csv.split('\r\n')[1]).toBe('i1,Divya Test,9000000315,pending,,');
   });
 });
 

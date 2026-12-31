@@ -147,8 +147,6 @@ describe('POST /public/v1/aggregators/:orgSlug/registrations/:slug — item_loca
     process.env.SIGNALSTACK_ACTING_ORG_ID = 'org_platform';
     process.env.SIGNALSTACK_ITEM_NETWORK = 'blue_dot';
 
-    // Coordinator seeded with a signalstackOrgId so the route doesn't bail
-    // with SIGNALSTACK_ORG_NOT_REGISTERED before it gets to onboard().
     userStore = new UserStoreFake();
     userStore.seed([
       buildCoordinator({
@@ -156,7 +154,6 @@ describe('POST /public/v1/aggregators/:orgSlug/registrations/:slug — item_loca
         orgSlug: ORG_SLUG,
         name: 'Acme Aggregator',
         status: 'active',
-        signalstackOrgId: ORG_ID,
       }),
     ]);
     _setUserStore(userStore);
@@ -169,6 +166,7 @@ describe('POST /public/v1/aggregators/:orgSlug/registrations/:slug — item_loca
     const liveLink: RegistrationLink = {
       id: LINK_ID,
       userId: AGG_ID,
+      orgId: ORG_ID,
       slug: LINK_SLUG,
       domain: 'seeker',
       context: {},

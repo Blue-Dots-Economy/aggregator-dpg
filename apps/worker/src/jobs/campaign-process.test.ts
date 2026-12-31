@@ -11,11 +11,12 @@ import { UpstreamError } from '@aggregator-dpg/shared-primitives/errors';
 
 const runCampaignJobMock = vi.fn();
 const getWriterMock = vi.fn();
-const sendMock = vi.fn();
+const notifyChannel = { client: { send: vi.fn() }, budgetMs: 15_000 };
+const getNotifyChannelMock = vi.fn(() => notifyChannel);
 
 vi.mock('../services/campaign-process/index.js', () => ({ runCampaignJob: runCampaignJobMock }));
 vi.mock('../services/signalstack.js', () => ({ getSignalStackWriter: getWriterMock }));
-vi.mock('@aggregator-dpg/mailer', () => ({ getMailer: () => ({ send: sendMock }) }));
+vi.mock('../services/notify.js', () => ({ getNotifyChannel: getNotifyChannelMock }));
 vi.mock('../logger.js', () => ({
   logger: { child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) },
 }));
@@ -100,5 +101,14 @@ describe('processCampaignJob', () => {
     // descriptor exists (without invoking it) avoids tripping the
     // RAYA_API_KEY ConfigError this mocked config doesn't carry.
     expect(Object.getOwnPropertyDescriptor(deps.voice, 'provider')?.get).toBeInstanceOf(Function);
+  });
+
+  it('sends export and campaign emails through notification-service', async () => {
+    getWriterMock.mockReturnValue({ fetchDecryptedProfiles: vi.fn() });
+    runCampaignJobMock.mockResolvedValue(undefined);
+    await processCampaignJob({ jobId: 'job-1' });
+    const deps = runCampaignJobMock.mock.calls[0]![1];
+    expect(deps.export.notify).toBe(notifyChannel);
+    expect(deps.email.notify).toBe(notifyChannel);
   });
 });
