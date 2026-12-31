@@ -44,7 +44,7 @@ export function isRoleKey(key: string): boolean {
 
 /** Options of {@link consoleMutation}. */
 export interface ConsoleMutationOptions {
-  method: 'POST' | 'PATCH';
+  method: 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   /** Upstream path, already carrying a validated id. */
   path: string;
   /** Service label for the 503 code. */

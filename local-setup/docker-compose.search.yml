@@ -6,7 +6,7 @@
 #
 #     docker compose -f docker-compose.search.yml up -d --build
 #
-# signals-search itself is built from its main branch on GitHub (see
+# signals-search itself is built from the signals-search checkout next to this repo (see
 # signals-search-api below), so the first start takes a few minutes longer.
 #
 # Use the same -f flag for later commands (ps, logs, down), or set
@@ -58,18 +58,18 @@ services:
       - "80"
 
   signals-search-api:
-    # Built from signals-search's main branch on GitHub: no checkout and no
-    # registry tag to keep current, since only release tags publish images.
-    # The build is native, so arm64 hosts need no emulation. Its base image is
+    # Built from the signals-search checkout next to this repo (the exchange
+    # needs its current code). The build is native, so arm64 hosts need no emulation. Its base image is
     # on dhi.io, which needs the same `docker login dhi.io` as the rest of the
     # stack. To run a published image instead, set in .env:
     #   SIGNALS_SEARCH_IMAGE=ghcr.io/blue-dots-economy/signals-search:<release-tag>
     #   SIGNALS_SEARCH_PULL_POLICY=missing
     # (published images are amd64-only; on arm64 also set
     # DOCKER_DEFAULT_PLATFORM=linux/amd64). SIGNALS_SEARCH_GIT points the build
-    # at another branch or fork, e.g. `...signals-search.git#feature`.
+    # at another path, or a Git URL such as
+    # `https://github.com/Blue-Dots-Economy/signals-search.git#main`.
     build:
-      context: ${SIGNALS_SEARCH_GIT:-https://github.com/Blue-Dots-Economy/signals-search.git#main}
+      context: ${SIGNALS_SEARCH_GIT:-../../signals-search}
     image: ${SIGNALS_SEARCH_IMAGE:-signals-search:local}
     pull_policy: ${SIGNALS_SEARCH_PULL_POLICY:-build}
     container_name: sd-signals-search-api
@@ -80,6 +80,12 @@ services:
       # `item_search`; the wrong database gives 401s and an empty index.
       DATABASE_URL: postgres://${POSTGRES_USER:-dpg}:${POSTGRES_PASSWORD}@postgres:5432/signals
       REDIS_URL: redis://:${SIGNALS_REDIS_PASSWORD}@signals-redis:6379
+      # Blue Dots Exchange: accept the Exchange Adapter's token for sync, publish
+      # and purge (this stack's exchange, `exchange` profile).
+      EXCHANGE_ENABLED: ${SEARCH_EXCHANGE_ENABLED:-true}
+      EXCHANGE_ID: ${EXCHANGE_ID:-exchange-a.local}
+      KEYCLOAK_ISSUER_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM:-bluedots}
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM:-bluedots}/protocol/openid-connect/certs
       # Must end in /v1 — the client requests `${EMBEDDING_BASE_URL}/embeddings`.
       EMBEDDING_BASE_URL: http://tei-embeddings:80/v1
       EMBEDDING_MODEL: BAAI/bge-m3
@@ -113,7 +119,7 @@ services:
   signals-search-worker:
     # Same build and image as signals-search-api; see the note there.
     build:
-      context: ${SIGNALS_SEARCH_GIT:-https://github.com/Blue-Dots-Economy/signals-search.git#main}
+      context: ${SIGNALS_SEARCH_GIT:-../../signals-search}
     image: ${SIGNALS_SEARCH_IMAGE:-signals-search:local}
     pull_policy: ${SIGNALS_SEARCH_PULL_POLICY:-build}
     container_name: sd-signals-search-worker

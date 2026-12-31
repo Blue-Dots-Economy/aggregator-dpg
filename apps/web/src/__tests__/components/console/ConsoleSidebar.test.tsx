@@ -76,6 +76,16 @@ describe('<ConsoleSidebar />', () => {
     expect(within(aside()).getByText('nav.portal_label')).toBeInTheDocument();
   });
 
+  it('adds the Exchange link only when showExchange is set', () => {
+    const { unmount } = render(
+      <ConsoleSidebar teamHref={null} showProfile={false} showExchange account={account} />,
+    );
+    expect(links()).toContainEqual(['nav.exchange', '/console/exchange']);
+    unmount();
+    render(<ConsoleSidebar teamHref={null} showProfile={false} account={account} />);
+    expect(within(aside()).queryByRole('link', { name: 'nav.exchange' })).toBeNull();
+  });
+
   it('folds My Blue Dots away and opens it again from its heading', () => {
     render(<ConsoleSidebar teamHref="/console" showProfile account={account} />);
     const group = within(aside()).getByRole('button', { name: 'nav.my_blue_dots' });

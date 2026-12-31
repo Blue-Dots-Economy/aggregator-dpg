@@ -84,7 +84,7 @@ describe('console error bodies (console-client)', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('keeps the code and fields of an error', async () => {
+  it('keeps the code, fields and text of an error', async () => {
     vi.mocked(global.fetch).mockResolvedValue(
       json({ error: { code: 'CONFLICT', fields: { reason: 'busy' }, message: 'x' } }, 409),
     );
@@ -92,8 +92,20 @@ describe('console error bodies (console-client)', () => {
     expect(res).toEqual({
       ok: false,
       status: 409,
-      error: { code: 'CONFLICT', fields: { reason: 'busy' } },
+      error: { code: 'CONFLICT', fields: { reason: 'busy' }, message: 'x' },
     });
+  });
+
+  it('prefers the detail of an error as its text', async () => {
+    vi.mocked(global.fetch).mockResolvedValue(
+      json({ error: { code: 'E', message: 'short', detail: 'long text' } }, 502),
+    );
+    const res = await sendConsole('/api/console/exchange/x', 'DELETE', z.unknown(), {});
+    expect(res).toEqual({ ok: false, status: 502, error: { code: 'E', message: 'long text' } });
+    expect(vi.mocked(global.fetch)).toHaveBeenCalledWith(
+      '/api/console/exchange/x',
+      expect.objectContaining({ method: 'DELETE' }),
+    );
   });
 
   it('drops a code or fields of the wrong type', async () => {

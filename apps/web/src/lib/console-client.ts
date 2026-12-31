@@ -21,8 +21,11 @@ import { z } from 'zod';
 import { readErrorEnvelope, type ErrorEnvelope } from './api-error';
 import { parseResponseBody, ResponseShapeError } from './response-shape-error';
 
-/** The API's error envelope, as far as the console reads it. */
-export type ConsoleError = Pick<ErrorEnvelope, 'code' | 'fields'>;
+/**
+ * The API's error envelope, as far as the console reads it. `message` is the
+ * API's own text (its `detail`, else its `message`), for screens that show it.
+ */
+export type ConsoleError = Pick<ErrorEnvelope, 'code' | 'fields' | 'message'>;
 
 /** The error code a view gets when an OK body does not match its schema. */
 export const RESPONSE_SHAPE_CODE = 'RESPONSE_SHAPE';
@@ -37,8 +40,13 @@ export type ConsoleSendResult<T> =
  * @returns The code and fields; empty when the body has no error object.
  */
 function readConsoleError(body: unknown): ConsoleError {
-  const { code, fields } = readErrorEnvelope(body);
-  return { ...(code !== undefined ? { code } : {}), ...(fields !== undefined ? { fields } : {}) };
+  const { code, fields, message, detail } = readErrorEnvelope(body);
+  const text = detail ?? message;
+  return {
+    ...(code !== undefined ? { code } : {}),
+    ...(fields !== undefined ? { fields } : {}),
+    ...(text !== undefined ? { message: text } : {}),
+  };
 }
 
 /**
@@ -81,14 +89,14 @@ async function readOkBody<S extends z.ZodType>(
  * Calls a console BFF route and checks the OK body with a schema.
  *
  * @param url - BFF path, e.g. `/api/console/user/metadata/<id>`.
- * @param method - `POST` or `PATCH`.
+ * @param method - The HTTP method.
  * @param schema - The expected OK body.
  * @param body - JSON body.
  * @returns The outcome; an OK body that does not match gives the `RESPONSE_SHAPE` error code. Never throws.
  */
 export async function sendConsole<S extends z.ZodType>(
   url: string,
-  method: 'POST' | 'PATCH',
+  method: 'POST' | 'PATCH' | 'PUT' | 'DELETE',
   schema: S,
   body: unknown,
 ): Promise<ConsoleSendResult<z.output<S>>> {

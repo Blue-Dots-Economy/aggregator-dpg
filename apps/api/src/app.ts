@@ -35,6 +35,7 @@ import { registerV1OrgRoutes } from './routes/v1-org.js';
 import { registerV1OrgHomeRoutes } from './routes/v1-org-home.js';
 import { registerV1IamRoutes } from './routes/v1-iam.js';
 import { registerV1RbacCatalogueRoutes } from './routes/v1-rbac-catalogue.js';
+import { registerV1ExchangeRoutes } from './routes/v1-exchange.js';
 import { registerBulkUploadsRoutes } from './routes/bulk-uploads.js';
 import { registerRegistrationLinksRoutes } from './routes/registration-links.js';
 import { registerPublicRegistrationLinkRoutes } from './routes/public-registration-links.js';
@@ -162,6 +163,11 @@ export async function buildApp(): Promise<FastifyInstance> {
           { name: 'dashboard', description: 'Dashboard rollup + items proxy to signalstack.' },
           { name: 'support', description: 'Authenticated contact-support form submission.' },
           {
+            name: 'exchange',
+            description:
+              'Exchange handshake console (/v1/exchange): the network admin connects to other exchanges through the Exchange Adapter. Needs exchange.operate.',
+          },
+          {
             name: 'console',
             description:
               'Organisation console (/v1/user, /v1/org): org owners and the network admin manage coordinators and organisation details.',
@@ -213,6 +219,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerV1OrgHomeRoutes(app);
   registerV1IamRoutes(app);
   registerV1RbacCatalogueRoutes(app);
+  registerV1ExchangeRoutes(app);
   registerBulkUploadsRoutes(app);
   registerRegistrationLinksRoutes(app);
   registerPublicRegistrationLinkRoutes(app);

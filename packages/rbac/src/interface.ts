@@ -35,6 +35,7 @@ export const CAPABILITIES = [
   'contact.unmask',
   'agreement.manage',
   'network.administer',
+  'exchange.operate',
 ] as const;
 
 /** Zod schema for one permission ID. */

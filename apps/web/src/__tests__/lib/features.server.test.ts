@@ -5,7 +5,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const warn = vi.fn();
 vi.mock('@/lib/logger', () => ({ logger: { warn: (...a: unknown[]) => warn(...a) } }));
 
-import { getAggregatorFeatures, customRolesEnabled, ownerSelfAddMode } from '@/lib/features.server';
+import {
+  getAggregatorFeatures,
+  customRolesEnabled,
+  exchangeEnabled,
+  ownerSelfAddMode,
+} from '@/lib/features.server';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -37,7 +42,21 @@ describe('features.server', () => {
       custom_roles: true,
       owner_self_add: 'owner',
       invite_role_label: null,
+      exchange: false,
     });
+  });
+
+  it('reports the Exchange pages on only when the api flag is true', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async () =>
+        json({ features: { exchange: true } }),
+      ) as unknown as typeof fetch;
+    await expect(exchangeEnabled()).resolves.toBe(true);
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async () => json({ features: {} })) as unknown as typeof fetch;
+    await expect(exchangeEnabled()).resolves.toBe(false);
   });
 
   it("reads the instance's role name for an invited organisation", async () => {
@@ -50,6 +69,7 @@ describe('features.server', () => {
       custom_roles: false,
       owner_self_add: 'owner',
       invite_role_label: 'Lead',
+      exchange: false,
     });
   });
 
@@ -99,6 +119,7 @@ describe('features.server', () => {
       custom_roles: false,
       owner_self_add: 'owner',
       invite_role_label: null,
+      exchange: false,
     });
     expect(warn).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -134,6 +155,7 @@ describe('features.server', () => {
       custom_roles: false,
       owner_self_add: 'owner',
       invite_role_label: null,
+      exchange: false,
     });
     warn.mockReset();
   });
@@ -149,6 +171,7 @@ describe('features.server', () => {
       custom_roles: false,
       owner_self_add: 'owner',
       invite_role_label: null,
+      exchange: false,
     });
     warn.mockReset();
   });

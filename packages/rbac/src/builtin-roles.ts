@@ -79,6 +79,7 @@ export const BUILTIN_ROLES: readonly RoleDefinition[] = [
       'contact.unmask',
       'agreement.manage',
       'network.administer',
+      'exchange.operate',
     ],
   },
   {

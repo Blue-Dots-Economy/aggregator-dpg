@@ -44,6 +44,8 @@ const BOOT_SAFE_AFTER_UPGRADE = [
   '0043_bulk_upload_verification',
   '0044_users_signalstack_org_id_idx',
   '0045_org_onboarder_drop_verify',
+  // Adds permission exchange.operate and grants it to the built-in Network Admin role; idempotent.
+  '0046_network_admin_exchange_operate',
 ];
 
 const journal: JournalEntry[] = [

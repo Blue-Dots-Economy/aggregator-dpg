@@ -23,6 +23,8 @@ import { AuthProvider } from '@/lib/auth-context';
 import { fetchSupportEnabled } from '@/lib/support-enabled.server';
 import { ActingEndedNotice } from '@/components/console/ActingEndedNotice';
 import { actingLeaveHref } from '@/lib/acting';
+import { exchangeEnabled } from '@/lib/features.server';
+import { canOperateExchange } from '@/lib/exchange-access.server';
 import {
   canViewCoordinators,
   coordinatorsHref,
@@ -44,9 +46,10 @@ export default async function ConsoleLayout({ children }: Readonly<{ children: R
   if (!actor.ok) leaveConsole(actor.reason, path);
   if (actor.me.kind === 'coordinator') redirect('/dashboard');
 
-  const [t, supportEnabled] = await Promise.all([
+  const [t, supportEnabled, exchangeOn] = await Promise.all([
     getTranslations('console'),
     fetchSupportEnabled(),
+    exchangeEnabled(),
   ]);
   const me = actor.me;
   const name = me.user.contact.name ?? me.user.contact.email;
@@ -62,6 +65,7 @@ export default async function ConsoleLayout({ children }: Readonly<{ children: R
         <ConsoleSidebar
           teamHref={teamHrefOf(me)}
           showProfile={ownProfileOrgId(me) !== null}
+          showExchange={exchangeOn && canOperateExchange(me)}
           ownCoordinatorAccountId={me.own_coordinator_account_id ?? null}
           account={{
             title: name,

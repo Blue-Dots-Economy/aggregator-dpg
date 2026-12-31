@@ -4,7 +4,7 @@ on:
   # No tags and no `feature` here (#756). Both existed to drive the `docker`
   # matrix that used to live in this file; that job moved to build-images.yml,
   # which owns the release-tag trigger now. What is left is the quality gate:
-  # PRs into all three branches, plus the post-merge state of develop and main.
+  # PRs into these branches, plus the post-merge state of develop and main.
   # `main` stays because the org's SonarCloud plan analyses the main branch only.
   push:
     branches:
@@ -17,6 +17,8 @@ on:
       - main
       - develop
       - feature
+      # develop-exchange: the Blue Dots Exchange line, as in signals-dpg.
+      - develop-exchange
       # release/**: hotfix tags are CI-gated on the release branch commit, and hotfix PRs target it.
       - 'release/**'
   workflow_dispatch:

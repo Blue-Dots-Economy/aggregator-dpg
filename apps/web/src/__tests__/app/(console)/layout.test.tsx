@@ -9,6 +9,7 @@ import type { MeResponse } from '@aggregator-dpg/shared-primitives/user-org';
 vi.mock('@/lib/server-session', () => ({ getSession: vi.fn() }));
 vi.mock('@/lib/console-actor', () => ({ getConsoleActor: vi.fn() }));
 vi.mock('@/lib/support-enabled.server', () => ({ fetchSupportEnabled: vi.fn(async () => false) }));
+vi.mock('@/lib/features.server', () => ({ exchangeEnabled: vi.fn(async () => false) }));
 const sidebarProps = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }));
 vi.mock('@/components/console/ConsoleSidebar', () => ({
   ConsoleSidebar: (props: Record<string, unknown>) => {
@@ -37,6 +38,7 @@ import ConsoleLayout from '@/app/(console)/console/layout';
 import { getSession } from '@/lib/server-session';
 import { getConsoleActor } from '@/lib/console-actor';
 import { fetchSupportEnabled } from '@/lib/support-enabled.server';
+import { exchangeEnabled } from '@/lib/features.server';
 import { redirect } from 'next/navigation';
 
 const session = {
@@ -106,6 +108,27 @@ describe('<ConsoleLayout />', () => {
       teamHref: '/console/team/setup',
       showProfile: false,
     });
+  });
+
+  it('shows the Exchange entry only with the feature on and the capability held', async () => {
+    vi.mocked(getSession).mockResolvedValue(session);
+    const { render } = await import('@testing-library/react');
+    const shown = async (on: boolean, capabilities: string[] | null, isNetworkAdmin = false) => {
+      vi.mocked(exchangeEnabled).mockResolvedValue(on);
+      vi.mocked(getConsoleActor).mockResolvedValue({
+        ok: true,
+        me: me({ capabilities, is_network_admin: isNetworkAdmin }),
+      });
+      render(await ConsoleLayout({ children: null }));
+      return sidebarProps.last?.['showExchange'];
+    };
+    expect(await shown(true, ['exchange.operate'])).toBe(true);
+    expect(await shown(true, ['org.manage'])).toBe(false);
+    expect(await shown(false, ['exchange.operate'])).toBe(false);
+    // Access control off: only the network admin, as the API admits.
+    expect(await shown(true, null, true)).toBe(true);
+    expect(await shown(true, null, false)).toBe(false);
+    vi.mocked(exchangeEnabled).mockResolvedValue(false);
   });
 
   it('keeps the email row and drops an empty phone in the account card', async () => {

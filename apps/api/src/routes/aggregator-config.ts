@@ -30,6 +30,7 @@ import { errorResponses } from '../errors/openapi.js';
 import { getNetworkConfig } from '../services/network-config.js';
 import { config, enabledRegistrationModes, signalsUiUrls } from '../config.js';
 import { signalsCtaEnabled } from '../services/registration-mode/index.js';
+import { getExchangeAdapterClient } from '../services/exchange-adapter.js';
 import { OwnerSelfAddModeSchema } from '@aggregator-dpg/shared-primitives/user-org';
 
 // The tile and status-rule schemas come from network-config, which keeps unknown
@@ -124,9 +125,14 @@ const AggregatorConfigResponseSchema = z.object({
   signals_ui_urls: z.record(z.string(), z.string()),
   /**
    * Feature flags, always present. `custom_roles` is `RBAC_CUSTOM_ROLES_ENABLED`;
-   * `owner_self_add` is `OWNER_SELF_ADD_MODE`.
+   * `owner_self_add` is `OWNER_SELF_ADD_MODE`; `exchange` is true when the
+   * Exchange Adapter is configured (`EXCHANGE_ADAPTER_URL` and its credentials).
    */
-  features: z.object({ custom_roles: z.boolean(), owner_self_add: OwnerSelfAddModeSchema }),
+  features: z.object({
+    custom_roles: z.boolean(),
+    owner_self_add: OwnerSelfAddModeSchema,
+    exchange: z.boolean(),
+  }),
   /** Largest bulk-upload CSV the api accepts, in bytes (`BULK_UPLOAD_MAX_BYTES`). */
   bulk_upload_max_bytes: z.number().int().positive(),
   /** The role name the console shows for an invited organisation. */
@@ -228,6 +234,7 @@ export function registerAggregatorConfigRoutes(base: FastifyInstance): void {
         features: {
           custom_roles: config.RBAC_CUSTOM_ROLES_ENABLED,
           owner_self_add: config.OWNER_SELF_ADD_MODE,
+          exchange: getExchangeAdapterClient() !== null,
         },
         bulk_upload_max_bytes: config.BULK_UPLOAD_MAX_BYTES,
         organisation: {

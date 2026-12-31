@@ -70,6 +70,20 @@ describe('consoleMutation', () => {
     });
   });
 
+  it.each(['PUT', 'DELETE'] as const)('forwards a %s with its body', async (method) => {
+    vi.mocked(callApi).mockResolvedValue(json({ ok: true }, 200));
+    const res = await consoleMutation(req(), {
+      method,
+      path: '/v1/exchange/x',
+      service: 'exchange',
+    });
+    expect(res.status).toBe(200);
+    expect(callApi).toHaveBeenCalledWith('/v1/exchange/x', {
+      method,
+      body: { decision: 'approve' },
+    });
+  });
+
   it('passes a 409 ALREADY_DECIDED envelope through unchanged', async () => {
     vi.mocked(callApi).mockResolvedValue(json({ error: { code: 'ALREADY_DECIDED' } }, 409));
     const res = await consoleMutation(req(), {
