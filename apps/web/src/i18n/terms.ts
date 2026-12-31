@@ -15,6 +15,8 @@ type TermMap = Readonly<Record<string, string>>;
 const TERMS: Readonly<Record<string, TermMap>> = terms;
 const ENGLISH = 'en';
 const PLACEHOLDER = /\[\[(\w+)\]\]/g;
+/** A simple ICU argument such as `{count}` or `{name}`. */
+const ICU_ARGUMENT = /\{\w+\}/g;
 const LATIN_LETTER = /\p{Script=Latin}/u;
 const NON_LATIN_LETTER = /(?!\p{Script=Latin})\p{L}/u;
 
@@ -25,7 +27,8 @@ const NON_LATIN_LETTER = /(?!\p{Script=Latin})\p{L}/u;
  * @returns `true` when that text has Latin letters and no other letters.
  */
 function isEnglish(text: string): boolean {
-  const rest = text.replace(PLACEHOLDER, '');
+  // ICU arguments ({count}, {name}) are code, not English text.
+  const rest = text.replace(PLACEHOLDER, '').replace(ICU_ARGUMENT, '');
   return LATIN_LETTER.test(rest) && !NON_LATIN_LETTER.test(rest);
 }
 

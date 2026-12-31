@@ -33,6 +33,7 @@ export function RegisterPageShell({
   children,
 }: Readonly<RegisterPageShellProps>): JSX.Element {
   const t = useTranslations('register');
+  const tNav = useTranslations('nav');
   const { data: cfg = DEFAULT_AGGREGATOR_CONFIG } = useAggregatorConfig();
   const brand = cfg.brand.short_name;
 
@@ -75,7 +76,7 @@ export function RegisterPageShell({
                     {brand}
                   </div>
                   <div className="text-[12.5px] text-ink-400 leading-none mt-1.5">
-                    Aggregator Portal
+                    {tNav('portal_label')}
                   </div>
                 </div>
               </>
@@ -83,12 +84,12 @@ export function RegisterPageShell({
           </header>
 
           <p className="text-[13.5px] text-ink-500">
-            Already registered?{' '}
+            {t('already_registered')}{' '}
             <Link
               href="/login"
               className="font-semibold text-(--bd-primary-600) hover:text-ink-900 transition-colors"
             >
-              Sign in
+              {t('invite_sign_in')}
             </Link>
           </p>
 

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { applyTerms, fillTerms } from '@/i18n/terms';
+import terms from '@/i18n/terms.json';
 
 // Read the files from disk: a plain import would already have the terms filled.
 const rawMessages = (locale: string): unknown =>
@@ -35,8 +36,13 @@ describe('fillTerms', () => {
     expect(fillTerms('[[org]]', 'hi')).toBe('संगठन');
   });
 
+  it('treats an ICU argument as code, not English text', () => {
+    expect(fillTerms('{count} [[users]]', 'mr')).toBe('{count} टीम सदस्य');
+    expect(fillTerms('{count} [[users]]', 'en')).toBe('{count} team members');
+  });
+
   it('falls back to English for a term the locale does not define', () => {
-    expect(fillTerms('[[Users]] सूची', 'hi')).toBe('Team Members सूची');
+    expect(fillTerms('[[Users]] सूची', 'xx')).toBe('Team Members सूची');
   });
 
   it('leaves unknown placeholders and plain text unchanged', () => {
@@ -44,6 +50,18 @@ describe('fillTerms', () => {
     expect(fillTerms('', 'en')).toBe('');
     expect(fillTerms('No terms here', 'xx')).toBe('No terms here');
   });
+});
+
+describe('terms.json', () => {
+  it.each(['hi', 'kn', 'mr', 'te', 'or'])(
+    '%s defines every English term, so none falls back to English',
+    (locale) => {
+      const all: Record<string, Record<string, string>> = terms;
+      expect(Object.keys(all[locale] ?? {})).toEqual(
+        expect.arrayContaining(Object.keys(all.en ?? {})),
+      );
+    },
+  );
 });
 
 describe('applyTerms', () => {
@@ -56,10 +74,13 @@ describe('applyTerms', () => {
     });
   });
 
-  it.each(['en', 'hi', 'kn'])('resolves every placeholder in %s.json', (locale) => {
-    const left = collectStrings(applyTerms(rawMessages(locale), locale)).filter((s) =>
-      /\[\[\w+\]\]/.test(s),
-    );
-    expect(left).toEqual([]);
-  });
+  it.each(['en', 'hi', 'kn', 'mr', 'te', 'or'])(
+    'resolves every placeholder in %s.json',
+    (locale) => {
+      const left = collectStrings(applyTerms(rawMessages(locale), locale)).filter((s) =>
+        /\[\[\w+\]\]/.test(s),
+      );
+      expect(left).toEqual([]);
+    },
+  );
 });

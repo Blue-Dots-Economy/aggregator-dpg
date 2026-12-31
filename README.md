@@ -384,16 +384,16 @@ Engineering controls required regardless of how these resolve:
 
 **Library:** [next-intl](https://next-intl-docs.vercel.app/). Locale selection is cookie-based (`NEXT_LOCALE` cookie); no locale-prefixed URLs (e.g. `/en/dashboard`).
 
-**Message catalogs:** `apps/web/src/i18n/messages/<code>.json` — one file per locale. `en.json` is the canonical source of truth. `kn.json` and `hi.json` must mirror the full key tree; a parity test in the web package enforces this.
+**Message catalogs:** `apps/web/src/i18n/messages/<code>.json` — one file per locale. `en.json` is the canonical source of truth. Catalogues exist for `en`, `kn`, `hi`, `mr`, `te` and `or`; each must mirror the full key tree and keep every ICU argument and tag, which a parity test in the web package enforces.
 
-**Runtime language switcher:** controlled by the `ENABLED_LANGUAGES` env var (comma-separated, ordered locale codes, e.g. `en,kn,hi`). Only codes listed here appear in the UI switcher; `en` is always included as the fallback. If the var is unset all supported locales are shown. Setting it to a single code (`ENABLED_LANGUAGES=en`) hides the switcher entirely.
+**Runtime language switcher:** controlled by the `ENABLED_LANGUAGES` env var (comma-separated, ordered locale codes, e.g. `en,kn,hi`). Only codes listed here appear in the UI switcher; `en` is always included as the fallback. If the var is unset, `en,kn,hi` are shown (`DEFAULT_ENABLED_LOCALES`); `mr`, `te` and `or` appear only where the var lists them. Setting it to a single code (`ENABLED_LANGUAGES=en`) hides the switcher entirely.
 
 It is a **true runtime** setting: the root layout is a server component, so it reads the value per request and publishes it to client components via `EnabledLocalesProvider`. Changing the language set is an env edit plus a container restart — **no image rebuild**. The same value also gates the server side, so a stale `NEXT_LOCALE` cookie or an `Accept-Language` header naming a disabled language falls back to `en` rather than pinning the UI to it.
 
 **Adding a new language:**
 
 1. Add `apps/web/src/i18n/messages/<code>.json` with every key present in `en.json`.
-2. Add the locale code to `SUPPORTED_LOCALES` and a display name to `LOCALE_NAMES` in `apps/web/src/i18n/config.ts`.
+2. Add the locale code to `SUPPORTED_LOCALES` and a display name to `LOCALE_NAMES` in `apps/web/src/i18n/config.ts`, and the locale's words for every term in `apps/web/src/i18n/terms.json`.
 3. Include the code in `ENABLED_LANGUAGES` in your `.env`.
 
 **Scope:** UI chrome only (navigation, labels, headings, status text). RJSF form field labels, API response strings, and transactional emails are **not** localised.

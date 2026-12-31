@@ -513,8 +513,8 @@ function OrgHeader({
           <span className="break-words text-[15px] font-bold text-ink-900">{single.name}</span>
         </span>
       ) : (
-        <label className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-[12px] text-ink-500">{t('invite.org')}</span>
+        <label className="flex min-w-48 flex-1 flex-col gap-1">
+          <span className="text-[12px] text-ink-500">{t('invite.inviting_to')}</span>
           <SelectField
             value={orgId}
             onChange={onChange}

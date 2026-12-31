@@ -535,10 +535,11 @@ function ObjectFieldTemplate(props: ObjectFieldTemplateProps) {
  * Used by both array templates; the item template passes `parentUiSchema`.
  *
  * @param uiSchema - The array field's uiSchema, if it declares one.
- * @returns The configured item noun, defaulting to `entry`.
+ * @param fallback - Noun to use when none is configured (the localised "entry").
+ * @returns The configured item noun, or `fallback`.
  */
-function arrayItemLabel(uiSchema: UiSchema | undefined): string {
-  return (uiSchema?.['ui:options']?.['itemLabel'] as string | undefined) ?? 'entry';
+function arrayItemLabel(uiSchema: UiSchema | undefined, fallback: string): string {
+  return (uiSchema?.['ui:options']?.['itemLabel'] as string | undefined) ?? fallback;
 }
 
 /**
@@ -551,7 +552,8 @@ function arrayItemLabel(uiSchema: UiSchema | undefined): string {
  */
 function ArrayFieldItemTemplate(props: ArrayFieldItemTemplateProps) {
   const { children, index, totalItems, buttonsProps, parentUiSchema } = props;
-  const itemLabel = arrayItemLabel(parentUiSchema);
+  const t = useTranslations('form');
+  const itemLabel = arrayItemLabel(parentUiSchema, t('array_entry'));
   const multiple = totalItems > 1;
   return (
     <div className="space-y-2">
@@ -566,7 +568,7 @@ function ArrayFieldItemTemplate(props: ArrayFieldItemTemplateProps) {
               onClick={buttonsProps.onRemoveItem}
               className="text-[12.5px] text-rose-500 hover:text-rose-600"
             >
-              Remove
+              {t('array_remove')}
             </button>
           )}
         </div>
@@ -578,7 +580,8 @@ function ArrayFieldItemTemplate(props: ArrayFieldItemTemplateProps) {
 
 function ArrayFieldTemplate(props: ArrayFieldTemplateProps) {
   const { title, items, canAdd, onAddClick, uiSchema } = props;
-  const itemLabel = arrayItemLabel(uiSchema);
+  const t = useTranslations('form');
+  const itemLabel = arrayItemLabel(uiSchema, t('array_entry'));
   return (
     <div className="space-y-3">
       {title && <h3 className="font-display font-bold text-[15px] text-ink-900">{title}</h3>}
@@ -590,7 +593,7 @@ function ArrayFieldTemplate(props: ArrayFieldTemplateProps) {
           onClick={onAddClick}
           className="inline-flex items-center gap-1.5 text-[13px] text-primary-600 hover:text-primary-700 font-semibold"
         >
-          + Add another {itemLabel.toLowerCase()}
+          {t('array_add', { item: itemLabel.toLowerCase() })}
         </button>
       )}
     </div>

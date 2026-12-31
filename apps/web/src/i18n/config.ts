@@ -6,7 +6,7 @@
  * `EnabledLocalesProvider` instead.
  */
 
-export const SUPPORTED_LOCALES = ['en', 'kn', 'hi'] as const;
+export const SUPPORTED_LOCALES = ['en', 'kn', 'hi', 'mr', 'te', 'or'] as const;
 
 /** Cookie name that carries the user's chosen UI locale. */
 export const LOCALE_COOKIE = 'NEXT_LOCALE';
@@ -14,11 +14,20 @@ export type Locale = (typeof SUPPORTED_LOCALES)[number];
 
 export const DEFAULT_LOCALE: Locale = 'en';
 
+/**
+ * Locales shown when `ENABLED_LANGUAGES` is unset. Newer locales are opt-in, so
+ * a deployment offers one only once its operator lists it.
+ */
+export const DEFAULT_ENABLED_LOCALES: readonly Locale[] = ['en', 'kn', 'hi'];
+
 /** Native display name per locale, shown in the language switcher. */
 export const LOCALE_NAMES: Record<Locale, string> = {
   en: 'English',
   kn: 'ಕನ್ನಡ',
   hi: 'हिन्दी',
+  mr: 'मराठी',
+  te: 'తెలుగు',
+  or: 'ଓଡ଼ିଆ',
 };
 
 /** Type guard: is `v` one of the supported locale codes. */
@@ -30,13 +39,13 @@ export function isSupportedLocale(v: string | undefined | null): v is Locale {
  * Parses a comma-separated locale list into the set shown in the switcher.
  *
  * `en` is always included, unsupported codes and duplicates are dropped, and
- * empty input means all supported locales.
+ * empty input means `DEFAULT_ENABLED_LOCALES`.
  *
  * @param raw - Comma-separated locale codes, or undefined when unconfigured.
  * @returns The enabled locales, in display order.
  */
 export function parseEnabledLocales(raw: string | undefined | null): Locale[] {
-  if (!raw) return [...SUPPORTED_LOCALES];
+  if (!raw) return [...DEFAULT_ENABLED_LOCALES];
   const requested = raw
     .split(',')
     .map((s) => s.trim())
@@ -44,7 +53,7 @@ export function parseEnabledLocales(raw: string | undefined | null): Locale[] {
   const ordered = requested.includes(DEFAULT_LOCALE) ? requested : [DEFAULT_LOCALE, ...requested];
   const seen = new Set<Locale>();
   const result = ordered.filter((c) => (seen.has(c) ? false : (seen.add(c), true)));
-  return result.length > 0 ? result : [...SUPPORTED_LOCALES];
+  return result.length > 0 ? result : [...DEFAULT_ENABLED_LOCALES];
 }
 
 /**

@@ -101,7 +101,7 @@ export function CountTile({
   const body: ReactNode = (
     <>
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-[13px] font-semibold text-ink-500">{label}</span>
+        <span className="break-words text-[13px] font-semibold text-ink-500">{label}</span>
         <span
           className={cn(
             'font-display text-[28px] font-extrabold leading-tight',
