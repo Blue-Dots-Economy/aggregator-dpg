@@ -224,6 +224,8 @@ describe('GET /public/v1/aggregators/:org/links/:slug — offers and voice_bot',
         schema_version: null,
         schema: null,
         identity: expect.any(Object),
+        labels: null,
+        locale: 'en',
         expires_at: null,
       });
     });
