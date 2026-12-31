@@ -15,6 +15,9 @@
     "location_search_placeholder": "ವಿಳಾಸ ಟೈಪ್ ಮಾಡಲು ಪ್ರಾರಂಭಿಸಿ…",
     "location_add": "+ ಇನ್ನೊಂದು ಸ್ಥಳ ಸೇರಿಸಿ",
     "location_remove": "{label} ತೆಗೆದುಹಾಕಿ",
+    "array_add": "+ ಇನ್ನೊಂದು {item} ಸೇರಿಸಿ",
+    "array_remove": "ತೆಗೆದುಹಾಕಿ",
+    "array_entry": "ನಮೂದು",
     "error_required": "{label} ಅಗತ್ಯವಿದೆ.",
     "error_invalid": "ಅಮಾನ್ಯ ನಮೂದು. {message}",
     "request_error": {
@@ -34,10 +37,7 @@
     "invalid_value": "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ {label} ನಮೂದಿಸಿ.",
     "too_short": "{label} ಕನಿಷ್ಠ {limit} ಅಕ್ಷರಗಳಿರಬೇಕು.",
     "too_long": "{label} ಗರಿಷ್ಠ {limit} ಅಕ್ಷರಗಳಿರಬೇಕು.",
-    "request_reference": "ಉಲ್ಲೇಖ: {id}",
-    "array_add": "+ ಇನ್ನೊಂದು {item} ಸೇರಿಸಿ",
-    "array_remove": "ತೆಗೆದುಹಾಕಿ",
-    "array_entry": "ನಮೂದು"
+    "request_reference": "ಉಲ್ಲೇಖ: {id}"
   },
   "status_pill": {
     "active": "ಸಕ್ರಿಯ",
@@ -98,6 +98,7 @@
     "invite_org_inactive": "ಈ ಆಹ್ವಾನವನ್ನು ಈಗ ಬಳಸಲು ಸಾಧ್ಯವಿಲ್ಲ. ನಿಮ್ಮನ್ನು ಆಹ್ವಾನಿಸಿದವರನ್ನು ಸಂಪರ್ಕಿಸಿ.",
     "invite_unavailable": "ನಿಮ್ಮ ಆಹ್ವಾನವನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
     "invite_sign_in": "ಸೈನ್ ಇನ್ ಮಾಡಿ",
+    "already_registered": "ಈಗಾಗಲೇ ನೋಂದಾಯಿಸಿದ್ದೀರಾ?",
     "invite_org_under": "ನಿಮ್ಮ [[org]] {parent} ಅಡಿಯಲ್ಲಿ ನೋಂದಾಯಿಸಲ್ಪಡುತ್ತದೆ.",
     "invite_coordinator_under": "{org} ನ [[user]] ಆಗಿ ನೋಂದಾಯಿಸುತ್ತಿದ್ದೀರಿ.",
     "invite_only": "ಸೇರುವುದು ಆಹ್ವಾನದ ಮೂಲಕ ಮಾತ್ರ. ನಿಮ್ಮ ಆಹ್ವಾನ ಇಮೇಲ್‌ನಲ್ಲಿರುವ ಲಿಂಕ್ ಬಳಸಿ, ಅಥವಾ ನಿಮಗೆ ಈಗಾಗಲೇ ಖಾತೆ ಇದ್ದರೆ ಸೈನ್ ಇನ್ ಮಾಡಿ.",
@@ -108,8 +109,7 @@
     "error_org_name_taken": "ಈ ಹೆಸರಿನ [[org]] ಈಗಾಗಲೇ ಇದೆ.",
     "error_cooling": "ಈ ವಿವರಗಳ ನೋಂದಣಿಯನ್ನು ಇತ್ತೀಚೆಗೆ ನಿರಾಕರಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
     "error_org_inactive": "ಆಯ್ಕೆಮಾಡಿದ [[org]] ನೋಂದಣಿಗಳನ್ನು ಸ್ವೀಕರಿಸುತ್ತಿಲ್ಲ.",
-    "error_invite_used": "ಈ ಆಹ್ವಾನವನ್ನು ಈಗಾಗಲೇ ಬಳಸಲಾಗಿದೆ.",
-    "already_registered": "ಈಗಾಗಲೇ ನೋಂದಾಯಿಸಿದ್ದೀರಾ?"
+    "error_invite_used": "ಈ ಆಹ್ವಾನವನ್ನು ಈಗಾಗಲೇ ಬಳಸಲಾಗಿದೆ."
   },
   "dashboard": {
     "buckets": {
@@ -752,6 +752,7 @@
     "welcome_sub": "ಮುಂದುವರಿಸಲು ನಿಮ್ಮ ಖಾತೆಗೆ ಸೈನ್ ಇನ್ ಮಾಡಿ.",
     "existing_title": "ಅಸ್ತಿತ್ವದಲ್ಲಿರುವ ಬಳಕೆದಾರ — ಸೈನ್ ಇನ್",
     "existing_sub": "{brand} SSO ಮೂಲಕ ಇಮೇಲ್ ಅಥವಾ ಮೊಬೈಲ್‌ನಿಂದ ಮುಂದುವರಿಯಿರಿ",
+    "need_access": "ಪ್ರವೇಶ ಬೇಕೇ? ಆಹ್ವಾನಕ್ಕಾಗಿ ನಿಮ್ಮ [[org]] ನಿರ್ವಾಹಕರನ್ನು ಸಂಪರ್ಕಿಸಿ.",
     "session_expired": "ನಿಮ್ಮ ಸೆಷನ್ ಅವಧಿ ಮುಗಿದಿದೆ. ಮುಂದುವರಿಯಲು ಮತ್ತೆ ಸೈನ್ ಇನ್ ಮಾಡಿ.",
     "console_not_provisioned": "ನಿಮ್ಮ ಸೈನ್-ಇನ್ ಇನ್ನೂ ಇಲ್ಲಿನ ಯಾವುದೇ ಖಾತೆಗೆ ಲಿಂಕ್ ಆಗಿಲ್ಲ. ನೆಟ್‌ವರ್ಕ್ ನಿರ್ವಾಹಕರನ್ನು ಸಂಪರ್ಕಿಸಿ.",
     "console_no_org": "ನಿಮ್ಮ ಖಾತೆ ಯಾವುದೇ ಸಕ್ರಿಯ [[org]]ಯನ್ನು ನಿರ್ವಹಿಸುವುದಿಲ್ಲ, ಆದ್ದರಿಂದ ಸದ್ಯಕ್ಕೆ ತೋರಿಸಲು ಏನೂ ಇಲ್ಲ.",
@@ -774,8 +775,7 @@
       "unknown": "ಅನಿರೀಕ್ಷಿತ ಸೈನ್ ಇನ್ ದೋಷ",
       "invite_email_not_verified": "ನೋಂದಣಿ ಪೂರ್ಣಗೊಳಿಸಲು ನಿಮ್ಮ ಇಮೇಲ್‌ಗೆ ಕಳುಹಿಸಿದ ಕೋಡ್‌ನಿಂದ ಸೈನ್ ಇನ್ ಮಾಡಿ",
       "invite_activation_failed": "ನಿಮ್ಮ ನೋಂದಣಿಯನ್ನು ಪೂರ್ಣಗೊಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ; ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಮರಳಿ ಸೈನ್ ಇನ್ ಮಾಡಿ"
-    },
-    "need_access": "ಪ್ರವೇಶ ಬೇಕೇ? ಆಹ್ವಾನಕ್ಕಾಗಿ ನಿಮ್ಮ [[org]] ನಿರ್ವಾಹಕರನ್ನು ಸಂಪರ್ಕಿಸಿ."
+    }
   },
   "support": {
     "title": "ಬೆಂಬಲವನ್ನು ಸಂಪರ್ಕಿಸಿ",
@@ -1105,7 +1105,7 @@
       "clear": "ಎಲ್ಲವನ್ನೂ ತೆರವುಗೊಳಿಸಿ",
       "sent": "{count, plural, =0 {ಯಾವುದೇ ಆಹ್ವಾನ ಕಳುಹಿಸಿಲ್ಲ} one {# ಆಹ್ವಾನ ಕಳುಹಿಸಲಾಗಿದೆ} other {# ಆಹ್ವಾನಗಳನ್ನು ಕಳುಹಿಸಲಾಗಿದೆ}}",
       "not_sent": "ಕಳುಹಿಸಿಲ್ಲ:",
-      "not_emailed": "{count, plural, one {# ಆಹ್ವಾನ (ರಚಿಸಲಾಗಿದೆ, ಆದರೆ ಇಮೇಲ್ ಕಳುಹಿಸಲು ಆಗಲಿಲ್ಲ; ಮತ್ತೆ ಕಳುಹಿಸಿ)} other {# ಆಹ್ವಾನಗಳು (ರಚಿಸಲಾಗಿದೆ, ಆದರೆ ಇಮೇಲ್ ಕಳುಹಿಸಲು ಆಗಲಿಲ್ಲ; ಮತ್ತೆ ಕಳುಹಿಸಿ)}}",
+      "not_emailed": "{count, plural, one {# ಆಹ್ವಾನ (ರಚಿಸಲಾಗಿದೆ, ಆದರೆ ಅದರ ಇಮೇಲ್ ಕಳುಹಿಸಲು ಆಗಲಿಲ್ಲ; ಮತ್ತೆ ಕಳುಹಿಸಿ)} other {# ಆಹ್ವಾನಗಳು (ರಚಿಸಲಾಗಿದೆ, ಆದರೆ ಅವುಗಳ ಇಮೇಲ್‌ಗಳನ್ನು ಕಳುಹಿಸಲು ಆಗಲಿಲ್ಲ; ಮತ್ತೆ ಕಳುಹಿಸಿ)}}",
       "reason": {
         "active": "ಈಗಾಗಲೇ ಇಲ್ಲಿ [[user]]ರಾಗಿದ್ದಾರೆ",
         "pending": "ಈಗಾಗಲೇ ನೋಂದಾಯಿಸಲಾಗಿದೆ, ಇಮೇಲ್ ಪರಿಶೀಲನೆಗಾಗಿ ಕಾಯುತ್ತಿದೆ",
@@ -1408,236 +1408,236 @@
     },
     "acting_ended": "ನಿಮ್ಮ ಆನ್‌ಬೋರ್ಡಿಂಗ್ ಪ್ರವೇಶ ಇನ್ನು ಮುಂದೆ ಲಭ್ಯವಿಲ್ಲ.",
     "settings": {
-      "read_only": "Read-Only",
-      "read_only_note": "These values come from the instance configuration and are set at deployment.",
-      "coming_soon": "Coming Soon",
-      "yes": "Yes",
-      "no": "No",
+      "read_only": "ಓದಲು ಮಾತ್ರ",
+      "read_only_note": "ಈ ಮೌಲ್ಯಗಳು ಇನ್‌ಸ್ಟೆನ್ಸ್ ಕಾನ್ಫಿಗರೇಶನ್‌ನಿಂದ ಬರುತ್ತವೆ ಮತ್ತು ನಿಯೋಜನೆಯ ಸಮಯದಲ್ಲಿ ಹೊಂದಿಸಲಾಗುತ್ತದೆ.",
+      "coming_soon": "ಶೀಘ್ರದಲ್ಲೇ ಬರಲಿದೆ",
+      "yes": "ಹೌದು",
+      "no": "ಇಲ್ಲ",
       "not_set": "—",
       "nav": {
-        "section": "Settings",
-        "configuration": "Configuration",
-        "verification": "Verification"
+        "section": "ಸೆಟ್ಟಿಂಗ್‌ಗಳು",
+        "configuration": "ಕಾನ್ಫಿಗರೇಶನ್",
+        "verification": "ಪರಿಶೀಲನೆ"
       },
       "pages": {
         "configuration": {
-          "title": "Configuration",
-          "subtitle": "How this Blue Dots instance is set up."
+          "title": "ಕಾನ್ಫಿಗರೇಶನ್",
+          "subtitle": "ಈ Blue Dots ಇನ್‌ಸ್ಟೆನ್ಸ್ ಅನ್ನು ಹೇಗೆ ಹೊಂದಿಸಲಾಗಿದೆ."
         },
         "instance": {
-          "title": "Instance",
-          "subtitle": "Identity and brand of this Blue Dots instance."
+          "title": "ಇನ್‌ಸ್ಟೆನ್ಸ್",
+          "subtitle": "ಈ Blue Dots ಇನ್‌ಸ್ಟೆನ್ಸ್‌ನ ಗುರುತು ಮತ್ತು ಬ್ರ್ಯಾಂಡ್."
         },
         "profile-types": {
-          "title": "Profile Types",
-          "subtitle": "The profile types this instance serves and how they are read."
+          "title": "ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರಗಳು",
+          "subtitle": "ಈ ಇನ್‌ಸ್ಟೆನ್ಸ್ ಸೇವೆ ನೀಡುವ ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರಗಳು ಮತ್ತು ಅವುಗಳನ್ನು ಹೇಗೆ ಓದಲಾಗುತ್ತದೆ."
         },
         "onboarding": {
-          "title": "Onboarding",
-          "subtitle": "Rules and limits for bringing participants in."
+          "title": "ಆನ್‌ಬೋರ್ಡಿಂಗ್",
+          "subtitle": "ಭಾಗವಹಿಸುವವರನ್ನು ಸೇರಿಸುವ ನಿಯಮಗಳು ಮತ್ತು ಮಿತಿಗಳು."
         },
         "organisations": {
-          "title": "Organisations & Access",
-          "subtitle": "Organisation limits, roles and access control."
+          "title": "ಸಂಸ್ಥೆಗಳು ಮತ್ತು ಪ್ರವೇಶ",
+          "subtitle": "ಸಂಸ್ಥೆಯ ಮಿತಿಗಳು, ಪಾತ್ರಗಳು ಮತ್ತು ಪ್ರವೇಶ ನಿಯಂತ್ರಣ."
         },
         "communication": {
-          "title": "Communication",
-          "subtitle": "Support and campaign settings."
+          "title": "ಸಂವಹನ",
+          "subtitle": "ಬೆಂಬಲ ಮತ್ತು ಅಭಿಯಾನ ಸೆಟ್ಟಿಂಗ್‌ಗಳು."
         },
         "integrations": {
-          "title": "Integrations",
-          "subtitle": "Services this instance is connected to."
+          "title": "ಸಂಯೋಜನೆಗಳು",
+          "subtitle": "ಈ ಇನ್‌ಸ್ಟೆನ್ಸ್ ಸಂಪರ್ಕ ಹೊಂದಿರುವ ಸೇವೆಗಳು."
         },
         "verification": {
-          "title": "Verification",
-          "subtitle": "Credential providers, and the verification and credential set-up of each profile type."
+          "title": "ಪರಿಶೀಲನೆ",
+          "subtitle": "ಕ್ರೆಡೆನ್ಶಿಯಲ್ ಪೂರೈಕೆದಾರರು, ಮತ್ತು ಪ್ರತಿ ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರದ ಪರಿಶೀಲನೆ ಮತ್ತು ಕ್ರೆಡೆನ್ಶಿಯಲ್ ಸೆಟ್-ಅಪ್."
         }
       },
       "cards": {
-        "identity": "Identity",
-        "brand": "Brand",
-        "languages": "Languages",
-        "profile_type": "Profile Type: {name}",
-        "dashboard_buckets": "Dashboard Buckets",
-        "bulk_upload": "Bulk Upload",
-        "registration_mode": "Registration Mode: {name}",
-        "public_registration": "Public Registration",
-        "invites": "Invites",
-        "phone_numbers": "Phone Numbers",
-        "hierarchy": "Hierarchy Limits",
-        "roles": "Roles",
-        "access_control": "Access Control",
-        "network_admin": "Network Admin",
-        "support": "Support",
-        "campaign": "Campaign: {name}",
+        "identity": "ಗುರುತು",
+        "brand": "ಬ್ರ್ಯಾಂಡ್",
+        "languages": "ಭಾಷೆಗಳು",
+        "profile_type": "ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರ: {name}",
+        "dashboard_buckets": "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ಗುಂಪುಗಳು",
+        "bulk_upload": "ಬಲ್ಕ್ ಅಪ್‌ಲೋಡ್",
+        "registration_mode": "ನೋಂದಣಿ ವಿಧಾನ: {name}",
+        "public_registration": "ಸಾರ್ವಜನಿಕ ನೋಂದಣಿ",
+        "invites": "ಆಹ್ವಾನಗಳು",
+        "phone_numbers": "ಫೋನ್ ಸಂಖ್ಯೆಗಳು",
+        "hierarchy": "ಶ್ರೇಣಿ ಮಿತಿಗಳು",
+        "roles": "ಪಾತ್ರಗಳು",
+        "access_control": "ಪ್ರವೇಶ ನಿಯಂತ್ರಣ",
+        "network_admin": "ನೆಟ್‌ವರ್ಕ್ ಅಡ್ಮಿನ್",
+        "support": "ಬೆಂಬಲ",
+        "campaign": "ಅಭಿಯಾನ: {name}",
         "signals": "Signals",
-        "storage": "Object Storage"
+        "storage": "ಆಬ್ಜೆಕ್ಟ್ ಸಂಗ್ರಹಣೆ"
       },
       "fields": {
-        "instance_name": "Instance Name",
-        "legal_name": "Legal Name",
-        "contact_email": "Contact Email",
-        "network_id": "Network ID",
-        "network_name": "Network Name",
-        "description": "Description",
-        "short_name": "Short Name",
-        "long_name": "Long Name",
-        "tagline": "Tagline",
-        "url_slug": "URL Slug",
-        "primary_color": "Primary Colour",
-        "accent_color": "Accent Colour",
-        "attribution": "Attribution",
-        "enabled_languages": "Enabled Languages",
+        "instance_name": "ಇನ್‌ಸ್ಟೆನ್ಸ್ ಹೆಸರು",
+        "legal_name": "ಕಾನೂನು ಹೆಸರು",
+        "contact_email": "ಸಂಪರ್ಕ ಇಮೇಲ್",
+        "network_id": "ನೆಟ್‌ವರ್ಕ್ ID",
+        "network_name": "ನೆಟ್‌ವರ್ಕ್ ಹೆಸರು",
+        "description": "ವಿವರಣೆ",
+        "short_name": "ಚಿಕ್ಕ ಹೆಸರು",
+        "long_name": "ಪೂರ್ಣ ಹೆಸರು",
+        "tagline": "ಟ್ಯಾಗ್‌ಲೈನ್",
+        "url_slug": "URL ಸ್ಲಗ್",
+        "primary_color": "ಮುಖ್ಯ ಬಣ್ಣ",
+        "accent_color": "ಪೂರಕ ಬಣ್ಣ",
+        "attribution": "ಕೃತಜ್ಞತೆ",
+        "enabled_languages": "ಸಕ್ರಿಯ ಭಾಷೆಗಳು",
         "domain_id": "ID",
-        "singular_label": "Singular Label",
-        "plural_label": "Plural Label",
-        "item_type": "Item Type",
-        "name_field": "Name Field",
-        "phone_field": "Phone Field",
-        "email_field": "Email Field",
-        "guardian_consent_required": "Guardian Consent Required",
-        "go_live_required": "Required to Go Live",
-        "verification_enabled": "Verification Enabled",
-        "by_status": "By Status",
-        "by_initiated_action_status": "By Initiated Action",
-        "by_received_action_status": "By Received Action",
-        "bulk_max_mb": "Maximum File Size (MB)",
-        "csv_array_delimiter": "List Separator",
-        "presume_consent": "Presume Consent",
-        "submission_shape": "Form Collects",
-        "signals_cta": "Signals Hand-Off",
-        "submit_max": "Submissions per Window",
-        "submit_window_seconds": "Window (Seconds)",
-        "signals_ui_urls": "Signals Sign-In URLs",
-        "invite_max_recipients": "Maximum Recipients per Send",
-        "pending_kept_hours": "Pending Registration Kept (Hours)",
-        "phone_countries": "Allowed Countries",
-        "max_depth": "Maximum Depth",
-        "max_children": "Maximum Child Organisations",
-        "max_total_orgs": "Maximum Organisations",
-        "total_orgs": "Organisations Now",
-        "invite_role_label": "Organisation Invite Role",
-        "custom_roles": "Custom Roles",
-        "owner_self_add": "Owner Joins Own Team",
-        "rbac_mode": "Access Control Mode",
-        "network_admin_email": "Email Address",
-        "support_enabled": "Support Form Enabled",
-        "support_email": "Support Address",
-        "attachment_max_files": "Maximum Attachments",
-        "attachment_max_mb": "Maximum Total Attachment Size (MB)",
-        "max_items": "Maximum Participants per Campaign",
-        "max_active_per_org": "Active Campaigns per Organisation",
-        "configured": "Configured",
-        "base_url": "Base URL",
-        "auth_mode": "Sign-In Method",
-        "item_network": "Network",
-        "acting_org_id": "Acting Organisation ID",
-        "storage_provider": "Provider",
-        "storage_bucket": "Bucket",
-        "storage_region": "Region"
+        "singular_label": "ಏಕವಚನ ಲೇಬಲ್",
+        "plural_label": "ಬಹುವಚನ ಲೇಬಲ್",
+        "item_type": "ಐಟಂ ಪ್ರಕಾರ",
+        "name_field": "ಹೆಸರಿನ ಕ್ಷೇತ್ರ",
+        "phone_field": "ಫೋನ್ ಕ್ಷೇತ್ರ",
+        "email_field": "ಇಮೇಲ್ ಕ್ಷೇತ್ರ",
+        "guardian_consent_required": "ಪೋಷಕರ ಒಪ್ಪಿಗೆ ಅಗತ್ಯ",
+        "go_live_required": "ಲೈವ್ ಆಗಲು ಅಗತ್ಯ",
+        "verification_enabled": "ಪರಿಶೀಲನೆ ಸಕ್ರಿಯ",
+        "by_status": "ಸ್ಥಿತಿಯ ಪ್ರಕಾರ",
+        "by_initiated_action_status": "ಆರಂಭಿಸಿದ ಕ್ರಿಯೆಯ ಪ್ರಕಾರ",
+        "by_received_action_status": "ಸ್ವೀಕರಿಸಿದ ಕ್ರಿಯೆಯ ಪ್ರಕಾರ",
+        "bulk_max_mb": "ಗರಿಷ್ಠ ಫೈಲ್ ಗಾತ್ರ (MB)",
+        "csv_array_delimiter": "ಪಟ್ಟಿ ವಿಭಜಕ",
+        "presume_consent": "ಒಪ್ಪಿಗೆ ಊಹಿಸಲಾಗಿದೆ",
+        "submission_shape": "ಫಾರ್ಮ್ ಸಂಗ್ರಹಿಸುವುದು",
+        "signals_cta": "Signals ಗೆ ಕಳುಹಿಸುವಿಕೆ",
+        "submit_max": "ಪ್ರತಿ ಅವಧಿಗೆ ಸಲ್ಲಿಕೆಗಳು",
+        "submit_window_seconds": "ಅವಧಿ (ಸೆಕೆಂಡುಗಳು)",
+        "signals_ui_urls": "Signals ಸೈನ್-ಇನ್ URLಗಳು",
+        "invite_max_recipients": "ಒಮ್ಮೆಗೆ ಗರಿಷ್ಠ ಸ್ವೀಕರಿಸುವವರು",
+        "pending_kept_hours": "ಬಾಕಿ ನೋಂದಣಿ ಇರಿಸುವ ಅವಧಿ (ಗಂಟೆಗಳು)",
+        "phone_countries": "ಅನುಮತಿಸಿದ ದೇಶಗಳು",
+        "max_depth": "ಗರಿಷ್ಠ ಆಳ",
+        "max_children": "ಗರಿಷ್ಠ ಉಪ-ಸಂಸ್ಥೆಗಳು",
+        "max_total_orgs": "ಗರಿಷ್ಠ ಸಂಸ್ಥೆಗಳು",
+        "total_orgs": "ಈಗಿನ ಸಂಸ್ಥೆಗಳು",
+        "invite_role_label": "ಸಂಸ್ಥೆ ಆಹ್ವಾನ ಪಾತ್ರ",
+        "custom_roles": "ಕಸ್ಟಮ್ ಪಾತ್ರಗಳು",
+        "owner_self_add": "ಮಾಲೀಕರು ತಮ್ಮ ತಂಡಕ್ಕೆ ಸೇರುತ್ತಾರೆ",
+        "rbac_mode": "ಪ್ರವೇಶ ನಿಯಂತ್ರಣ ವಿಧಾನ",
+        "network_admin_email": "ಇಮೇಲ್ ವಿಳಾಸ",
+        "support_enabled": "ಬೆಂಬಲ ಫಾರ್ಮ್ ಸಕ್ರಿಯ",
+        "support_email": "ಬೆಂಬಲ ವಿಳಾಸ",
+        "attachment_max_files": "ಗರಿಷ್ಠ ಲಗತ್ತುಗಳು",
+        "attachment_max_mb": "ಲಗತ್ತುಗಳ ಗರಿಷ್ಠ ಒಟ್ಟು ಗಾತ್ರ (MB)",
+        "max_items": "ಪ್ರತಿ ಅಭಿಯಾನಕ್ಕೆ ಗರಿಷ್ಠ ಭಾಗವಹಿಸುವವರು",
+        "max_active_per_org": "ಪ್ರತಿ ಸಂಸ್ಥೆಯ ಸಕ್ರಿಯ ಅಭಿಯಾನಗಳು",
+        "configured": "ಕಾನ್ಫಿಗರ್ ಮಾಡಲಾಗಿದೆ",
+        "base_url": "ಬೇಸ್ URL",
+        "auth_mode": "ಸೈನ್-ಇನ್ ವಿಧಾನ",
+        "item_network": "ನೆಟ್‌ವರ್ಕ್",
+        "acting_org_id": "ಕಾರ್ಯನಿರ್ವಹಿಸುವ ಸಂಸ್ಥೆ ID",
+        "storage_provider": "ಪೂರೈಕೆದಾರ",
+        "storage_bucket": "ಬಕೆಟ್",
+        "storage_region": "ಪ್ರದೇಶ"
       },
       "verification": {
-        "tab_label": "Verification settings",
+        "tab_label": "ಪರಿಶೀಲನಾ ಸೆಟ್ಟಿಂಗ್‌ಗಳು",
         "for_profile_type": "{tab}: {profileType}",
         "tabs": {
           "providers": {
-            "title": "Credential Providers",
-            "body": "The credential providers this instance works with will be set up here."
+            "title": "ಕ್ರೆಡೆನ್ಶಿಯಲ್ ಪೂರೈಕೆದಾರರು",
+            "body": "ಈ ಇನ್‌ಸ್ಟೆನ್ಸ್ ಕೆಲಸ ಮಾಡುವ ಕ್ರೆಡೆನ್ಶಿಯಲ್ ಪೂರೈಕೆದಾರರನ್ನು ಇಲ್ಲಿ ಹೊಂದಿಸಲಾಗುತ್ತದೆ."
           },
           "verification": {
-            "title": "Verification Config",
-            "body": "The attributes of each profile type that verification uses, and which of them must be verified."
+            "title": "ಪರಿಶೀಲನಾ ಕಾನ್ಫಿಗ್",
+            "body": "ಪರಿಶೀಲನೆ ಬಳಸುವ ಪ್ರತಿ ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರದ ಗುಣಲಕ್ಷಣಗಳು, ಮತ್ತು ಅವುಗಳಲ್ಲಿ ಯಾವುದನ್ನು ಪರಿಶೀಲಿಸಬೇಕು."
           },
           "vc": {
-            "title": "VC Config",
-            "body": "The attributes of each profile type that go into a credential, and which of them are required."
+            "title": "VC ಕಾನ್ಫಿಗ್",
+            "body": "ಕ್ರೆಡೆನ್ಶಿಯಲ್‌ಗೆ ಸೇರುವ ಪ್ರತಿ ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರದ ಗುಣಲಕ್ಷಣಗಳು, ಮತ್ತು ಅವುಗಳಲ್ಲಿ ಯಾವುವು ಅಗತ್ಯ."
           }
         },
         "status": {
-          "on": "Enabled",
-          "off": "Off"
+          "on": "ಸಕ್ರಿಯ",
+          "off": "ಆಫ್"
         },
         "fields": {
-          "level": "Level",
-          "bulk_upload_confirmation": "Bulk Upload Confirmation",
-          "attributes": "Attributes in Config",
-          "required": "Required"
+          "level": "ಮಟ್ಟ",
+          "bulk_upload_confirmation": "ಬಲ್ಕ್ ಅಪ್‌ಲೋಡ್ ದೃಢೀಕರಣ",
+          "attributes": "ಕಾನ್ಫಿಗ್‌ನಲ್ಲಿನ ಗುಣಲಕ್ಷಣಗಳು",
+          "required": "ಅಗತ್ಯ"
         },
-        "of_total": "{count} of {total}",
-        "of_included": "{count} of {total}",
+        "of_total": "{total} ರಲ್ಲಿ {count}",
+        "of_included": "{total} ರಲ್ಲಿ {count}",
         "columns": {
           "verification": {
-            "required": "Required for Verification"
+            "required": "ಪರಿಶೀಲನೆಗೆ ಅಗತ್ಯ"
           },
           "vc": {
-            "required": "Required for VC"
+            "required": "VC ಗೆ ಅಗತ್ಯ"
           }
         },
-        "required": "Required",
-        "optional": "Optional",
-        "unknown_attributes": "The config names attributes this profile type does not have: {keys}",
-        "note_source": "These values come from the instance config file and are set at deployment.",
+        "required": "ಅಗತ್ಯ",
+        "optional": "ಐಚ್ಛಿಕ",
+        "unknown_attributes": "ಈ ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರದಲ್ಲಿ ಇಲ್ಲದ ಗುಣಲಕ್ಷಣಗಳನ್ನು ಕಾನ್ಫಿಗ್ ಹೆಸರಿಸಿದೆ: {keys}",
+        "note_source": "ಈ ಮೌಲ್ಯಗಳು ಇನ್‌ಸ್ಟೆನ್ಸ್ ಕಾನ್ಫಿಗ್ ಫೈಲ್‌ನಿಂದ ಬರುತ್ತವೆ ಮತ್ತು ನಿಯೋಜನೆಯ ಸಮಯದಲ್ಲಿ ಹೊಂದಿಸಲಾಗುತ್ತದೆ.",
         "no_config": {
-          "verification": "No Verification Config for {profileType}",
-          "vc": "No VC Config for {profileType}",
-          "verification_body": "The instance config file has no verification set-up for this profile type.",
-          "vc_body": "Credentials are not set up for this profile type."
+          "verification": "{profileType} ಗೆ ಪರಿಶೀಲನಾ ಕಾನ್ಫಿಗ್ ಇಲ್ಲ",
+          "vc": "{profileType} ಗೆ VC ಕಾನ್ಫಿಗ್ ಇಲ್ಲ",
+          "verification_body": "ಇನ್‌ಸ್ಟೆನ್ಸ್ ಕಾನ್ಫಿಗ್ ಫೈಲ್‌ನಲ್ಲಿ ಈ ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರಕ್ಕೆ ಪರಿಶೀಲನಾ ಸೆಟ್-ಅಪ್ ಇಲ್ಲ.",
+          "vc_body": "ಈ ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರಕ್ಕೆ ಕ್ರೆಡೆನ್ಶಿಯಲ್‌ಗಳನ್ನು ಹೊಂದಿಸಲಾಗಿಲ್ಲ."
         },
-        "no_attributes": "The config lists no attributes for this profile type."
+        "no_attributes": "ಕಾನ್ಫಿಗ್ ಈ ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರಕ್ಕೆ ಯಾವುದೇ ಗುಣಲಕ್ಷಣಗಳನ್ನು ಪಟ್ಟಿ ಮಾಡಿಲ್ಲ."
       },
-      "configuration_tab_label": "Configuration settings",
-      "unavailable": "These settings are not available right now. Please try again later.",
-      "partly_unavailable": "Some settings could not be loaded, so they are not shown.",
+      "configuration_tab_label": "ಕಾನ್ಫಿಗರೇಶನ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳು",
+      "unavailable": "ಈ ಸೆಟ್ಟಿಂಗ್‌ಗಳು ಈಗ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      "partly_unavailable": "ಕೆಲವು ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಲೋಡ್ ಮಾಡಲು ಆಗಲಿಲ್ಲ, ಆದ್ದರಿಂದ ಅವುಗಳನ್ನು ತೋರಿಸಲಾಗಿಲ್ಲ.",
       "attributes": {
-        "heading": "Attributes",
+        "heading": "ಗುಣಲಕ್ಷಣಗಳು",
         "columns": {
-          "attribute": "Attribute",
-          "key": "Key",
-          "type": "Type",
-          "required": "Required",
-          "private": "Private",
-          "rules": "Rules",
-          "values": "Allowed Values"
+          "attribute": "ಗುಣಲಕ್ಷಣ",
+          "key": "ಕೀ",
+          "type": "ಪ್ರಕಾರ",
+          "required": "ಅಗತ್ಯ",
+          "private": "ಖಾಸಗಿ",
+          "rules": "ನಿಯಮಗಳು",
+          "values": "ಅನುಮತಿಸಿದ ಮೌಲ್ಯಗಳು"
         },
         "types": {
-          "text": "Text",
-          "number": "Number",
-          "whole_number": "Whole Number",
-          "yes_no": "Yes / No",
-          "choice": "Choice",
-          "date": "Date",
-          "email": "Email",
-          "link": "Link",
-          "group": "Group",
-          "other": "Other"
+          "text": "ಪಠ್ಯ",
+          "number": "ಸಂಖ್ಯೆ",
+          "whole_number": "ಪೂರ್ಣ ಸಂಖ್ಯೆ",
+          "yes_no": "ಹೌದು / ಇಲ್ಲ",
+          "choice": "ಆಯ್ಕೆ",
+          "date": "ದಿನಾಂಕ",
+          "email": "ಇಮೇಲ್",
+          "link": "ಲಿಂಕ್",
+          "group": "ಗುಂಪು",
+          "other": "ಇತರೆ"
         },
-        "list_of": "{type} (List)",
+        "list_of": "{type} (ಪಟ್ಟಿ)",
         "rules": {
-          "range": "{min} to {max}",
-          "min": "Minimum {value}",
-          "max": "Maximum {value}",
-          "length_range": "Length {min} to {max}",
-          "min_length": "Minimum length {value}",
-          "max_length": "Maximum length {value}",
-          "items_range": "{min} to {max} entries",
-          "min_items": "Minimum entries: {value}",
-          "max_items": "Maximum entries: {value}",
-          "format": "Format: {value}",
-          "pattern": "Pattern",
-          "unique": "No repeated values"
+          "range": "{min} ರಿಂದ {max}",
+          "min": "ಕನಿಷ್ಠ {value}",
+          "max": "ಗರಿಷ್ಠ {value}",
+          "length_range": "ಉದ್ದ {min} ರಿಂದ {max}",
+          "min_length": "ಕನಿಷ್ಠ ಉದ್ದ {value}",
+          "max_length": "ಗರಿಷ್ಠ ಉದ್ದ {value}",
+          "items_range": "{min} ರಿಂದ {max} ನಮೂದುಗಳು",
+          "min_items": "ಕನಿಷ್ಠ ನಮೂದುಗಳು: {value}",
+          "max_items": "ಗರಿಷ್ಠ ನಮೂದುಗಳು: {value}",
+          "format": "ಸ್ವರೂಪ: {value}",
+          "pattern": "ಮಾದರಿ",
+          "unique": "ಮೌಲ್ಯಗಳು ಪುನರಾವರ್ತನೆ ಆಗಬಾರದು"
         },
-        "required": "Required",
-        "private": "Private",
-        "conditional": "Conditional",
-        "more_values": "+{count} more",
-        "count_total": "{count, plural, one {# Attribute} other {# Attributes}}",
-        "count_required": "{count} Required",
-        "count_private": "{count} Private",
-        "other_section": "Other",
-        "none": "This profile type has no attributes.",
-        "unavailable": "The attributes could not be loaded. Please try again later.",
-        "profile_type_label": "Profile type",
-        "item_type_label": "Item type"
+        "required": "ಅಗತ್ಯ",
+        "private": "ಖಾಸಗಿ",
+        "conditional": "ಷರತ್ತುಬದ್ಧ",
+        "more_values": "+{count} ಇನ್ನಷ್ಟು",
+        "count_total": "{count, plural, one {# ಗುಣಲಕ್ಷಣ} other {# ಗುಣಲಕ್ಷಣಗಳು}}",
+        "count_required": "{count} ಅಗತ್ಯ",
+        "count_private": "{count} ಖಾಸಗಿ",
+        "other_section": "ಇತರೆ",
+        "none": "ಈ ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರದಲ್ಲಿ ಯಾವುದೇ ಗುಣಲಕ್ಷಣಗಳಿಲ್ಲ.",
+        "unavailable": "ಗುಣಲಕ್ಷಣಗಳನ್ನು ಲೋಡ್ ಮಾಡಲು ಆಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+        "profile_type_label": "ಪ್ರೊಫೈಲ್ ಪ್ರಕಾರ",
+        "item_type_label": "ಐಟಂ ಪ್ರಕಾರ"
       }
     }
   },

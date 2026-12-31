@@ -15,6 +15,9 @@
     "location_search_placeholder": "पता लिखना शुरू करें…",
     "location_add": "+ एक और स्थान जोड़ें",
     "location_remove": "{label} हटाएँ",
+    "array_add": "+ एक और {item} जोड़ें",
+    "array_remove": "हटाएँ",
+    "array_entry": "प्रविष्टि",
     "error_required": "{label} आवश्यक है।",
     "error_invalid": "अमान्य प्रविष्टि। {message}",
     "request_error": {
@@ -34,10 +37,7 @@
     "invalid_value": "कृपया मान्य {label} दर्ज करें।",
     "too_short": "{label} कम से कम {limit} अक्षरों का होना चाहिए।",
     "too_long": "{label} अधिकतम {limit} अक्षरों का होना चाहिए।",
-    "request_reference": "संदर्भ: {id}",
-    "array_add": "+ एक और {item} जोड़ें",
-    "array_remove": "हटाएँ",
-    "array_entry": "प्रविष्टि"
+    "request_reference": "संदर्भ: {id}"
   },
   "status_pill": {
     "active": "सक्रिय",
@@ -98,6 +98,7 @@
     "invite_org_inactive": "यह निमंत्रण अभी उपयोग नहीं किया जा सकता। जिसने आपको आमंत्रित किया है, उनसे संपर्क करें।",
     "invite_unavailable": "हम आपका निमंत्रण लोड नहीं कर सके। कृपया थोड़ी देर में फिर से प्रयास करें।",
     "invite_sign_in": "साइन इन करें",
+    "already_registered": "पहले से पंजीकृत हैं?",
     "invite_org_under": "आपका [[org]] {parent} के अंतर्गत पंजीकृत होगा।",
     "invite_coordinator_under": "{org} के [[user]] के रूप में पंजीकरण कर रहे हैं।",
     "invite_only": "जुड़ना केवल निमंत्रण से होता है। अपने निमंत्रण ईमेल वाले लिंक का उपयोग करें, या यदि आपका पहले से खाता है तो साइन इन करें।",
@@ -108,8 +109,7 @@
     "error_org_name_taken": "इस नाम का [[org]] पहले से मौजूद है।",
     "error_cooling": "इन विवरणों वाला पंजीकरण हाल ही में अस्वीकार किया गया था। कृपया बाद में फिर से प्रयास करें।",
     "error_org_inactive": "चयनित [[org]] पंजीकरण स्वीकार नहीं कर रहा है।",
-    "error_invite_used": "यह आमंत्रण पहले ही इस्तेमाल हो चुका है।",
-    "already_registered": "पहले से पंजीकृत हैं?"
+    "error_invite_used": "यह आमंत्रण पहले ही इस्तेमाल हो चुका है।"
   },
   "dashboard": {
     "buckets": {
@@ -752,6 +752,7 @@
     "welcome_sub": "जारी रखने के लिए अपने खाते में साइन इन करें।",
     "existing_title": "मौजूदा उपयोगकर्ता — साइन इन करें",
     "existing_sub": "{brand} SSO के ज़रिए ईमेल या मोबाइल से जारी रखें",
+    "need_access": "पहुँच चाहिए? आमंत्रण के लिए अपने [[org]] के एडमिनिस्ट्रेटर से संपर्क करें।",
     "session_expired": "आपका सत्र समाप्त हो गया। जारी रखने के लिए फिर से साइन इन करें।",
     "console_not_provisioned": "आपका साइन-इन अभी यहाँ किसी खाते से जुड़ा नहीं है। नेटवर्क एडमिनिस्ट्रेटर से संपर्क करें।",
     "console_no_org": "आपका खाता किसी सक्रिय [[org]] का प्रबंधन नहीं करता, इसलिए अभी दिखाने के लिए कुछ नहीं है।",
@@ -774,8 +775,7 @@
       "unknown": "अप्रत्याशित साइन इन त्रुटि",
       "invite_email_not_verified": "पंजीकरण पूरा करने के लिए अपने ईमेल पर भेजे गए कोड से साइन इन करें",
       "invite_activation_failed": "हम आपका पंजीकरण पूरा नहीं कर सके; फिर से प्रयास करने के लिए दोबारा साइन इन करें"
-    },
-    "need_access": "पहुँच चाहिए? आमंत्रण के लिए अपने [[org]] के एडमिनिस्ट्रेटर से संपर्क करें।"
+    }
   },
   "support": {
     "title": "सहायता से संपर्क करें",
@@ -1105,7 +1105,7 @@
       "clear": "सभी हटाएँ",
       "sent": "{count, plural, =0 {कोई आमंत्रण नहीं भेजा गया} one {# आमंत्रण भेजा गया} other {# आमंत्रण भेजे गए}}",
       "not_sent": "नहीं भेजे गए:",
-      "not_emailed": "{count, plural, one {# आमंत्रण (बन गया, पर ईमेल नहीं भेजा जा सका; फिर से भेजें)} other {# आमंत्रण (बन गए, पर ईमेल नहीं भेजे जा सके; फिर से भेजें)}}",
+      "not_emailed": "{count, plural, one {# निमंत्रण (बनाया गया, पर उसका ईमेल नहीं भेजा जा सका; उसे फिर से भेजें)} other {# निमंत्रण (बनाए गए, पर उनके ईमेल नहीं भेजे जा सके; उन्हें फिर से भेजें)}}",
       "reason": {
         "active": "पहले से यहाँ [[user]] है",
         "pending": "पहले से पंजीकृत, ईमेल सत्यापन की प्रतीक्षा में",
@@ -1408,236 +1408,236 @@
     },
     "acting_ended": "आपकी ऑनबोर्डिंग पहुँच अब उपलब्ध नहीं है।",
     "settings": {
-      "read_only": "Read-Only",
-      "read_only_note": "These values come from the instance configuration and are set at deployment.",
-      "coming_soon": "Coming Soon",
-      "yes": "Yes",
-      "no": "No",
+      "read_only": "केवल पढ़ने के लिए",
+      "read_only_note": "ये मान इंस्टेंस कॉन्फ़िगरेशन से आते हैं और डिप्लॉयमेंट के समय सेट होते हैं।",
+      "coming_soon": "जल्द आ रहा है",
+      "yes": "हाँ",
+      "no": "नहीं",
       "not_set": "—",
       "nav": {
-        "section": "Settings",
-        "configuration": "Configuration",
-        "verification": "Verification"
+        "section": "सेटिंग्स",
+        "configuration": "कॉन्फ़िगरेशन",
+        "verification": "सत्यापन"
       },
       "pages": {
         "configuration": {
-          "title": "Configuration",
-          "subtitle": "How this Blue Dots instance is set up."
+          "title": "कॉन्फ़िगरेशन",
+          "subtitle": "यह Blue Dots इंस्टेंस कैसे सेट किया गया है।"
         },
         "instance": {
-          "title": "Instance",
-          "subtitle": "Identity and brand of this Blue Dots instance."
+          "title": "इंस्टेंस",
+          "subtitle": "इस Blue Dots इंस्टेंस की पहचान और ब्रांड।"
         },
         "profile-types": {
-          "title": "Profile Types",
-          "subtitle": "The profile types this instance serves and how they are read."
+          "title": "प्रोफ़ाइल प्रकार",
+          "subtitle": "यह इंस्टेंस किन प्रोफ़ाइल प्रकारों के लिए है और उन्हें कैसे पढ़ा जाता है।"
         },
         "onboarding": {
-          "title": "Onboarding",
-          "subtitle": "Rules and limits for bringing participants in."
+          "title": "ऑनबोर्डिंग",
+          "subtitle": "प्रतिभागियों को जोड़ने के नियम और सीमाएँ।"
         },
         "organisations": {
-          "title": "Organisations & Access",
-          "subtitle": "Organisation limits, roles and access control."
+          "title": "संगठन और पहुँच",
+          "subtitle": "संगठन की सीमाएँ, भूमिकाएँ और पहुँच नियंत्रण।"
         },
         "communication": {
-          "title": "Communication",
-          "subtitle": "Support and campaign settings."
+          "title": "संचार",
+          "subtitle": "सहायता और अभियान की सेटिंग्स।"
         },
         "integrations": {
-          "title": "Integrations",
-          "subtitle": "Services this instance is connected to."
+          "title": "इंटीग्रेशन",
+          "subtitle": "वे सेवाएँ जिनसे यह इंस्टेंस जुड़ा है।"
         },
         "verification": {
-          "title": "Verification",
-          "subtitle": "Credential providers, and the verification and credential set-up of each profile type."
+          "title": "सत्यापन",
+          "subtitle": "क्रेडेंशियल प्रदाता, और हर प्रोफ़ाइल प्रकार का सत्यापन और क्रेडेंशियल सेट-अप।"
         }
       },
       "cards": {
-        "identity": "Identity",
-        "brand": "Brand",
-        "languages": "Languages",
-        "profile_type": "Profile Type: {name}",
-        "dashboard_buckets": "Dashboard Buckets",
-        "bulk_upload": "Bulk Upload",
-        "registration_mode": "Registration Mode: {name}",
-        "public_registration": "Public Registration",
-        "invites": "Invites",
-        "phone_numbers": "Phone Numbers",
-        "hierarchy": "Hierarchy Limits",
-        "roles": "Roles",
-        "access_control": "Access Control",
-        "network_admin": "Network Admin",
-        "support": "Support",
-        "campaign": "Campaign: {name}",
+        "identity": "पहचान",
+        "brand": "ब्रांड",
+        "languages": "भाषाएँ",
+        "profile_type": "प्रोफ़ाइल प्रकार: {name}",
+        "dashboard_buckets": "डैशबोर्ड समूह",
+        "bulk_upload": "बल्क अपलोड",
+        "registration_mode": "पंजीकरण का तरीका: {name}",
+        "public_registration": "सार्वजनिक पंजीकरण",
+        "invites": "निमंत्रण",
+        "phone_numbers": "फ़ोन नंबर",
+        "hierarchy": "पदानुक्रम सीमाएँ",
+        "roles": "भूमिकाएँ",
+        "access_control": "पहुँच नियंत्रण",
+        "network_admin": "नेटवर्क एडमिन",
+        "support": "सहायता",
+        "campaign": "अभियान: {name}",
         "signals": "Signals",
-        "storage": "Object Storage"
+        "storage": "ऑब्जेक्ट स्टोरेज"
       },
       "fields": {
-        "instance_name": "Instance Name",
-        "legal_name": "Legal Name",
-        "contact_email": "Contact Email",
-        "network_id": "Network ID",
-        "network_name": "Network Name",
-        "description": "Description",
-        "short_name": "Short Name",
-        "long_name": "Long Name",
-        "tagline": "Tagline",
-        "url_slug": "URL Slug",
-        "primary_color": "Primary Colour",
-        "accent_color": "Accent Colour",
-        "attribution": "Attribution",
-        "enabled_languages": "Enabled Languages",
+        "instance_name": "इंस्टेंस का नाम",
+        "legal_name": "कानूनी नाम",
+        "contact_email": "संपर्क ईमेल",
+        "network_id": "नेटवर्क ID",
+        "network_name": "नेटवर्क का नाम",
+        "description": "विवरण",
+        "short_name": "छोटा नाम",
+        "long_name": "पूरा नाम",
+        "tagline": "टैगलाइन",
+        "url_slug": "URL स्लग",
+        "primary_color": "मुख्य रंग",
+        "accent_color": "सहायक रंग",
+        "attribution": "श्रेय",
+        "enabled_languages": "चालू भाषाएँ",
         "domain_id": "ID",
-        "singular_label": "Singular Label",
-        "plural_label": "Plural Label",
-        "item_type": "Item Type",
-        "name_field": "Name Field",
-        "phone_field": "Phone Field",
-        "email_field": "Email Field",
-        "guardian_consent_required": "Guardian Consent Required",
-        "go_live_required": "Required to Go Live",
-        "verification_enabled": "Verification Enabled",
-        "by_status": "By Status",
-        "by_initiated_action_status": "By Initiated Action",
-        "by_received_action_status": "By Received Action",
-        "bulk_max_mb": "Maximum File Size (MB)",
-        "csv_array_delimiter": "List Separator",
-        "presume_consent": "Presume Consent",
-        "submission_shape": "Form Collects",
-        "signals_cta": "Signals Hand-Off",
-        "submit_max": "Submissions per Window",
-        "submit_window_seconds": "Window (Seconds)",
-        "signals_ui_urls": "Signals Sign-In URLs",
-        "invite_max_recipients": "Maximum Recipients per Send",
-        "pending_kept_hours": "Pending Registration Kept (Hours)",
-        "phone_countries": "Allowed Countries",
-        "max_depth": "Maximum Depth",
-        "max_children": "Maximum Child Organisations",
-        "max_total_orgs": "Maximum Organisations",
-        "total_orgs": "Organisations Now",
-        "invite_role_label": "Organisation Invite Role",
-        "custom_roles": "Custom Roles",
-        "owner_self_add": "Owner Joins Own Team",
-        "rbac_mode": "Access Control Mode",
-        "network_admin_email": "Email Address",
-        "support_enabled": "Support Form Enabled",
-        "support_email": "Support Address",
-        "attachment_max_files": "Maximum Attachments",
-        "attachment_max_mb": "Maximum Total Attachment Size (MB)",
-        "max_items": "Maximum Participants per Campaign",
-        "max_active_per_org": "Active Campaigns per Organisation",
-        "configured": "Configured",
-        "base_url": "Base URL",
-        "auth_mode": "Sign-In Method",
-        "item_network": "Network",
-        "acting_org_id": "Acting Organisation ID",
-        "storage_provider": "Provider",
-        "storage_bucket": "Bucket",
-        "storage_region": "Region"
+        "singular_label": "एकवचन लेबल",
+        "plural_label": "बहुवचन लेबल",
+        "item_type": "आइटम प्रकार",
+        "name_field": "नाम फ़ील्ड",
+        "phone_field": "फ़ोन फ़ील्ड",
+        "email_field": "ईमेल फ़ील्ड",
+        "guardian_consent_required": "अभिभावक की सहमति ज़रूरी",
+        "go_live_required": "लाइव होने के लिए ज़रूरी",
+        "verification_enabled": "सत्यापन चालू",
+        "by_status": "स्थिति के अनुसार",
+        "by_initiated_action_status": "शुरू की गई कार्रवाई के अनुसार",
+        "by_received_action_status": "मिली कार्रवाई के अनुसार",
+        "bulk_max_mb": "अधिकतम फ़ाइल आकार (MB)",
+        "csv_array_delimiter": "सूची विभाजक",
+        "presume_consent": "सहमति मान ली जाए",
+        "submission_shape": "फ़ॉर्म में क्या भरा जाता है",
+        "signals_cta": "Signals पर भेजना",
+        "submit_max": "हर अवधि में सबमिशन",
+        "submit_window_seconds": "अवधि (सेकंड)",
+        "signals_ui_urls": "Signals साइन-इन URL",
+        "invite_max_recipients": "एक बार में अधिकतम प्राप्तकर्ता",
+        "pending_kept_hours": "लंबित पंजीकरण रखने का समय (घंटे)",
+        "phone_countries": "अनुमत देश",
+        "max_depth": "अधिकतम गहराई",
+        "max_children": "अधिकतम उप-संगठन",
+        "max_total_orgs": "अधिकतम संगठन",
+        "total_orgs": "अभी संगठन",
+        "invite_role_label": "संगठन निमंत्रण भूमिका",
+        "custom_roles": "कस्टम भूमिकाएँ",
+        "owner_self_add": "मालिक अपनी टीम में शामिल",
+        "rbac_mode": "पहुँच नियंत्रण मोड",
+        "network_admin_email": "ईमेल पता",
+        "support_enabled": "सहायता फ़ॉर्म चालू",
+        "support_email": "सहायता पता",
+        "attachment_max_files": "अधिकतम अटैचमेंट",
+        "attachment_max_mb": "अटैचमेंट का अधिकतम कुल आकार (MB)",
+        "max_items": "हर अभियान में अधिकतम प्रतिभागी",
+        "max_active_per_org": "हर संगठन के सक्रिय अभियान",
+        "configured": "कॉन्फ़िगर किया गया",
+        "base_url": "बेस URL",
+        "auth_mode": "साइन-इन का तरीका",
+        "item_network": "नेटवर्क",
+        "acting_org_id": "कार्यरत संगठन ID",
+        "storage_provider": "प्रदाता",
+        "storage_bucket": "बकेट",
+        "storage_region": "क्षेत्र"
       },
       "verification": {
-        "tab_label": "Verification settings",
+        "tab_label": "सत्यापन सेटिंग्स",
         "for_profile_type": "{tab}: {profileType}",
         "tabs": {
           "providers": {
-            "title": "Credential Providers",
-            "body": "The credential providers this instance works with will be set up here."
+            "title": "क्रेडेंशियल प्रदाता",
+            "body": "यह इंस्टेंस जिन क्रेडेंशियल प्रदाताओं के साथ काम करता है, वे यहाँ सेट किए जाएँगे।"
           },
           "verification": {
-            "title": "Verification Config",
-            "body": "The attributes of each profile type that verification uses, and which of them must be verified."
+            "title": "सत्यापन कॉन्फ़िग",
+            "body": "हर प्रोफ़ाइल प्रकार के वे गुण जिनका सत्यापन में उपयोग होता है, और उनमें से किनका सत्यापन ज़रूरी है।"
           },
           "vc": {
-            "title": "VC Config",
-            "body": "The attributes of each profile type that go into a credential, and which of them are required."
+            "title": "VC कॉन्फ़िग",
+            "body": "हर प्रोफ़ाइल प्रकार के वे गुण जो क्रेडेंशियल में जाते हैं, और उनमें से कौन ज़रूरी हैं।"
           }
         },
         "status": {
-          "on": "Enabled",
-          "off": "Off"
+          "on": "चालू",
+          "off": "बंद"
         },
         "fields": {
-          "level": "Level",
-          "bulk_upload_confirmation": "Bulk Upload Confirmation",
-          "attributes": "Attributes in Config",
-          "required": "Required"
+          "level": "स्तर",
+          "bulk_upload_confirmation": "बल्क अपलोड पुष्टि",
+          "attributes": "कॉन्फ़िग में गुण",
+          "required": "ज़रूरी"
         },
-        "of_total": "{count} of {total}",
-        "of_included": "{count} of {total}",
+        "of_total": "{total} में से {count}",
+        "of_included": "{total} में से {count}",
         "columns": {
           "verification": {
-            "required": "Required for Verification"
+            "required": "सत्यापन के लिए ज़रूरी"
           },
           "vc": {
-            "required": "Required for VC"
+            "required": "VC के लिए ज़रूरी"
           }
         },
-        "required": "Required",
-        "optional": "Optional",
-        "unknown_attributes": "The config names attributes this profile type does not have: {keys}",
-        "note_source": "These values come from the instance config file and are set at deployment.",
+        "required": "ज़रूरी",
+        "optional": "वैकल्पिक",
+        "unknown_attributes": "कॉन्फ़िग में ऐसे गुण हैं जो इस प्रोफ़ाइल प्रकार में नहीं हैं: {keys}",
+        "note_source": "ये मान इंस्टेंस कॉन्फ़िग फ़ाइल से आते हैं और डिप्लॉयमेंट के समय सेट होते हैं।",
         "no_config": {
-          "verification": "No Verification Config for {profileType}",
-          "vc": "No VC Config for {profileType}",
-          "verification_body": "The instance config file has no verification set-up for this profile type.",
-          "vc_body": "Credentials are not set up for this profile type."
+          "verification": "{profileType} के लिए कोई सत्यापन कॉन्फ़िग नहीं",
+          "vc": "{profileType} के लिए कोई VC कॉन्फ़िग नहीं",
+          "verification_body": "इंस्टेंस कॉन्फ़िग फ़ाइल में इस प्रोफ़ाइल प्रकार के लिए सत्यापन सेट-अप नहीं है।",
+          "vc_body": "इस प्रोफ़ाइल प्रकार के लिए क्रेडेंशियल सेट नहीं हैं।"
         },
-        "no_attributes": "The config lists no attributes for this profile type."
+        "no_attributes": "कॉन्फ़िग में इस प्रोफ़ाइल प्रकार के लिए कोई गुण नहीं है।"
       },
-      "configuration_tab_label": "Configuration settings",
-      "unavailable": "These settings are not available right now. Please try again later.",
-      "partly_unavailable": "Some settings could not be loaded, so they are not shown.",
+      "configuration_tab_label": "कॉन्फ़िगरेशन सेटिंग्स",
+      "unavailable": "ये सेटिंग्स अभी उपलब्ध नहीं हैं। कृपया बाद में फिर से कोशिश करें।",
+      "partly_unavailable": "कुछ सेटिंग्स लोड नहीं हो सकीं, इसलिए वे नहीं दिखाई गईं।",
       "attributes": {
-        "heading": "Attributes",
+        "heading": "गुण",
         "columns": {
-          "attribute": "Attribute",
-          "key": "Key",
-          "type": "Type",
-          "required": "Required",
-          "private": "Private",
-          "rules": "Rules",
-          "values": "Allowed Values"
+          "attribute": "गुण",
+          "key": "कुंजी",
+          "type": "प्रकार",
+          "required": "ज़रूरी",
+          "private": "निजी",
+          "rules": "नियम",
+          "values": "अनुमत मान"
         },
         "types": {
-          "text": "Text",
-          "number": "Number",
-          "whole_number": "Whole Number",
-          "yes_no": "Yes / No",
-          "choice": "Choice",
-          "date": "Date",
-          "email": "Email",
-          "link": "Link",
-          "group": "Group",
-          "other": "Other"
+          "text": "टेक्स्ट",
+          "number": "संख्या",
+          "whole_number": "पूर्ण संख्या",
+          "yes_no": "हाँ / नहीं",
+          "choice": "विकल्प",
+          "date": "तारीख",
+          "email": "ईमेल",
+          "link": "लिंक",
+          "group": "समूह",
+          "other": "अन्य"
         },
-        "list_of": "{type} (List)",
+        "list_of": "{type} (सूची)",
         "rules": {
-          "range": "{min} to {max}",
-          "min": "Minimum {value}",
-          "max": "Maximum {value}",
-          "length_range": "Length {min} to {max}",
-          "min_length": "Minimum length {value}",
-          "max_length": "Maximum length {value}",
-          "items_range": "{min} to {max} entries",
-          "min_items": "Minimum entries: {value}",
-          "max_items": "Maximum entries: {value}",
-          "format": "Format: {value}",
-          "pattern": "Pattern",
-          "unique": "No repeated values"
+          "range": "{min} से {max}",
+          "min": "न्यूनतम {value}",
+          "max": "अधिकतम {value}",
+          "length_range": "लंबाई {min} से {max}",
+          "min_length": "न्यूनतम लंबाई {value}",
+          "max_length": "अधिकतम लंबाई {value}",
+          "items_range": "{min} से {max} प्रविष्टियाँ",
+          "min_items": "न्यूनतम प्रविष्टियाँ: {value}",
+          "max_items": "अधिकतम प्रविष्टियाँ: {value}",
+          "format": "फ़ॉर्मेट: {value}",
+          "pattern": "पैटर्न",
+          "unique": "कोई मान दोहराया नहीं जा सकता"
         },
-        "required": "Required",
-        "private": "Private",
-        "conditional": "Conditional",
-        "more_values": "+{count} more",
-        "count_total": "{count, plural, one {# Attribute} other {# Attributes}}",
-        "count_required": "{count} Required",
-        "count_private": "{count} Private",
-        "other_section": "Other",
-        "none": "This profile type has no attributes.",
-        "unavailable": "The attributes could not be loaded. Please try again later.",
-        "profile_type_label": "Profile type",
-        "item_type_label": "Item type"
+        "required": "ज़रूरी",
+        "private": "निजी",
+        "conditional": "शर्त पर",
+        "more_values": "+{count} और",
+        "count_total": "{count, plural, one {# गुण} other {# गुण}}",
+        "count_required": "{count} ज़रूरी",
+        "count_private": "{count} निजी",
+        "other_section": "अन्य",
+        "none": "इस प्रोफ़ाइल प्रकार में कोई गुण नहीं है।",
+        "unavailable": "गुण लोड नहीं हो सके। कृपया बाद में फिर से कोशिश करें।",
+        "profile_type_label": "प्रोफ़ाइल प्रकार",
+        "item_type_label": "आइटम प्रकार"
       }
     }
   },

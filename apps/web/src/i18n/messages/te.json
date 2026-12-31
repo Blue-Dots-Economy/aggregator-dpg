@@ -1104,6 +1104,7 @@
       "clear": "అన్నీ తీసివేయండి",
       "sent": "{count, plural, =0 {ఆహ్వానాలు ఏవీ పంపలేదు} one {# ఆహ్వానం పంపబడింది} other {# ఆహ్వానాలు పంపబడ్డాయి}}",
       "not_sent": "పంపబడనివి:",
+      "not_emailed": "{count, plural, one {# ఆహ్వానం (సృష్టించబడింది, కానీ దాని ఇమెయిల్ పంపలేకపోయాం; దాన్ని మళ్లీ పంపండి)} other {# ఆహ్వానాలు (సృష్టించబడ్డాయి, కానీ వాటి ఇమెయిల్‌లు పంపలేకపోయాం; వాటిని మళ్లీ పంపండి)}}",
       "reason": {
         "active": "ఇప్పటికే ఇక్కడ [[user]]గా ఉన్నారు",
         "pending": "ఇప్పటికే నమోదు చేసుకున్నారు, ఇమెయిల్ ధృవీకరణ కోసం వేచి ఉంది",
@@ -1404,7 +1405,240 @@
       "aggregated_body": "మీ డాష్‌బోర్డ్ త్వరలో వస్తుంది.",
       "participants_body": "మీరే అభ్యర్థులను మరియు ప్రదాతలను ఆన్‌బోర్డ్ చేసి ఉంటే మాత్రమే ఇది పనిచేస్తుంది."
     },
-    "acting_ended": "మీ ఆన్‌బోర్డింగ్ యాక్సెస్ ఇకపై అందుబాటులో లేదు."
+    "acting_ended": "మీ ఆన్‌బోర్డింగ్ యాక్సెస్ ఇకపై అందుబాటులో లేదు.",
+    "settings": {
+      "read_only": "చదవడానికి మాత్రమే",
+      "read_only_note": "ఈ విలువలు ఇన్‌స్టాన్స్ కాన్ఫిగరేషన్ నుండి వస్తాయి మరియు డిప్లాయ్‌మెంట్ సమయంలో సెట్ చేయబడతాయి.",
+      "coming_soon": "త్వరలో వస్తుంది",
+      "yes": "అవును",
+      "no": "కాదు",
+      "not_set": "—",
+      "nav": {
+        "section": "సెట్టింగ్‌లు",
+        "configuration": "కాన్ఫిగరేషన్",
+        "verification": "ధృవీకరణ"
+      },
+      "pages": {
+        "configuration": {
+          "title": "కాన్ఫిగరేషన్",
+          "subtitle": "ఈ Blue Dots ఇన్‌స్టాన్స్ ఎలా సెట్ చేయబడింది."
+        },
+        "instance": {
+          "title": "ఇన్‌స్టాన్స్",
+          "subtitle": "ఈ Blue Dots ఇన్‌స్టాన్స్ గుర్తింపు మరియు బ్రాండ్."
+        },
+        "profile-types": {
+          "title": "ప్రొఫైల్ రకాలు",
+          "subtitle": "ఈ ఇన్‌స్టాన్స్ సేవలందించే ప్రొఫైల్ రకాలు మరియు అవి ఎలా చదవబడతాయి."
+        },
+        "onboarding": {
+          "title": "ఆన్‌బోర్డింగ్",
+          "subtitle": "పాల్గొనేవారిని చేర్చే నియమాలు మరియు పరిమితులు."
+        },
+        "organisations": {
+          "title": "సంస్థలు & యాక్సెస్",
+          "subtitle": "సంస్థ పరిమితులు, పాత్రలు మరియు యాక్సెస్ నియంత్రణ."
+        },
+        "communication": {
+          "title": "కమ్యూనికేషన్",
+          "subtitle": "సహాయం మరియు క్యాంపెయిన్ సెట్టింగ్‌లు."
+        },
+        "integrations": {
+          "title": "ఇంటిగ్రేషన్‌లు",
+          "subtitle": "ఈ ఇన్‌స్టాన్స్ కనెక్ట్ అయిన సేవలు."
+        },
+        "verification": {
+          "title": "ధృవీకరణ",
+          "subtitle": "క్రెడెన్షియల్ ప్రదాతలు, మరియు ప్రతి ప్రొఫైల్ రకం ధృవీకరణ మరియు క్రెడెన్షియల్ సెట్-అప్."
+        }
+      },
+      "cards": {
+        "identity": "గుర్తింపు",
+        "brand": "బ్రాండ్",
+        "languages": "భాషలు",
+        "profile_type": "ప్రొఫైల్ రకం: {name}",
+        "dashboard_buckets": "డాష్‌బోర్డ్ సమూహాలు",
+        "bulk_upload": "బల్క్ అప్‌లోడ్",
+        "registration_mode": "నమోదు విధానం: {name}",
+        "public_registration": "పబ్లిక్ నమోదు",
+        "invites": "ఆహ్వానాలు",
+        "phone_numbers": "ఫోన్ నంబర్‌లు",
+        "hierarchy": "శ్రేణి పరిమితులు",
+        "roles": "పాత్రలు",
+        "access_control": "యాక్సెస్ నియంత్రణ",
+        "network_admin": "నెట్‌వర్క్ అడ్మిన్",
+        "support": "సహాయం",
+        "campaign": "క్యాంపెయిన్: {name}",
+        "signals": "Signals",
+        "storage": "ఆబ్జెక్ట్ స్టోరేజ్"
+      },
+      "fields": {
+        "instance_name": "ఇన్‌స్టాన్స్ పేరు",
+        "legal_name": "చట్టపరమైన పేరు",
+        "contact_email": "సంప్రదింపు ఇమెయిల్",
+        "network_id": "నెట్‌వర్క్ ID",
+        "network_name": "నెట్‌వర్క్ పేరు",
+        "description": "వివరణ",
+        "short_name": "చిన్న పేరు",
+        "long_name": "పూర్తి పేరు",
+        "tagline": "ట్యాగ్‌లైన్",
+        "url_slug": "URL స్లగ్",
+        "primary_color": "ప్రధాన రంగు",
+        "accent_color": "అనుబంధ రంగు",
+        "attribution": "క్రెడిట్",
+        "enabled_languages": "ప్రారంభించిన భాషలు",
+        "domain_id": "ID",
+        "singular_label": "ఏకవచన లేబుల్",
+        "plural_label": "బహువచన లేబుల్",
+        "item_type": "ఐటెమ్ రకం",
+        "name_field": "పేరు ఫీల్డ్",
+        "phone_field": "ఫోన్ ఫీల్డ్",
+        "email_field": "ఇమెయిల్ ఫీల్డ్",
+        "guardian_consent_required": "సంరక్షకుడి సమ్మతి అవసరం",
+        "go_live_required": "లైవ్ అవ్వడానికి అవసరం",
+        "verification_enabled": "ధృవీకరణ ప్రారంభించబడింది",
+        "by_status": "స్థితి ప్రకారం",
+        "by_initiated_action_status": "ప్రారంభించిన చర్య ప్రకారం",
+        "by_received_action_status": "అందుకున్న చర్య ప్రకారం",
+        "bulk_max_mb": "గరిష్ఠ ఫైల్ పరిమాణం (MB)",
+        "csv_array_delimiter": "జాబితా విభాజకం",
+        "presume_consent": "సమ్మతి ఊహించబడుతుంది",
+        "submission_shape": "ఫారమ్ సేకరించేది",
+        "signals_cta": "Signals కు పంపడం",
+        "submit_max": "ప్రతి వ్యవధికి సమర్పణలు",
+        "submit_window_seconds": "వ్యవధి (సెకన్లు)",
+        "signals_ui_urls": "Signals సైన్-ఇన్ URLలు",
+        "invite_max_recipients": "ఒకసారికి గరిష్ఠ గ్రహీతలు",
+        "pending_kept_hours": "పెండింగ్ నమోదు ఉంచే సమయం (గంటలు)",
+        "phone_countries": "అనుమతించిన దేశాలు",
+        "max_depth": "గరిష్ఠ లోతు",
+        "max_children": "గరిష్ఠ ఉప-సంస్థలు",
+        "max_total_orgs": "గరిష్ఠ సంస్థలు",
+        "total_orgs": "ప్రస్తుత సంస్థలు",
+        "invite_role_label": "సంస్థ ఆహ్వాన పాత్ర",
+        "custom_roles": "కస్టమ్ పాత్రలు",
+        "owner_self_add": "యజమాని తన బృందంలో చేరతారు",
+        "rbac_mode": "యాక్సెస్ నియంత్రణ మోడ్",
+        "network_admin_email": "ఇమెయిల్ చిరునామా",
+        "support_enabled": "సహాయ ఫారమ్ ప్రారంభించబడింది",
+        "support_email": "సహాయ చిరునామా",
+        "attachment_max_files": "గరిష్ఠ అటాచ్‌మెంట్‌లు",
+        "attachment_max_mb": "అటాచ్‌మెంట్‌ల గరిష్ఠ మొత్తం పరిమాణం (MB)",
+        "max_items": "ప్రతి క్యాంపెయిన్‌కు గరిష్ఠ పాల్గొనేవారు",
+        "max_active_per_org": "ప్రతి సంస్థ యాక్టివ్ క్యాంపెయిన్‌లు",
+        "configured": "కాన్ఫిగర్ చేయబడింది",
+        "base_url": "బేస్ URL",
+        "auth_mode": "సైన్-ఇన్ విధానం",
+        "item_network": "నెట్‌వర్క్",
+        "acting_org_id": "పనిచేస్తున్న సంస్థ ID",
+        "storage_provider": "ప్రదాత",
+        "storage_bucket": "బకెట్",
+        "storage_region": "ప్రాంతం"
+      },
+      "verification": {
+        "tab_label": "ధృవీకరణ సెట్టింగ్‌లు",
+        "for_profile_type": "{tab}: {profileType}",
+        "tabs": {
+          "providers": {
+            "title": "క్రెడెన్షియల్ ప్రదాతలు",
+            "body": "ఈ ఇన్‌స్టాన్స్ పనిచేసే క్రెడెన్షియల్ ప్రదాతలు ఇక్కడ సెట్ చేయబడతారు."
+          },
+          "verification": {
+            "title": "ధృవీకరణ కాన్ఫిగ్",
+            "body": "ధృవీకరణ ఉపయోగించే ప్రతి ప్రొఫైల్ రకం లక్షణాలు, మరియు వాటిలో ఏవి ధృవీకరించబడాలి."
+          },
+          "vc": {
+            "title": "VC కాన్ఫిగ్",
+            "body": "క్రెడెన్షియల్‌లోకి వెళ్లే ప్రతి ప్రొఫైల్ రకం లక్షణాలు, మరియు వాటిలో ఏవి అవసరం."
+          }
+        },
+        "status": {
+          "on": "ప్రారంభించబడింది",
+          "off": "ఆఫ్"
+        },
+        "fields": {
+          "level": "స్థాయి",
+          "bulk_upload_confirmation": "బల్క్ అప్‌లోడ్ నిర్ధారణ",
+          "attributes": "కాన్ఫిగ్‌లోని లక్షణాలు",
+          "required": "అవసరం"
+        },
+        "of_total": "{total}లో {count}",
+        "of_included": "{total}లో {count}",
+        "columns": {
+          "verification": {
+            "required": "ధృవీకరణకు అవసరం"
+          },
+          "vc": {
+            "required": "VC కి అవసరం"
+          }
+        },
+        "required": "అవసరం",
+        "optional": "ఐచ్ఛికం",
+        "unknown_attributes": "ఈ ప్రొఫైల్ రకంలో లేని లక్షణాలను కాన్ఫిగ్ పేర్కొంది: {keys}",
+        "note_source": "ఈ విలువలు ఇన్‌స్టాన్స్ కాన్ఫిగ్ ఫైల్ నుండి వస్తాయి మరియు డిప్లాయ్‌మెంట్ సమయంలో సెట్ చేయబడతాయి.",
+        "no_config": {
+          "verification": "{profileType} కోసం ధృవీకరణ కాన్ఫిగ్ లేదు",
+          "vc": "{profileType} కోసం VC కాన్ఫిగ్ లేదు",
+          "verification_body": "ఇన్‌స్టాన్స్ కాన్ఫిగ్ ఫైల్‌లో ఈ ప్రొఫైల్ రకానికి ధృవీకరణ సెట్-అప్ లేదు.",
+          "vc_body": "ఈ ప్రొఫైల్ రకానికి క్రెడెన్షియల్‌లు సెట్ చేయబడలేదు."
+        },
+        "no_attributes": "కాన్ఫిగ్ ఈ ప్రొఫైల్ రకానికి ఏ లక్షణాలనూ జాబితా చేయలేదు."
+      },
+      "configuration_tab_label": "కాన్ఫిగరేషన్ సెట్టింగ్‌లు",
+      "unavailable": "ఈ సెట్టింగ్‌లు ప్రస్తుతం అందుబాటులో లేవు. దయచేసి తర్వాత మళ్లీ ప్రయత్నించండి.",
+      "partly_unavailable": "కొన్ని సెట్టింగ్‌లు లోడ్ కాలేదు, కాబట్టి అవి చూపబడలేదు.",
+      "attributes": {
+        "heading": "లక్షణాలు",
+        "columns": {
+          "attribute": "లక్షణం",
+          "key": "కీ",
+          "type": "రకం",
+          "required": "అవసరం",
+          "private": "ప్రైవేట్",
+          "rules": "నియమాలు",
+          "values": "అనుమతించిన విలువలు"
+        },
+        "types": {
+          "text": "టెక్స్ట్",
+          "number": "సంఖ్య",
+          "whole_number": "పూర్ణ సంఖ్య",
+          "yes_no": "అవును / కాదు",
+          "choice": "ఎంపిక",
+          "date": "తేదీ",
+          "email": "ఇమెయిల్",
+          "link": "లింక్",
+          "group": "సమూహం",
+          "other": "ఇతర"
+        },
+        "list_of": "{type} (జాబితా)",
+        "rules": {
+          "range": "{min} నుండి {max}",
+          "min": "కనీసం {value}",
+          "max": "గరిష్ఠం {value}",
+          "length_range": "పొడవు {min} నుండి {max}",
+          "min_length": "కనీస పొడవు {value}",
+          "max_length": "గరిష్ఠ పొడవు {value}",
+          "items_range": "{min} నుండి {max} ఎంట్రీలు",
+          "min_items": "కనీస ఎంట్రీలు: {value}",
+          "max_items": "గరిష్ఠ ఎంట్రీలు: {value}",
+          "format": "ఫార్మాట్: {value}",
+          "pattern": "ప్యాటర్న్",
+          "unique": "విలువలు పునరావృతం కాకూడదు"
+        },
+        "required": "అవసరం",
+        "private": "ప్రైవేట్",
+        "conditional": "షరతులతో",
+        "more_values": "+{count} మరిన్ని",
+        "count_total": "{count, plural, one {# లక్షణం} other {# లక్షణాలు}}",
+        "count_required": "{count} అవసరం",
+        "count_private": "{count} ప్రైవేట్",
+        "other_section": "ఇతర",
+        "none": "ఈ ప్రొఫైల్ రకానికి లక్షణాలు లేవు.",
+        "unavailable": "లక్షణాలు లోడ్ కాలేదు. దయచేసి తర్వాత మళ్లీ ప్రయత్నించండి.",
+        "profile_type_label": "ప్రొఫైల్ రకం",
+        "item_type_label": "ఐటెమ్ రకం"
+      }
+    }
   },
   "page_error": {
     "title": "ఈ పేజీ లోడ్ కాలేదు",

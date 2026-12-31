@@ -1104,6 +1104,7 @@
       "clear": "सर्व साफ करा",
       "sent": "{count, plural, =0 {कोणतेही आमंत्रण पाठवले नाही} one {# आमंत्रण पाठवले} other {# आमंत्रणे पाठवली}}",
       "not_sent": "पाठवले नाही:",
+      "not_emailed": "{count, plural, one {# आमंत्रण (तयार झाले, पण त्याचा ईमेल पाठवता आला नाही; ते पुन्हा पाठवा)} other {# आमंत्रणे (तयार झाली, पण त्यांचे ईमेल पाठवता आले नाहीत; ती पुन्हा पाठवा)}}",
       "reason": {
         "active": "आधीच इथे [[user]] आहेत",
         "pending": "आधीच नोंदणी केली आहे, ईमेल पडताळणीची प्रतीक्षा आहे",
@@ -1404,7 +1405,240 @@
       "aggregated_body": "तुमचा डॅशबोर्ड लवकरच येत आहे.",
       "participants_body": "तुम्ही स्वतः अर्जदार आणि प्रदाते ऑनबोर्ड केले असतील तरच हे चालते."
     },
-    "acting_ended": "तुमचा ऑनबोर्डिंग ॲक्सेस आता उपलब्ध नाही."
+    "acting_ended": "तुमचा ऑनबोर्डिंग ॲक्सेस आता उपलब्ध नाही.",
+    "settings": {
+      "read_only": "फक्त वाचण्यासाठी",
+      "read_only_note": "ही मूल्ये इन्स्टन्स कॉन्फिगरेशनमधून येतात आणि डिप्लॉयमेंटच्या वेळी सेट केली जातात.",
+      "coming_soon": "लवकरच येत आहे",
+      "yes": "होय",
+      "no": "नाही",
+      "not_set": "—",
+      "nav": {
+        "section": "सेटिंग्ज",
+        "configuration": "कॉन्फिगरेशन",
+        "verification": "पडताळणी"
+      },
+      "pages": {
+        "configuration": {
+          "title": "कॉन्फिगरेशन",
+          "subtitle": "हा Blue Dots इन्स्टन्स कसा सेट केला आहे."
+        },
+        "instance": {
+          "title": "इन्स्टन्स",
+          "subtitle": "या Blue Dots इन्स्टन्सची ओळख आणि ब्रँड."
+        },
+        "profile-types": {
+          "title": "प्रोफाइल प्रकार",
+          "subtitle": "हा इन्स्टन्स कोणत्या प्रोफाइल प्रकारांसाठी आहे आणि ते कसे वाचले जातात."
+        },
+        "onboarding": {
+          "title": "ऑनबोर्डिंग",
+          "subtitle": "सहभागींना जोडण्याचे नियम आणि मर्यादा."
+        },
+        "organisations": {
+          "title": "संस्था आणि ॲक्सेस",
+          "subtitle": "संस्थेच्या मर्यादा, भूमिका आणि ॲक्सेस नियंत्रण."
+        },
+        "communication": {
+          "title": "संवाद",
+          "subtitle": "सपोर्ट आणि मोहिमेची सेटिंग्ज."
+        },
+        "integrations": {
+          "title": "इंटिग्रेशन",
+          "subtitle": "हा इन्स्टन्स ज्या सेवांशी जोडलेला आहे त्या."
+        },
+        "verification": {
+          "title": "पडताळणी",
+          "subtitle": "क्रेडेन्शियल प्रदाते, आणि प्रत्येक प्रोफाइल प्रकाराची पडताळणी व क्रेडेन्शियल सेट-अप."
+        }
+      },
+      "cards": {
+        "identity": "ओळख",
+        "brand": "ब्रँड",
+        "languages": "भाषा",
+        "profile_type": "प्रोफाइल प्रकार: {name}",
+        "dashboard_buckets": "डॅशबोर्ड गट",
+        "bulk_upload": "बल्क अपलोड",
+        "registration_mode": "नोंदणीची पद्धत: {name}",
+        "public_registration": "सार्वजनिक नोंदणी",
+        "invites": "आमंत्रणे",
+        "phone_numbers": "फोन नंबर",
+        "hierarchy": "श्रेणी मर्यादा",
+        "roles": "भूमिका",
+        "access_control": "ॲक्सेस नियंत्रण",
+        "network_admin": "नेटवर्क ॲडमिन",
+        "support": "सपोर्ट",
+        "campaign": "मोहीम: {name}",
+        "signals": "Signals",
+        "storage": "ऑब्जेक्ट स्टोरेज"
+      },
+      "fields": {
+        "instance_name": "इन्स्टन्सचे नाव",
+        "legal_name": "कायदेशीर नाव",
+        "contact_email": "संपर्क ईमेल",
+        "network_id": "नेटवर्क ID",
+        "network_name": "नेटवर्कचे नाव",
+        "description": "वर्णन",
+        "short_name": "लहान नाव",
+        "long_name": "पूर्ण नाव",
+        "tagline": "टॅगलाइन",
+        "url_slug": "URL स्लग",
+        "primary_color": "मुख्य रंग",
+        "accent_color": "पूरक रंग",
+        "attribution": "श्रेय",
+        "enabled_languages": "सुरू असलेल्या भाषा",
+        "domain_id": "ID",
+        "singular_label": "एकवचनी लेबल",
+        "plural_label": "अनेकवचनी लेबल",
+        "item_type": "आयटम प्रकार",
+        "name_field": "नावाचे फील्ड",
+        "phone_field": "फोन फील्ड",
+        "email_field": "ईमेल फील्ड",
+        "guardian_consent_required": "पालकांची संमती आवश्यक",
+        "go_live_required": "लाइव्ह होण्यासाठी आवश्यक",
+        "verification_enabled": "पडताळणी सुरू",
+        "by_status": "स्थितीनुसार",
+        "by_initiated_action_status": "सुरू केलेल्या कृतीनुसार",
+        "by_received_action_status": "मिळालेल्या कृतीनुसार",
+        "bulk_max_mb": "कमाल फाइल आकार (MB)",
+        "csv_array_delimiter": "यादी विभाजक",
+        "presume_consent": "संमती गृहीत धरा",
+        "submission_shape": "फॉर्म काय गोळा करतो",
+        "signals_cta": "Signals कडे पाठवणे",
+        "submit_max": "प्रत्येक कालावधीतील सबमिशन",
+        "submit_window_seconds": "कालावधी (सेकंद)",
+        "signals_ui_urls": "Signals साइन-इन URL",
+        "invite_max_recipients": "एका वेळी कमाल प्राप्तकर्ते",
+        "pending_kept_hours": "प्रलंबित नोंदणी ठेवण्याचा कालावधी (तास)",
+        "phone_countries": "परवानगी असलेले देश",
+        "max_depth": "कमाल खोली",
+        "max_children": "कमाल उप-संस्था",
+        "max_total_orgs": "कमाल संस्था",
+        "total_orgs": "सध्याच्या संस्था",
+        "invite_role_label": "संस्था आमंत्रण भूमिका",
+        "custom_roles": "कस्टम भूमिका",
+        "owner_self_add": "मालक स्वतःच्या टीममध्ये सामील",
+        "rbac_mode": "ॲक्सेस नियंत्रण मोड",
+        "network_admin_email": "ईमेल पत्ता",
+        "support_enabled": "सपोर्ट फॉर्म सुरू",
+        "support_email": "सपोर्ट पत्ता",
+        "attachment_max_files": "कमाल अटॅचमेंट",
+        "attachment_max_mb": "अटॅचमेंटचा कमाल एकूण आकार (MB)",
+        "max_items": "प्रत्येक मोहिमेतील कमाल सहभागी",
+        "max_active_per_org": "प्रत्येक संस्थेच्या सक्रिय मोहिमा",
+        "configured": "कॉन्फिगर केले",
+        "base_url": "बेस URL",
+        "auth_mode": "साइन-इनची पद्धत",
+        "item_network": "नेटवर्क",
+        "acting_org_id": "कार्यरत संस्था ID",
+        "storage_provider": "प्रदाता",
+        "storage_bucket": "बकेट",
+        "storage_region": "प्रदेश"
+      },
+      "verification": {
+        "tab_label": "पडताळणी सेटिंग्ज",
+        "for_profile_type": "{tab}: {profileType}",
+        "tabs": {
+          "providers": {
+            "title": "क्रेडेन्शियल प्रदाते",
+            "body": "हा इन्स्टन्स ज्या क्रेडेन्शियल प्रदात्यांसोबत काम करतो ते येथे सेट केले जातील."
+          },
+          "verification": {
+            "title": "पडताळणी कॉन्फिग",
+            "body": "पडताळणीसाठी वापरले जाणारे प्रत्येक प्रोफाइल प्रकाराचे गुणधर्म, आणि त्यापैकी कोणाची पडताळणी आवश्यक आहे."
+          },
+          "vc": {
+            "title": "VC कॉन्फिग",
+            "body": "क्रेडेन्शियलमध्ये जाणारे प्रत्येक प्रोफाइल प्रकाराचे गुणधर्म, आणि त्यापैकी कोणते आवश्यक आहेत."
+          }
+        },
+        "status": {
+          "on": "सुरू",
+          "off": "बंद"
+        },
+        "fields": {
+          "level": "स्तर",
+          "bulk_upload_confirmation": "बल्क अपलोड पुष्टी",
+          "attributes": "कॉन्फिगमधील गुणधर्म",
+          "required": "आवश्यक"
+        },
+        "of_total": "{total} पैकी {count}",
+        "of_included": "{total} पैकी {count}",
+        "columns": {
+          "verification": {
+            "required": "पडताळणीसाठी आवश्यक"
+          },
+          "vc": {
+            "required": "VC साठी आवश्यक"
+          }
+        },
+        "required": "आवश्यक",
+        "optional": "ऐच्छिक",
+        "unknown_attributes": "कॉन्फिगमध्ये असे गुणधर्म आहेत जे या प्रोफाइल प्रकारात नाहीत: {keys}",
+        "note_source": "ही मूल्ये इन्स्टन्स कॉन्फिग फाइलमधून येतात आणि डिप्लॉयमेंटच्या वेळी सेट केली जातात.",
+        "no_config": {
+          "verification": "{profileType} साठी पडताळणी कॉन्फिग नाही",
+          "vc": "{profileType} साठी VC कॉन्फिग नाही",
+          "verification_body": "इन्स्टन्स कॉन्फिग फाइलमध्ये या प्रोफाइल प्रकारासाठी पडताळणी सेट-अप नाही.",
+          "vc_body": "या प्रोफाइल प्रकारासाठी क्रेडेन्शियल सेट केलेले नाहीत."
+        },
+        "no_attributes": "कॉन्फिगमध्ये या प्रोफाइल प्रकारासाठी कोणतेही गुणधर्म नाहीत."
+      },
+      "configuration_tab_label": "कॉन्फिगरेशन सेटिंग्ज",
+      "unavailable": "ही सेटिंग्ज सध्या उपलब्ध नाहीत. कृपया नंतर पुन्हा प्रयत्न करा.",
+      "partly_unavailable": "काही सेटिंग्ज लोड होऊ शकल्या नाहीत, म्हणून त्या दाखवल्या नाहीत.",
+      "attributes": {
+        "heading": "गुणधर्म",
+        "columns": {
+          "attribute": "गुणधर्म",
+          "key": "की",
+          "type": "प्रकार",
+          "required": "आवश्यक",
+          "private": "खाजगी",
+          "rules": "नियम",
+          "values": "परवानगी असलेली मूल्ये"
+        },
+        "types": {
+          "text": "मजकूर",
+          "number": "संख्या",
+          "whole_number": "पूर्ण संख्या",
+          "yes_no": "होय / नाही",
+          "choice": "पर्याय",
+          "date": "तारीख",
+          "email": "ईमेल",
+          "link": "लिंक",
+          "group": "गट",
+          "other": "इतर"
+        },
+        "list_of": "{type} (यादी)",
+        "rules": {
+          "range": "{min} ते {max}",
+          "min": "किमान {value}",
+          "max": "कमाल {value}",
+          "length_range": "लांबी {min} ते {max}",
+          "min_length": "किमान लांबी {value}",
+          "max_length": "कमाल लांबी {value}",
+          "items_range": "{min} ते {max} नोंदी",
+          "min_items": "किमान नोंदी: {value}",
+          "max_items": "कमाल नोंदी: {value}",
+          "format": "फॉरमॅट: {value}",
+          "pattern": "पॅटर्न",
+          "unique": "मूल्ये पुन्हा येऊ नयेत"
+        },
+        "required": "आवश्यक",
+        "private": "खाजगी",
+        "conditional": "अटीवर",
+        "more_values": "+{count} आणखी",
+        "count_total": "{count, plural, one {# गुणधर्म} other {# गुणधर्म}}",
+        "count_required": "{count} आवश्यक",
+        "count_private": "{count} खाजगी",
+        "other_section": "इतर",
+        "none": "या प्रोफाइल प्रकारात कोणतेही गुणधर्म नाहीत.",
+        "unavailable": "गुणधर्म लोड होऊ शकले नाहीत. कृपया नंतर पुन्हा प्रयत्न करा.",
+        "profile_type_label": "प्रोफाइल प्रकार",
+        "item_type_label": "आयटम प्रकार"
+      }
+    }
   },
   "page_error": {
     "title": "हे पेज लोड होऊ शकले नाही",

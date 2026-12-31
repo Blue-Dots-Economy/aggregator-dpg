@@ -1104,6 +1104,7 @@
       "clear": "ସବୁ ହଟାନ୍ତୁ",
       "sent": "{count, plural, =0 {କୌଣସି ନିମନ୍ତ୍ରଣ ପଠାଯାଇନାହିଁ} one {#ଟି ନିମନ୍ତ୍ରଣ ପଠାଗଲା} other {#ଟି ନିମନ୍ତ୍ରଣ ପଠାଗଲା}}",
       "not_sent": "ପଠାଯାଇନାହିଁ:",
+      "not_emailed": "{count, plural, one {# ନିମନ୍ତ୍ରଣ (ତିଆରି ହୋଇଛି, କିନ୍ତୁ ଏହାର ଇମେଲ୍ ପଠାଯାଇପାରିଲା ନାହିଁ; ପୁଣି ପଠାନ୍ତୁ)} other {# ନିମନ୍ତ୍ରଣ (ତିଆରି ହୋଇଛି, କିନ୍ତୁ ସେଗୁଡ଼ିକର ଇମେଲ୍ ପଠାଯାଇପାରିଲା ନାହିଁ; ପୁଣି ପଠାନ୍ତୁ)}}",
       "reason": {
         "active": "ପୂର୍ବରୁ ଏଠାରେ ଜଣେ [[user]]",
         "pending": "ପୂର୍ବରୁ ପଞ୍ଜୀକୃତ, ଇମେଲ୍ ଯାଞ୍ଚ ପାଇଁ ଅପେକ୍ଷା କରୁଛନ୍ତି",
@@ -1404,7 +1405,240 @@
       "aggregated_body": "ଆପଣଙ୍କ ଡ୍ୟାସବୋର୍ଡ ଶୀଘ୍ର ଆସୁଛି।",
       "participants_body": "ଆପଣ ନିଜେ ଆବେଦକ ଓ ପ୍ରଦାନକାରୀଙ୍କୁ ଅନବୋର୍ଡ କରିଥିଲେ ହିଁ ଏହା କାମ କରେ।"
     },
-    "acting_ended": "ଆପଣଙ୍କ ଅନବୋର୍ଡିଂ ଆକ୍ସେସ୍ ଆଉ ଉପଲବ୍ଧ ନାହିଁ।"
+    "acting_ended": "ଆପଣଙ୍କ ଅନବୋର୍ଡିଂ ଆକ୍ସେସ୍ ଆଉ ଉପଲବ୍ଧ ନାହିଁ।",
+    "settings": {
+      "read_only": "କେବଳ ପଢ଼ିବା ପାଇଁ",
+      "read_only_note": "ଏହି ମୂଲ୍ୟଗୁଡ଼ିକ ଇନଷ୍ଟାନ୍ସ କନଫିଗରେସନରୁ ଆସେ ଏବଂ ଡିପ୍ଲୟମେଣ୍ଟ ସମୟରେ ସେଟ୍ ହୁଏ।",
+      "coming_soon": "ଶୀଘ୍ର ଆସୁଛି",
+      "yes": "ହଁ",
+      "no": "ନା",
+      "not_set": "—",
+      "nav": {
+        "section": "ସେଟିଂସ୍",
+        "configuration": "କନଫିଗରେସନ",
+        "verification": "ଯାଞ୍ଚ"
+      },
+      "pages": {
+        "configuration": {
+          "title": "କନଫିଗରେସନ",
+          "subtitle": "ଏହି Blue Dots ଇନଷ୍ଟାନ୍ସ କିପରି ସେଟ୍ କରାଯାଇଛି।"
+        },
+        "instance": {
+          "title": "ଇନଷ୍ଟାନ୍ସ",
+          "subtitle": "ଏହି Blue Dots ଇନଷ୍ଟାନ୍ସର ପରିଚୟ ଏବଂ ବ୍ରାଣ୍ଡ।"
+        },
+        "profile-types": {
+          "title": "ପ୍ରୋଫାଇଲ୍ ପ୍ରକାର",
+          "subtitle": "ଏହି ଇନଷ୍ଟାନ୍ସ ସେବା ଦେଉଥିବା ପ୍ରୋଫାଇଲ୍ ପ୍ରକାର ଏବଂ ସେଗୁଡ଼ିକ କିପରି ପଢ଼ାଯାଏ।"
+        },
+        "onboarding": {
+          "title": "ଅନବୋର୍ଡିଂ",
+          "subtitle": "ଅଂଶଗ୍ରହଣକାରୀଙ୍କୁ ଯୋଡ଼ିବାର ନିୟମ ଓ ସୀମା।"
+        },
+        "organisations": {
+          "title": "ସଂସ୍ଥା ଓ ଆକ୍ସେସ୍",
+          "subtitle": "ସଂସ୍ଥା ସୀମା, ଭୂମିକା ଏବଂ ଆକ୍ସେସ୍ ନିୟନ୍ତ୍ରଣ।"
+        },
+        "communication": {
+          "title": "ଯୋଗାଯୋଗ",
+          "subtitle": "ସହାୟତା ଏବଂ ଅଭିଯାନ ସେଟିଂସ୍।"
+        },
+        "integrations": {
+          "title": "ଇଣ୍ଟିଗ୍ରେସନ",
+          "subtitle": "ଏହି ଇନଷ୍ଟାନ୍ସ ସହ ସଂଯୁକ୍ତ ସେବା।"
+        },
+        "verification": {
+          "title": "ଯାଞ୍ଚ",
+          "subtitle": "କ୍ରେଡେନସିଆଲ୍ ପ୍ରଦାନକାରୀ, ଏବଂ ପ୍ରତ୍ୟେକ ପ୍ରୋଫାଇଲ୍ ପ୍ରକାରର ଯାଞ୍ଚ ଓ କ୍ରେଡେନସିଆଲ୍ ସେଟ୍-ଅପ୍।"
+        }
+      },
+      "cards": {
+        "identity": "ପରିଚୟ",
+        "brand": "ବ୍ରାଣ୍ଡ",
+        "languages": "ଭାଷା",
+        "profile_type": "ପ୍ରୋଫାଇଲ୍ ପ୍ରକାର: {name}",
+        "dashboard_buckets": "ଡ୍ୟାସବୋର୍ଡ ଗୋଷ୍ଠୀ",
+        "bulk_upload": "ବଲ୍କ ଅପଲୋଡ୍",
+        "registration_mode": "ପଞ୍ଜୀକରଣ ପଦ୍ଧତି: {name}",
+        "public_registration": "ସାର୍ବଜନୀନ ପଞ୍ଜୀକରଣ",
+        "invites": "ନିମନ୍ତ୍ରଣ",
+        "phone_numbers": "ଫୋନ୍ ନମ୍ବର",
+        "hierarchy": "ସ୍ତର ସୀମା",
+        "roles": "ଭୂମିକା",
+        "access_control": "ଆକ୍ସେସ୍ ନିୟନ୍ତ୍ରଣ",
+        "network_admin": "ନେଟୱାର୍କ ଆଡମିନ୍",
+        "support": "ସହାୟତା",
+        "campaign": "ଅଭିଯାନ: {name}",
+        "signals": "Signals",
+        "storage": "ଅବଜେକ୍ଟ ଷ୍ଟୋରେଜ୍"
+      },
+      "fields": {
+        "instance_name": "ଇନଷ୍ଟାନ୍ସ ନାମ",
+        "legal_name": "ଆଇନଗତ ନାମ",
+        "contact_email": "ଯୋଗାଯୋଗ ଇମେଲ୍",
+        "network_id": "ନେଟୱାର୍କ ID",
+        "network_name": "ନେଟୱାର୍କ ନାମ",
+        "description": "ବିବରଣୀ",
+        "short_name": "ସଂକ୍ଷିପ୍ତ ନାମ",
+        "long_name": "ପୂର୍ଣ୍ଣ ନାମ",
+        "tagline": "ଟ୍ୟାଗଲାଇନ୍",
+        "url_slug": "URL ସ୍ଲଗ୍",
+        "primary_color": "ମୁଖ୍ୟ ରଙ୍ଗ",
+        "accent_color": "ସହାୟକ ରଙ୍ଗ",
+        "attribution": "ଶ୍ରେୟ",
+        "enabled_languages": "ସକ୍ରିୟ ଭାଷା",
+        "domain_id": "ID",
+        "singular_label": "ଏକବଚନ ଲେବଲ୍",
+        "plural_label": "ବହୁବଚନ ଲେବଲ୍",
+        "item_type": "ଆଇଟମ୍ ପ୍ରକାର",
+        "name_field": "ନାମ ଫିଲ୍ଡ",
+        "phone_field": "ଫୋନ୍ ଫିଲ୍ଡ",
+        "email_field": "ଇମେଲ୍ ଫିଲ୍ଡ",
+        "guardian_consent_required": "ଅଭିଭାବକଙ୍କ ସମ୍ମତି ଆବଶ୍ୟକ",
+        "go_live_required": "ଲାଇଭ୍ ହେବା ପାଇଁ ଆବଶ୍ୟକ",
+        "verification_enabled": "ଯାଞ୍ଚ ସକ୍ରିୟ",
+        "by_status": "ସ୍ଥିତି ଅନୁଯାୟୀ",
+        "by_initiated_action_status": "ଆରମ୍ଭ କରାଯାଇଥିବା କାର୍ଯ୍ୟ ଅନୁଯାୟୀ",
+        "by_received_action_status": "ପାଇଥିବା କାର୍ଯ୍ୟ ଅନୁଯାୟୀ",
+        "bulk_max_mb": "ସର୍ବାଧିକ ଫାଇଲ୍ ଆକାର (MB)",
+        "csv_array_delimiter": "ତାଲିକା ବିଭାଜକ",
+        "presume_consent": "ସମ୍ମତି ଧରିନିଆଯାଏ",
+        "submission_shape": "ଫର୍ମ ସଂଗ୍ରହ କରେ",
+        "signals_cta": "Signals କୁ ପଠାଇବା",
+        "submit_max": "ପ୍ରତି ଅବଧିରେ ଦାଖଲ",
+        "submit_window_seconds": "ଅବଧି (ସେକେଣ୍ଡ)",
+        "signals_ui_urls": "Signals ସାଇନ୍-ଇନ୍ URL",
+        "invite_max_recipients": "ଥରକେ ସର୍ବାଧିକ ପ୍ରାପକ",
+        "pending_kept_hours": "ବାକି ପଞ୍ଜୀକରଣ ରଖିବା ସମୟ (ଘଣ୍ଟା)",
+        "phone_countries": "ଅନୁମତିପ୍ରାପ୍ତ ଦେଶ",
+        "max_depth": "ସର୍ବାଧିକ ଗଭୀରତା",
+        "max_children": "ସର୍ବାଧିକ ଉପ-ସଂସ୍ଥା",
+        "max_total_orgs": "ସର୍ବାଧିକ ସଂସ୍ଥା",
+        "total_orgs": "ବର୍ତ୍ତମାନର ସଂସ୍ଥା",
+        "invite_role_label": "ସଂସ୍ଥା ନିମନ୍ତ୍ରଣ ଭୂମିକା",
+        "custom_roles": "କଷ୍ଟମ୍ ଭୂମିକା",
+        "owner_self_add": "ମାଲିକ ନିଜ ଟିମ୍‌ରେ ଯୋଗ ଦିଅନ୍ତି",
+        "rbac_mode": "ଆକ୍ସେସ୍ ନିୟନ୍ତ୍ରଣ ମୋଡ୍",
+        "network_admin_email": "ଇମେଲ୍ ଠିକଣା",
+        "support_enabled": "ସହାୟତା ଫର୍ମ ସକ୍ରିୟ",
+        "support_email": "ସହାୟତା ଠିକଣା",
+        "attachment_max_files": "ସର୍ବାଧିକ ସଂଲଗ୍ନ",
+        "attachment_max_mb": "ସଂଲଗ୍ନର ସର୍ବାଧିକ ମୋଟ ଆକାର (MB)",
+        "max_items": "ପ୍ରତି ଅଭିଯାନରେ ସର୍ବାଧିକ ଅଂଶଗ୍ରହଣକାରୀ",
+        "max_active_per_org": "ପ୍ରତି ସଂସ୍ଥାର ସକ୍ରିୟ ଅଭିଯାନ",
+        "configured": "କନଫିଗର୍ ହୋଇଛି",
+        "base_url": "ବେସ୍ URL",
+        "auth_mode": "ସାଇନ୍-ଇନ୍ ପଦ୍ଧତି",
+        "item_network": "ନେଟୱାର୍କ",
+        "acting_org_id": "କାର୍ଯ୍ୟରତ ସଂସ୍ଥା ID",
+        "storage_provider": "ପ୍ରଦାନକାରୀ",
+        "storage_bucket": "ବକେଟ୍",
+        "storage_region": "ଅଞ୍ଚଳ"
+      },
+      "verification": {
+        "tab_label": "ଯାଞ୍ଚ ସେଟିଂସ୍",
+        "for_profile_type": "{tab}: {profileType}",
+        "tabs": {
+          "providers": {
+            "title": "କ୍ରେଡେନସିଆଲ୍ ପ୍ରଦାନକାରୀ",
+            "body": "ଏହି ଇନଷ୍ଟାନ୍ସ କାମ କରୁଥିବା କ୍ରେଡେନସିଆଲ୍ ପ୍ରଦାନକାରୀଙ୍କୁ ଏଠାରେ ସେଟ୍ କରାଯିବ।"
+          },
+          "verification": {
+            "title": "ଯାଞ୍ଚ କନଫିଗ୍",
+            "body": "ଯାଞ୍ଚରେ ବ୍ୟବହୃତ ପ୍ରତ୍ୟେକ ପ୍ରୋଫାଇଲ୍ ପ୍ରକାରର ଗୁଣ, ଏବଂ ସେଥିମଧ୍ୟରୁ କେଉଁଗୁଡ଼ିକ ଯାଞ୍ଚ ହେବା ଆବଶ୍ୟକ।"
+          },
+          "vc": {
+            "title": "VC କନଫିଗ୍",
+            "body": "କ୍ରେଡେନସିଆଲ୍‌ରେ ଯାଉଥିବା ପ୍ରତ୍ୟେକ ପ୍ରୋଫାଇଲ୍ ପ୍ରକାରର ଗୁଣ, ଏବଂ ସେଥିମଧ୍ୟରୁ କେଉଁଗୁଡ଼ିକ ଆବଶ୍ୟକ।"
+          }
+        },
+        "status": {
+          "on": "ସକ୍ରିୟ",
+          "off": "ବନ୍ଦ"
+        },
+        "fields": {
+          "level": "ସ୍ତର",
+          "bulk_upload_confirmation": "ବଲ୍କ ଅପଲୋଡ୍ ନିଶ୍ଚିତକରଣ",
+          "attributes": "କନଫିଗ୍‌ରେ ଥିବା ଗୁଣ",
+          "required": "ଆବଶ୍ୟକ"
+        },
+        "of_total": "{total} ମଧ୍ୟରୁ {count}",
+        "of_included": "{total} ମଧ୍ୟରୁ {count}",
+        "columns": {
+          "verification": {
+            "required": "ଯାଞ୍ଚ ପାଇଁ ଆବଶ୍ୟକ"
+          },
+          "vc": {
+            "required": "VC ପାଇଁ ଆବଶ୍ୟକ"
+          }
+        },
+        "required": "ଆବଶ୍ୟକ",
+        "optional": "ଇଚ୍ଛାଧୀନ",
+        "unknown_attributes": "କନଫିଗ୍‌ରେ ଏପରି ଗୁଣ ଅଛି ଯାହା ଏହି ପ୍ରୋଫାଇଲ୍ ପ୍ରକାରରେ ନାହିଁ: {keys}",
+        "note_source": "ଏହି ମୂଲ୍ୟଗୁଡ଼ିକ ଇନଷ୍ଟାନ୍ସ କନଫିଗ୍ ଫାଇଲରୁ ଆସେ ଏବଂ ଡିପ୍ଲୟମେଣ୍ଟ ସମୟରେ ସେଟ୍ ହୁଏ।",
+        "no_config": {
+          "verification": "{profileType} ପାଇଁ କୌଣସି ଯାଞ୍ଚ କନଫିଗ୍ ନାହିଁ",
+          "vc": "{profileType} ପାଇଁ କୌଣସି VC କନଫିଗ୍ ନାହିଁ",
+          "verification_body": "ଇନଷ୍ଟାନ୍ସ କନଫିଗ୍ ଫାଇଲରେ ଏହି ପ୍ରୋଫାଇଲ୍ ପ୍ରକାର ପାଇଁ ଯାଞ୍ଚ ସେଟ୍-ଅପ୍ ନାହିଁ।",
+          "vc_body": "ଏହି ପ୍ରୋଫାଇଲ୍ ପ୍ରକାର ପାଇଁ କ୍ରେଡେନସିଆଲ୍ ସେଟ୍ କରାଯାଇନାହିଁ।"
+        },
+        "no_attributes": "କନଫିଗ୍‌ରେ ଏହି ପ୍ରୋଫାଇଲ୍ ପ୍ରକାର ପାଇଁ କୌଣସି ଗୁଣ ତାଲିକାଭୁକ୍ତ ନାହିଁ।"
+      },
+      "configuration_tab_label": "କନଫିଗରେସନ ସେଟିଂସ୍",
+      "unavailable": "ଏହି ସେଟିଂସ୍ ବର୍ତ୍ତମାନ ଉପଲବ୍ଧ ନାହିଁ। ଦୟାକରି ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
+      "partly_unavailable": "କିଛି ସେଟିଂସ୍ ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ, ତେଣୁ ସେଗୁଡ଼ିକ ଦେଖାଯାଇନାହିଁ।",
+      "attributes": {
+        "heading": "ଗୁଣ",
+        "columns": {
+          "attribute": "ଗୁଣ",
+          "key": "କି",
+          "type": "ପ୍ରକାର",
+          "required": "ଆବଶ୍ୟକ",
+          "private": "ବ୍ୟକ୍ତିଗତ",
+          "rules": "ନିୟମ",
+          "values": "ଅନୁମତିପ୍ରାପ୍ତ ମୂଲ୍ୟ"
+        },
+        "types": {
+          "text": "ଟେକ୍ସଟ୍",
+          "number": "ସଂଖ୍ୟା",
+          "whole_number": "ପୂର୍ଣ୍ଣ ସଂଖ୍ୟା",
+          "yes_no": "ହଁ / ନା",
+          "choice": "ବିକଳ୍ପ",
+          "date": "ତାରିଖ",
+          "email": "ଇମେଲ୍",
+          "link": "ଲିଙ୍କ",
+          "group": "ଗୋଷ୍ଠୀ",
+          "other": "ଅନ୍ୟ"
+        },
+        "list_of": "{type} (ତାଲିକା)",
+        "rules": {
+          "range": "{min} ରୁ {max}",
+          "min": "ସର୍ବନିମ୍ନ {value}",
+          "max": "ସର୍ବାଧିକ {value}",
+          "length_range": "ଦୈର୍ଘ୍ୟ {min} ରୁ {max}",
+          "min_length": "ସର୍ବନିମ୍ନ ଦୈର୍ଘ୍ୟ {value}",
+          "max_length": "ସର୍ବାଧିକ ଦୈର୍ଘ୍ୟ {value}",
+          "items_range": "{min} ରୁ {max} ଏଣ୍ଟ୍ରି",
+          "min_items": "ସର୍ବନିମ୍ନ ଏଣ୍ଟ୍ରି: {value}",
+          "max_items": "ସର୍ବାଧିକ ଏଣ୍ଟ୍ରି: {value}",
+          "format": "ଫର୍ମାଟ୍: {value}",
+          "pattern": "ପ୍ୟାଟର୍ନ",
+          "unique": "ମୂଲ୍ୟ ପୁନରାବୃତ୍ତି ହେବା ଉଚିତ ନୁହେଁ"
+        },
+        "required": "ଆବଶ୍ୟକ",
+        "private": "ବ୍ୟକ୍ତିଗତ",
+        "conditional": "ସର୍ତ୍ତସାପେକ୍ଷ",
+        "more_values": "+{count} ଅଧିକ",
+        "count_total": "{count, plural, one {# ଗୁଣ} other {# ଗୁଣ}}",
+        "count_required": "{count} ଆବଶ୍ୟକ",
+        "count_private": "{count} ବ୍ୟକ୍ତିଗତ",
+        "other_section": "ଅନ୍ୟ",
+        "none": "ଏହି ପ୍ରୋଫାଇଲ୍ ପ୍ରକାରରେ କୌଣସି ଗୁଣ ନାହିଁ।",
+        "unavailable": "ଗୁଣଗୁଡ଼ିକ ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ। ଦୟାକରି ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
+        "profile_type_label": "ପ୍ରୋଫାଇଲ୍ ପ୍ରକାର",
+        "item_type_label": "ଆଇଟମ୍ ପ୍ରକାର"
+      }
+    }
   },
   "page_error": {
     "title": "ଏହି ପେଜ୍ ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ",
