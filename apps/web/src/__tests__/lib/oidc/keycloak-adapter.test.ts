@@ -204,6 +204,25 @@ describe('KeycloakAdapter', () => {
     });
   });
 
+  it('sends ui_locales when a language is given (signals-dpg#1288)', async () => {
+    const { KeycloakAdapter } = await importAdapter();
+    mockAuthorizationUrl.mockReturnValue('http://kc.fake/authorize');
+    const adapter = new KeycloakAdapter({
+      issuerUrl: 'http://kc.fake/realms/aggregator',
+      clientId: 'aggregator-portal',
+    });
+    await adapter.buildAuthorizationUrl({
+      state: 's',
+      nonce: 'n',
+      codeChallenge: 'cc',
+      redirectUri: 'http://app/cb',
+      uiLocales: 'hi',
+    });
+    expect(mockAuthorizationUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ ui_locales: 'hi' }),
+    );
+  });
+
   it('honours a custom default scope and an explicit per-call scope override', async () => {
     const { KeycloakAdapter } = await importAdapter();
     mockAuthorizationUrl.mockReturnValue('http://kc.fake/authorize');

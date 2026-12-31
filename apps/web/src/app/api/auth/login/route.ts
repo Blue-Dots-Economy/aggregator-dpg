@@ -26,6 +26,7 @@ import {
 import { getSessionStore } from '@/lib/session';
 import { safeReturnPath } from '@/lib/return-to';
 import { isEmailAddress } from '@aggregator-dpg/shared-primitives/phone';
+import { LOCALE_COOKIE, resolveLocale } from '@/i18n/config';
 
 export const runtime = 'nodejs';
 
@@ -41,6 +42,12 @@ function safeLoginHint(value: string | null): string | null {
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const returnTo = safeReturnPath(req.nextUrl.searchParams.get('returnTo'), '/');
   const loginHint = safeLoginHint(req.nextUrl.searchParams.get('login_hint'));
+  // The language the portal is shown in (cookie, then browser, then the
+  // default), so Keycloak shows the sign-in pages in the same one.
+  const uiLocales = resolveLocale(
+    req.cookies.get(LOCALE_COOKIE)?.value,
+    req.headers.get('accept-language'),
+  );
 
   const state = oidcGenerators.state();
   const nonce = oidcGenerators.nonce();
@@ -64,6 +71,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     codeChallenge,
     redirectUri,
     ...(loginHint ? { loginHint } : {}),
+    uiLocales,
   });
   const browser =
     req.cookies.get(SIGNIN_BROWSER_COOKIE)?.value || randomBytes(32).toString('base64url');
