@@ -514,7 +514,7 @@ function OrgHeader({
         </span>
       ) : (
         <label className="flex min-w-48 flex-1 flex-col gap-1">
-          <span className="text-[12px] text-ink-500">{t('invite.inviting_to')}</span>
+          <span className="text-[12px] text-ink-500">{t('invite.org_picker')}</span>
           <SelectField
             value={orgId}
             onChange={onChange}
